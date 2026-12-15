@@ -1,0 +1,7 @@
+key	value	note
+total_floor	70	proven lower bound: 7 test files each containing at least 10 tests at handoff
+files_scanned_min	7	test source files present at handoff
+non_waivable_gates	3	G11, G12, G13 require physical hardware
+register_refusals	20	R01 to R20
+register_warnings	9	W01 to W09
+register_total	29	refusals plus warnings

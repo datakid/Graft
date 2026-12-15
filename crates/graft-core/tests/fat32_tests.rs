@@ -1,0 +1,212 @@
+use graft_core::fat32::{find_boot_loader, find_path, parse_layout, ByteSource};
+use graft_core::GraftError;
+
+const SECTOR: usize = 512;
+const CLUSTER: usize = 512;
+const DATA_START: usize = 1024;
+
+fn put_boot_sector(image: &mut [u8], fat_sectors: u32) {
+    image[0] = 0xEB;
+    image[1] = 0x58;
+    image[2] = 0x90;
+    image[11..13].copy_from_slice(&512u16.to_le_bytes());
+    image[13] = 1;
+    image[14..16].copy_from_slice(&1u16.to_le_bytes());
+    image[16] = 1;
+    image[17..19].copy_from_slice(&0u16.to_le_bytes());
+    image[19..21].copy_from_slice(&0u16.to_le_bytes());
+    image[21] = 0xF8;
+    image[22..24].copy_from_slice(&0u16.to_le_bytes());
+    image[24..26].copy_from_slice(&32u16.to_le_bytes());
+    image[26..28].copy_from_slice(&64u16.to_le_bytes());
+    let total_clusters = 16u32;
+    let total_sectors = 1 + fat_sectors + total_clusters;
+    image[32..36].copy_from_slice(&total_sectors.to_le_bytes());
+    image[36..40].copy_from_slice(&fat_sectors.to_le_bytes());
+    image[44..48].copy_from_slice(&2u32.to_le_bytes());
+    image[48..50].copy_from_slice(&0u16.to_le_bytes());
+    image[50..52].copy_from_slice(&0u16.to_le_bytes());
+    image[510] = 0x55;
+    image[511] = 0xAA;
+}
+
+fn write_fat_entry(image: &mut [u8], cluster: u32, value: u32) {
+    let offset = SECTOR + cluster as usize * 4;
+    image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn cluster_offset(cluster: u32) -> usize {
+    DATA_START + (cluster as usize - 2) * CLUSTER
+}
+
+fn write_dir_entry(image: &mut [u8], cluster: u32, slot: usize, name: &[u8; 11], attributes: u8, first: u32, size: u32) {
+    let base = cluster_offset(cluster) + slot * 32;
+    image[base..base + 11].copy_from_slice(name);
+    image[base + 11] = attributes;
+    image[base + 20..base + 22].copy_from_slice(&((first >> 16) as u16).to_le_bytes());
+    image[base + 26..base + 28].copy_from_slice(&((first & 0xFFFF) as u16).to_le_bytes());
+    image[base + 28..base + 32].copy_from_slice(&size.to_le_bytes());
+}
+
+fn image_with_loader() -> Vec<u8> {
+    let mut image = vec![0u8; DATA_START + 16 * CLUSTER];
+    put_boot_sector(&mut image, 1);
+
+    write_fat_entry(&mut image, 0, 0x0FFF_FFF8);
+    write_fat_entry(&mut image, 1, 0x0FFF_FFFF);
+    for cluster in 2..7u32 {
+        write_fat_entry(&mut image, cluster, 0x0FFF_FFFF);
+    }
+
+    write_dir_entry(&mut image, 2, 0, b"EFI        ", 0x10, 3, 0);
+    write_dir_entry(&mut image, 2, 1, b"README  TXT", 0x20, 9, 4);
+    image[cluster_offset(2) + 64] = 0x00;
+
+    write_dir_entry(&mut image, 3, 0, b"MICROSO~1  ", 0x10, 4, 0);
+    write_dir_entry(&mut image, 3, 1, b".          ", 0x10, 3, 0);
+    write_dir_entry(&mut image, 3, 2, b"..         ", 0x10, 2, 0);
+    image[cluster_offset(3) + 96] = 0x00;
+
+    write_dir_entry(&mut image, 4, 0, b"BOOT       ", 0x10, 5, 0);
+    image[cluster_offset(4) + 32] = 0x00;
+
+    write_dir_entry(&mut image, 5, 0, b"BOOTMGFWEFI", 0x20, 6, 1234);
+    image[cluster_offset(5) + 32] = 0x00;
+
+    let payload = cluster_offset(6);
+    for index in 0..64 {
+        image[payload + index] = 0xA5;
+    }
+    image
+}
+
+#[test]
+fn t_fat_01_layout_parsed() {
+    let image = image_with_loader();
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(layout.bytes_per_sector, 512);
+    assert_eq!(layout.sectors_per_cluster, 1);
+    assert_eq!(layout.reserved_sectors, 1);
+    assert_eq!(layout.fat_count, 1);
+    assert_eq!(layout.fat_size_sectors, 1);
+    assert_eq!(layout.root_cluster, 2);
+    assert_eq!(layout.cluster_bytes(), 512);
+    assert_eq!(layout.data_start_sector(), 2);
+    assert_eq!(layout.cluster_offset(2), 1024);
+    assert_eq!(layout.cluster_offset(6), 1024 + 4 * 512);
+}
+
+#[test]
+fn t_fat_02_boot_loader_found() {
+    let image = image_with_loader();
+    let mut source: &[u8] = &image;
+    let found = find_boot_loader(&mut source).unwrap().expect("loader must be found");
+    assert_eq!(found.size_bytes, 1234);
+    assert_eq!(found.first_cluster, 6);
+    assert_eq!(found.short_name, "BOOTMGFW.EFI");
+}
+
+#[test]
+fn t_fat_03_missing_loader_returns_none() {
+    let mut image = image_with_loader();
+    write_dir_entry(&mut image, 5, 0, b"OTHER   BIN", 0x20, 6, 40);
+    let mut source: &[u8] = &image;
+    assert_eq!(find_boot_loader(&mut source).unwrap(), None);
+}
+
+#[test]
+fn t_fat_04_bad_signature_rejected() {
+    let mut image = image_with_loader();
+    image[510] = 0x00;
+    let mut source: &[u8] = &image;
+    assert_eq!(parse_layout(&mut source), Err(GraftError::BadSignature));
+}
+
+#[test]
+fn t_fat_05_truncated_image_rejected() {
+    let image = vec![0u8; 100];
+    let mut source: &[u8] = &image;
+    assert!(matches!(parse_layout(&mut source), Err(GraftError::TooShort { .. })));
+}
+
+#[test]
+fn t_fat_06_zero_geometry_rejected() {
+    let mut image = image_with_loader();
+    image[13] = 0;
+    let mut source: &[u8] = &image;
+    assert!(parse_layout(&mut source).is_err());
+
+    let mut image = image_with_loader();
+    image[16] = 0;
+    let mut source: &[u8] = &image;
+    assert!(parse_layout(&mut source).is_err());
+
+    let mut image = image_with_loader();
+    image[44..48].copy_from_slice(&0u32.to_le_bytes());
+    let mut source: &[u8] = &image;
+    assert!(parse_layout(&mut source).is_err());
+}
+
+#[test]
+fn t_fat_07_unsupported_sector_size_rejected() {
+    let mut image = image_with_loader();
+    image[11..13].copy_from_slice(&777u16.to_le_bytes());
+    let mut source: &[u8] = &image;
+    assert!(matches!(parse_layout(&mut source), Err(GraftError::SectorSizeUnsupported(777))));
+}
+
+#[test]
+fn t_fat_08_reads_past_end_are_errors() {
+    let image = image_with_loader();
+    let mut source: &[u8] = &image;
+    let mut buffer = vec![0u8; 32];
+    assert!(source.read_into(image.len() as u64 - 4, &mut buffer).is_err());
+    assert!(source.read_vec(image.len() as u64, 512).is_err());
+}
+
+#[test]
+fn t_fat_09_cache_of_paths_is_exact() {
+    let image = image_with_loader();
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert!(find_path(&mut source, &layout, "EFI").unwrap().is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft").unwrap().is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot").unwrap().is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\bootmgfw.efi").unwrap().is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\absent.efi").unwrap().is_none());
+    assert!(find_path(&mut source, &layout, "Microsoft").unwrap().is_none());
+    assert!(find_path(&mut source, &layout, "").unwrap().is_none());
+}
+
+#[test]
+fn t_fat_10_file_is_not_a_directory() {
+    let image = image_with_loader();
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert!(find_path(&mut source, &layout, "README.TXT").unwrap().is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\bootmgfw.efi").unwrap().is_none());
+}
+
+#[test]
+fn t_fat_11_cluster_chain_followed() {
+    let mut image = image_with_loader();
+    write_dir_entry(&mut image, 5, 0, b"NOTIT   EFI", 0x20, 6, 40);
+    write_fat_entry(&mut image, 5, 7);
+    write_fat_entry(&mut image, 7, 0x0FFF_FFFF);
+    write_dir_entry(&mut image, 7, 0, b"BOOTMGFWEFI", 0x20, 6, 88);
+    image[cluster_offset(7) + 32] = 0x00;
+    let mut source: &[u8] = &image;
+    let found = find_boot_loader(&mut source).unwrap().expect("second cluster must be scanned");
+    assert_eq!(found.size_bytes, 88);
+}
+
+#[test]
+fn t_fat_12_vec_byte_source_matches_slice() {
+    let image = image_with_loader();
+    let mut owned = image.clone();
+    let mut borrowed: &[u8] = &image;
+    let from_vec = find_boot_loader(&mut owned).unwrap();
+    let from_slice = find_boot_loader(&mut borrowed).unwrap();
+    assert_eq!(from_vec, from_slice);
+}

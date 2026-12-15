@@ -1,0 +1,305 @@
+use graft_core::crc32::crc32;
+use graft_core::gpt::{GptEntry, GptHeader, GptTable, GPT_NAME_UNITS};
+use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
+use graft_core::mbr::Mbr;
+use graft_core::GraftError;
+
+fn sample_entries() -> Vec<GptEntry> {
+    vec![
+        GptEntry {
+            type_guid: ESP_TYPE,
+            unique_guid: Guid::parse("A1B2C3D4-0001-4000-8000-111122223333").unwrap(),
+            first_lba: 2048,
+            last_lba: 206847,
+            attributes: 0,
+            name: "EFI System Partition".to_string(),
+        },
+        GptEntry {
+            type_guid: MSR_TYPE,
+            unique_guid: Guid::parse("A1B2C3D4-0002-4000-8000-111122223333").unwrap(),
+            first_lba: 206848,
+            last_lba: 239615,
+            attributes: 1,
+            name: "Microsoft reserved partition".to_string(),
+        },
+        GptEntry {
+            type_guid: BASIC_DATA_TYPE,
+            unique_guid: Guid::parse("A1B2C3D4-0003-4000-8000-111122223333").unwrap(),
+            first_lba: 239616,
+            last_lba: 999999999,
+            attributes: 0,
+            name: "Basic data partition".to_string(),
+        },
+        GptEntry {
+            type_guid: WINRE_TYPE,
+            unique_guid: Guid::parse("A1B2C3D4-0004-4000-8000-111122223333").unwrap(),
+            first_lba: 1000000000,
+            last_lba: 1001000000,
+            attributes: 1,
+            name: "Recovery".to_string(),
+        },
+    ]
+}
+
+fn build_header(entries_crc: u32) -> GptHeader {
+    GptHeader::new(
+        1,
+        2047,
+        34,
+        1983,
+        Guid::parse("5E1C2F3A-9B4D-4C8E-8F11-223344556677").unwrap(),
+        2,
+        entries_crc,
+    )
+}
+
+#[test]
+fn t_gpt_01_header_roundtrip_512() {
+    let (header_bytes, _entries) = {
+        let entries = GptTable::encode_entries(&sample_entries());
+        let crc = crc32(&entries);
+        let header = build_header(crc);
+        (header.encode(512).unwrap(), entries)
+    };
+    assert_eq!(header_bytes.len(), 512);
+    let parsed = GptHeader::parse(&header_bytes).unwrap();
+    assert_eq!(parsed.header_size, 92);
+    assert_eq!(parsed.current_lba, 1);
+    assert_eq!(parsed.backup_lba, 2047);
+    assert_eq!(parsed.first_usable_lba, 34);
+    assert_eq!(parsed.last_usable_lba, 1983);
+    assert_eq!(parsed.entry_count, 128);
+    assert_eq!(parsed.entry_size, 128);
+    let reencoded = parsed.encode(512).unwrap();
+    assert_eq!(reencoded, header_bytes);
+}
+
+#[test]
+fn t_gpt_02_header_roundtrip_4096() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let header = build_header(crc32(&entries));
+    let bytes = header.encode(4096).unwrap();
+    assert_eq!(bytes.len(), 4096);
+    let parsed = GptHeader::parse(&bytes[0..92]).unwrap();
+    assert_eq!(parsed.header_size, 92);
+    let mut trailing_zero = true;
+    for byte in &bytes[92..] {
+        if *byte != 0 {
+            trailing_zero = false;
+        }
+    }
+    assert!(trailing_zero);
+}
+
+#[test]
+fn t_gpt_03_crc_rejects_every_single_bit_flip() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let bytes = build_header(crc32(&entries)).encode(512).unwrap();
+    let mut accepted = 0;
+    for index in 0..92usize {
+        for bit in 0..8u32 {
+            let mut damaged = bytes.clone();
+            damaged[index] ^= 1u8 << bit;
+            if GptHeader::parse(&damaged).is_ok() {
+                accepted += 1;
+            }
+        }
+    }
+    assert_eq!(accepted, 0);
+}
+
+#[test]
+fn t_gpt_04_signature_rejection() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let mut bytes = build_header(crc32(&entries)).encode(512).unwrap();
+    bytes[0..8].copy_from_slice(b"NOT GPT ");
+    assert_eq!(GptHeader::parse(&bytes), Err(GraftError::BadSignature));
+}
+
+#[test]
+fn t_gpt_05_revision_rejection() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let mut bytes = build_header(crc32(&entries)).encode(512).unwrap();
+    bytes[8..12].copy_from_slice(&0x0002_0000u32.to_le_bytes());
+    assert_eq!(GptHeader::parse(&bytes), Err(GraftError::UnsupportedRevision(0x0002_0000)));
+}
+
+#[test]
+fn t_gpt_06_header_size_bounds() {
+    assert!(matches!(build_header(0).encode(91), Err(GraftError::InvalidHeaderSize(_))));
+    assert!(build_header(0).encode(512).is_ok());
+    let mut zero_size = build_header(0).encode(512).unwrap();
+    zero_size[12..16].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(GptHeader::parse(&zero_size), Err(GraftError::InvalidHeaderSize(0)));
+    let mut oversized = build_header(0).encode(512).unwrap();
+    oversized[12..16].copy_from_slice(&513u32.to_le_bytes());
+    assert_eq!(GptHeader::parse(&oversized), Err(GraftError::InvalidHeaderSize(513)));
+}
+
+#[test]
+fn t_gpt_07_truncated_buffer() {
+    for length in [0usize, 1, 8, 91] {
+        let buffer = vec![0u8; length];
+        assert!(matches!(GptHeader::parse(&buffer), Err(GraftError::TooShort { .. })));
+    }
+}
+
+#[test]
+fn t_gpt_08_entry_array_roundtrip() {
+    let mut entries = sample_entries();
+    entries.push(GptEntry {
+        type_guid: BASIC_DATA_TYPE,
+        unique_guid: Guid::parse("A1B2C3D4-0005-4000-8000-111122223333").unwrap(),
+        first_lba: 1001000001,
+        last_lba: 1002000001,
+        attributes: u64::MAX,
+        name: "RECOVERY".to_string(),
+    });
+    entries.push(GptEntry {
+        type_guid: BASIC_DATA_TYPE,
+        unique_guid: Guid::parse("A1B2C3D4-0006-4000-8000-111122223333").unwrap(),
+        first_lba: 1002000002,
+        last_lba: 1003000002,
+        attributes: 0,
+        name: String::new(),
+    });
+    let encoded = GptTable::encode_entries(&entries);
+    assert_eq!(encoded.len(), 128 * 128);
+    let decoded = GptTable::decode_entries(&encoded).unwrap();
+    assert_eq!(decoded.len(), 128);
+    for index in 0..entries.len() {
+        assert_eq!(decoded[index], entries[index], "entry {index} mismatch");
+    }
+    assert!(decoded[entries.len()].type_guid.is_zero());
+    for entry in &decoded[entries.len()..] {
+        assert!(!entry.is_used());
+    }
+}
+
+#[test]
+fn t_gpt_09_entry_name_length() {
+    let exact: String = "A".repeat(GPT_NAME_UNITS);
+    let mut entry = GptEntry::unused();
+    entry.type_guid = BASIC_DATA_TYPE;
+    entry.name = exact.clone();
+    assert!(entry.encode_checked().is_ok());
+    let decoded = GptEntry::decode(&entry.encode_checked().unwrap()).unwrap();
+    assert_eq!(decoded.name, exact);
+
+    entry.name = "A".repeat(GPT_NAME_UNITS + 1);
+    assert_eq!(entry.encode_checked(), Err(GraftError::NameTooLong(GPT_NAME_UNITS + 1)));
+}
+
+#[test]
+fn t_gpt_10_entries_crc() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let mut entries_bytes = entries.clone();
+    entries_bytes[5] ^= 0xFF;
+    let header_bytes = build_header(crc32(&entries)).encode(512).unwrap();
+    let result = GptTable::parse(&header_bytes, &entries_bytes);
+    assert!(matches!(result, Err(GraftError::EntriesCrc { .. })));
+}
+
+#[test]
+fn t_gpt_11_guid_wire_order() {
+    let parsed = Guid::parse("C12A7328-F81F-11D2-BA4B-00A0C93EC93B").unwrap();
+    let expected = [0x28u8, 0x73, 0x2A, 0xC1, 0x1F, 0xF8, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B];
+    assert_eq!(parsed.0, expected);
+    assert_eq!(ESP_TYPE.0, expected);
+    assert_eq!(parsed.to_canonical(), [0xC1, 0x2A, 0x73, 0x28, 0xF8, 0x1F, 0xD2, 0x11, 0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B]);
+}
+
+#[test]
+fn t_gpt_12_guid_text_parity() {
+    let cases = [
+        ("C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"),
+        ("{E3C9E316-0B5C-4DB8-817D-F92DF00215AE}", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"),
+        ("ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(Guid::parse(input).unwrap().to_upper_string(), expected);
+        assert_eq!(Guid::parse(expected).unwrap().to_braced_string(), format!("{{{expected}}}"));
+    }
+    assert!(Guid::parse("not-a-guid").is_err());
+    assert!(Guid::parse("C12A7328F81F11D2BA4B00A0C93EC93B").is_err());
+}
+
+#[test]
+fn t_gpt_13_usable_bounds() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let mut header = build_header(crc32(&entries));
+    header.first_usable_lba = 5000;
+    header.last_usable_lba = 4000;
+    let bytes = header.encode(512).unwrap();
+    assert!(matches!(GptHeader::parse(&bytes), Err(GraftError::InvalidBounds { .. })));
+}
+
+#[test]
+fn t_gpt_14_backup_relationship() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let entries_crc = crc32(&entries);
+    let device_sectors = 2048u64;
+    let primary = GptTable { header: build_header(entries_crc), entries: sample_entries() };
+    assert!(primary.verify_backup_relationship(device_sectors).is_ok());
+
+    let mut wrong = primary.clone();
+    wrong.header.backup_lba = 1900;
+    assert!(matches!(wrong.verify_backup_relationship(device_sectors), Err(GraftError::BackupMismatch { .. })));
+
+    let backup_header = GptHeader::new(2047, 1, 34, 1983, primary.header.disk_guid, 1985, entries_crc);
+    let backup = GptTable { header: backup_header, entries: sample_entries() };
+    assert!(backup.verify_backup_relationship(device_sectors).is_ok());
+
+    let mut bad_backup = backup.clone();
+    bad_backup.header.current_lba = 2046;
+    assert!(bad_backup.verify_backup_relationship(device_sectors).is_err());
+}
+
+#[test]
+fn t_gpt_15_protective_mbr() {
+    let buffer = Mbr::build_protective(8_000_000_000);
+    assert_eq!(buffer.len(), 512);
+    assert_eq!(buffer[510], 0x55);
+    assert_eq!(buffer[511], 0xAA);
+    let mbr = Mbr::parse(&buffer).unwrap();
+    assert!(mbr.is_protective());
+    assert_eq!(mbr.entries[0].boot_indicator, 0x00);
+    assert_eq!(mbr.entries[0].start_lba, 1);
+    assert_eq!(mbr.entries[0].sector_count, u32::MAX);
+    assert_eq!(mbr.used_count(), 1);
+    assert!(!mbr.has_extended());
+
+    let small = Mbr::parse(&Mbr::build_protective(1024)).unwrap();
+    assert_eq!(small.entries[0].sector_count, 1024);
+}
+
+#[test]
+fn t_gpt_16_mbr_parse_rejects_no_signature() {
+    let buffer = vec![0u8; 512];
+    assert_eq!(Mbr::parse(&buffer), Err(GraftError::BadSignature));
+    assert!(matches!(Mbr::parse(&[0u8; 100]), Err(GraftError::TooShort { .. })));
+}
+
+#[test]
+fn t_gpt_17_crc32_reference_vectors() {
+    assert_eq!(crc32(b""), 0x0000_0000);
+    assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+    assert_eq!(crc32(b"The quick brown fox jumps over the lazy dog"), 0x414F_A339);
+}
+
+#[test]
+fn t_gpt_18_guid_derive_stability() {
+    let seed = [7u8; 32];
+    let first: Vec<Guid> = (0..10_000u32).map(|counter| Guid::derive(&seed, counter)).collect();
+    let second: Vec<Guid> = (0..10_000u32).map(|counter| Guid::derive(&seed, counter)).collect();
+    assert_eq!(first, second);
+    let mut unique = first.clone();
+    unique.sort_by_key(|guid| guid.0);
+    unique.dedup();
+    assert_eq!(unique.len(), first.len());
+    for guid in &first {
+        assert_eq!(guid.to_canonical()[6] & 0xF0, 0x40, "version nibble");
+        assert_eq!(guid.to_canonical()[8] & 0xC0, 0x80, "variant bits");
+    }
+    assert_ne!(Guid::derive(&seed, 0), Guid::derive(&[8u8; 32], 0));
+}

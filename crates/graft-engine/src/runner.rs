@@ -1,0 +1,618 @@
+use crate::device::{BlockDevice, CancelToken};
+use crate::evidence::Evidence;
+use crate::guarded::GuardedWriter;
+use crate::verify::{DigestAccumulator, SegmentDigest, VerificationReport};
+use graft_core::error::GraftError;
+use graft_core::gpt::{GptEntry, GptHeader, GptTable};
+use graft_core::journal::{Event, Journal, Phase};
+use graft_core::layout::{LayoutPlan, TargetAction};
+use graft_core::mbr::Mbr;
+use graft_core::manifest::{Manifest, SegmentRecord};
+use graft_core::progress::Transfer;
+use graft_core::verdict::{BootCheck, Mismatch, RunOutcome, Verdict};
+use graft_core::GPT_ENTRY_COUNT;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone)]
+pub struct RunConfig {
+    pub run_id: String,
+    pub typed_serial: String,
+    pub chunk_bytes: u64,
+    pub seed: [u8; 32],
+    pub evidence_dir: Option<PathBuf>,
+    pub windows_build: u32,
+}
+
+impl Default for RunConfig {
+    fn default() -> RunConfig {
+        RunConfig {
+            run_id: "run".to_string(),
+            typed_serial: String::new(),
+            chunk_bytes: crate::CHUNK_BYTES,
+            seed: [0u8; 32],
+            evidence_dir: None,
+            windows_build: 22631,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct RunReport {
+    pub verdict: Verdict,
+    pub outcome: RunOutcome,
+    pub plan: LayoutPlan,
+    pub evidence_root: Option<String>,
+    pub journal: Journal,
+}
+
+pub struct Stage<'a> {
+    journal: &'a mut Journal,
+    phase: Option<Phase>,
+}
+
+impl<'a> Stage<'a> {
+    fn new(journal: &'a mut Journal, phase: Phase, detail: &str) -> Stage<'a> {
+        journal.append(phase, Event::Enter, detail);
+        Stage { journal, phase: Some(phase) }
+    }
+
+    fn note(&mut self, detail: impl Into<String>) {
+        if let Some(phase) = self.phase {
+            self.journal.append(phase, Event::Note, detail);
+        }
+    }
+
+    fn destroyed(&mut self, serial: &str) {
+        if let Some(phase) = self.phase {
+            self.journal.append(phase, Event::DestinationDestroyed, format!("serial={serial}"));
+        }
+    }
+
+    fn close(mut self, detail: impl Into<String>) {
+        if let Some(phase) = self.phase.take() {
+            self.journal.append(phase, Event::Exit, detail);
+        }
+    }
+}
+
+pub fn write_partition_table<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    device: &mut D,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
+    let sector = plan.sector_size as u64;
+    let total_sectors = plan.destination_sectors;
+
+    let protective = Mbr::build_protective(total_sectors);
+    writer.write(device, 0, &protective)?;
+
+    let mut entries = vec![GptEntry::unused(); GPT_ENTRY_COUNT as usize];
+    for (slot, target) in plan.partitions.iter().enumerate() {
+        entries[slot] = GptEntry {
+            type_guid: target.type_guid,
+            unique_guid: target.new_unique_guid,
+            first_lba: target.first_lba,
+            last_lba: target.last_lba,
+            attributes: target.attributes,
+            name: target.name.clone(),
+        };
+    }
+
+    let entries_bytes = GptTable::encode_entries(&entries);
+    let entries_crc = graft_core::crc32::crc32(&entries_bytes);
+
+    let primary = GptHeader::new(
+        1,
+        total_sectors - 1,
+        plan.first_usable_lba,
+        plan.last_usable_lba,
+        plan.disk_guid,
+        2,
+        entries_crc,
+    );
+    let primary_bytes = primary.encode(plan.sector_size)?;
+    writer.write(device, sector, &primary_bytes)?;
+    writer.write(device, 2 * sector, &entries_bytes)?;
+
+    let backup_entries_lba = total_sectors - 33;
+    let backup = GptHeader::new(
+        total_sectors - 1,
+        1,
+        plan.first_usable_lba,
+        plan.last_usable_lba,
+        plan.disk_guid,
+        backup_entries_lba,
+        entries_crc,
+    );
+    let backup_bytes = backup.encode(plan.sector_size)?;
+    writer.write(device, backup_entries_lba * sector, &entries_bytes)?;
+    writer.write(device, (total_sectors - 1) * sector, &backup_bytes)?;
+
+    writer.flush(device)?;
+    Ok(())
+}
+
+pub fn read_partition_table<D: BlockDevice>(device: &mut D, sector_size: u32) -> Result<GptTable, GraftError> {
+    let mut sector = vec![0u8; sector_size as usize];
+    device
+        .read_at(sector_size as u64, &mut sector)
+        .map_err(|error| GraftError::Io(error.to_string()))?;
+    let header = GptHeader::parse(&sector)?;
+    let array_len = (header.entry_count * header.entry_size) as usize;
+    let mut entries = vec![0u8; array_len];
+    let offset = header.entries_lba * sector_size as u64;
+    device
+        .read_at(offset, &mut entries)
+        .map_err(|error| GraftError::Io(error.to_string()))?;
+    let computed = graft_core::crc32::crc32(&entries);
+    if computed != header.entries_crc {
+        return Err(GraftError::EntriesCrc { stored: header.entries_crc, computed });
+    }
+    let decoded = GptTable::decode_entries(&entries)?;
+    Ok(GptTable { header, entries: decoded })
+}
+
+pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
+    writer: &mut GuardedWriter,
+    destination: &mut D,
+    source: &mut S,
+    plan: &LayoutPlan,
+    chunk_bytes: u64,
+) -> Result<Vec<SegmentRecord>, GraftError> {
+    let sector = plan.sector_size as u64;
+    let mut records = Vec::new();
+    for target in &plan.partitions {
+        if target.action != TargetAction::Copy {
+            continue;
+        }
+        for (segment_offset, len) in plan.segments_for(target, chunk_bytes) {
+            let source_offset = target.source_first_lba * sector + segment_offset;
+            let destination_offset = target.first_lba * sector + segment_offset;
+            let mut buffer = vec![0u8; len as usize];
+            source
+                .read_at(source_offset, &mut buffer)
+                .map_err(|error| GraftError::Io(format!("source read at {source_offset}: {error}")))?;
+            let digest = graft_core::manifest::digest_bytes(&buffer);
+            writer.write(destination, destination_offset, &buffer)?;
+            records.push(SegmentRecord {
+                partition: target.source_index,
+                offset: destination_offset,
+                len,
+                digest,
+                verified: false,
+            });
+        }
+    }
+    writer.flush(destination)?;
+    Ok(records)
+}
+
+pub fn verify_records<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    destination: &mut D,
+    records: &[SegmentRecord],
+) -> Result<VerificationReport, GraftError> {
+    let mut report = VerificationReport::new();
+    let chunk_limit = 4 * 1024 * 1024u64;
+    for record in records {
+        let mut remaining = record.len;
+        let mut cursor = record.offset;
+        let mut accumulator = DigestAccumulator::new();
+        while remaining > 0 {
+            let take = remaining.min(chunk_limit);
+            let mut buffer = vec![0u8; take as usize];
+            writer.read(destination, cursor, &mut buffer)?;
+            accumulator.update(&buffer);
+            cursor += take;
+            remaining -= take;
+        }
+        let (digest, _bytes) = accumulator.finish();
+        report.record(SegmentDigest {
+            partition: record.partition,
+            offset: record.offset,
+            len: record.len,
+            source_digest: record.digest.clone(),
+            destination_digest: digest,
+        });
+    }
+    Ok(report)
+}
+
+pub fn compare_table(plan: &LayoutPlan, table: &GptTable) -> Result<(), GraftError> {
+    let used: Vec<&GptEntry> = table.entries.iter().filter(|entry| entry.is_used()).collect();
+    if used.len() != plan.partitions.len() {
+        return Err(GraftError::DestinationTableMismatch(format!(
+            "expected {} partitions, found {}",
+            plan.partitions.len(),
+            used.len()
+        )));
+    }
+    for (position, target) in plan.partitions.iter().enumerate() {
+        let entry = used[position];
+        if entry.type_guid != target.type_guid {
+            return Err(GraftError::DestinationTableMismatch(format!("partition {position} type GUID")));
+        }
+        if entry.unique_guid != target.new_unique_guid {
+            return Err(GraftError::DestinationTableMismatch(format!("partition {position} unique GUID")));
+        }
+        if entry.first_lba != target.first_lba || entry.last_lba != target.last_lba {
+            return Err(GraftError::DestinationTableMismatch(format!("partition {position} bounds")));
+        }
+        if entry.attributes != target.attributes {
+            return Err(GraftError::DestinationTableMismatch(format!("partition {position} attributes")));
+        }
+        if entry.name != target.name {
+            return Err(GraftError::DestinationTableMismatch(format!("partition {position} name")));
+        }
+    }
+    Ok(())
+}
+
+pub fn check_boot_configuration<D: BlockDevice>(
+    destination: &mut D,
+    plan: &LayoutPlan,
+) -> Result<Vec<(BootCheck, String)>, GraftError> {
+    let sector = plan.sector_size as u64;
+    let esp = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == graft_core::facts::PartitionKind::Esp)
+        .ok_or_else(|| GraftError::BootConfigUnverified("no ESP in plan".to_string()))?;
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == graft_core::facts::PartitionKind::Windows)
+        .ok_or_else(|| GraftError::BootConfigUnverified("no Windows partition".to_string()))?;
+
+    let mut checks = Vec::new();
+
+    let esp_start = esp.first_lba * sector;
+    let esp_len = esp.byte_len(plan.sector_size);
+    let loader = {
+        let mut window = DeviceWindow { device: destination, base: esp_start, limit: esp_len };
+        graft_core::fat32::find_boot_loader(&mut window)
+    };    match loader {
+        Ok(Some(found)) => checks.push((
+            BootCheck::BootLoaderPresent,
+            format!("bootmgfw.efi {} bytes at cluster {}", found.size_bytes, found.first_cluster),
+        )),
+        Ok(None) => checks.push((BootCheck::Failed, "bootmgfw.efi not found on destination ESP".to_string())),
+        Err(error) => checks.push((BootCheck::Unverified, format!("ESP unreadable: {error}"))),
+    }
+
+    let table = read_partition_table(destination, plan.sector_size)?;
+    match table.entries.iter().find(|entry| entry.unique_guid == windows.new_unique_guid) {
+        Some(entry) if entry.first_lba == windows.first_lba && entry.last_lba == windows.last_lba => {
+            checks.push((
+                BootCheck::Unverified,
+                format!("BCD store is not parsed by the portable engine; destination partition {} present", entry.unique_guid),
+            ));
+        }
+        _ => checks.push((
+            BootCheck::Failed,
+            "destination Windows partition absent from destination table".to_string(),
+        )),
+    }
+
+    Ok(checks)
+}
+
+struct DeviceWindow<'a, D: BlockDevice> {
+    device: &'a mut D,
+    base: u64,
+    limit: u64,
+}
+
+impl<'a, D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'a, D> {
+    fn total_len(&self) -> u64 {
+        self.limit
+    }
+
+    fn read_into(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), GraftError> {
+        if offset.saturating_add(buffer.len() as u64) > self.limit {
+            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 });
+        }
+        let alignment = self.device.sector_size() as u64;
+        let absolute = self.base + offset;
+        let misalignment = absolute % alignment;
+        let aligned = absolute - misalignment;
+        let extra = misalignment as usize;
+        let mut staging = vec![0u8; extra + buffer.len()];
+        self.device
+            .read_at(aligned, &mut staging)
+            .map_err(|error| GraftError::Io(error.to_string()))?;
+        buffer.copy_from_slice(&staging[extra..extra + buffer.len()]);
+        Ok(())
+    }
+}
+
+pub fn environment_text(
+    source: &graft_core::facts::DiskFacts,
+    destination: &graft_core::facts::DiskFacts,
+    windows_build: u32,
+) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("source_index {}\n", source.index));
+    out.push_str(&format!("source_model {}\n", source.model));
+    out.push_str(&format!("source_serial {}\n", source.serial));
+    out.push_str(&format!("source_capacity {}\n", source.capacity_bytes));
+    out.push_str(&format!("source_sector {}\n", source.sector_size));
+    out.push_str(&format!("source_bus {}\n", source.bus.as_str()));
+    out.push_str(&format!("destination_index {}\n", destination.index));
+    out.push_str(&format!("destination_model {}\n", destination.model));
+    out.push_str(&format!("destination_serial {}\n", destination.serial));
+    out.push_str(&format!("destination_capacity {}\n", destination.capacity_bytes));
+    out.push_str(&format!("destination_sector {}\n", destination.sector_size));
+    out.push_str(&format!("destination_bus {}\n", destination.bus.as_str()));
+    out.push_str(&format!("windows_build {}\n", windows_build));
+    out
+}
+
+pub fn classify_resume(journal: &Journal, device_serial: &str, recorded_serial: &str) -> Result<Phase, GraftError> {
+    let state = journal.state()?;
+    if state.complete {
+        return Err(GraftError::Aborted("run already recorded as complete".to_string()));
+    }
+    if !device_serial.eq_ignore_ascii_case(recorded_serial) {
+        return Err(GraftError::DestinationChanged {
+            expected: recorded_serial.to_string(),
+            found: device_serial.to_string(),
+        });
+    }
+    match state.interrupted_phase {
+        Some(phase) if phase.is_resumable() => Ok(phase),
+        Some(phase) => Err(GraftError::Aborted(format!(
+            "phase {} is not resumable; a full re-run is required",
+            phase.as_str()
+        ))),
+        None => Err(GraftError::Aborted("journal holds no open phase".to_string())),
+    }
+}
+
+pub fn run<D: BlockDevice, S: BlockDevice>(
+    plan: &LayoutPlan,
+    source: &mut S,
+    destination: &mut D,
+    config: &RunConfig,
+    cancel: Option<&CancelToken>,
+    evidence: Option<&Evidence>,
+) -> Result<RunReport, GraftError> {
+    let mut journal = Journal::new();
+    let mut manifest = Manifest::new();
+    let mut transfer = Transfer::new(plan.total_copy_bytes(), config.chunk_bytes);
+    let mut outcome = RunOutcome::default();
+    let mut writer = GuardedWriter::new(plan, &config.typed_serial, &source.info().serial);
+
+    if let Some(store) = evidence {
+        store.ensure_writable()?;
+        store.write_plan_text(&plan.render_text())?;
+        store.write_plan_json(&plan.render_json())?;
+    }
+
+    {
+        let mut stage = Stage::new(&mut journal, Phase::Preflight, "engine entry");
+        if let Err(error) = writer.verify_destination(destination) {
+            stage.close(format!("destination verification failed: {error}"));
+            if let Some(store) = evidence {
+                store.write_journal(&journal)?;
+                store.write_verdict(Verdict::Refused, &outcome)?;
+            }
+            return Ok(RunReport {
+                verdict: Verdict::Refused,
+                outcome,
+                plan: plan.clone(),
+                evidence_root: evidence.map(|store| store.root().display().to_string()),
+                journal,
+            });
+        }
+        stage.close("destination serial matched");
+    }
+
+    {
+        let mut stage = Stage::new(&mut journal, Phase::Plan, "");
+        stage.note(format!("partitions={} bytes={}", plan.partitions.len(), plan.total_copy_bytes()));
+        stage.close("plan frozen");
+    }
+
+    {
+        let stage = Stage::new(&mut journal, Phase::Confirm, "");
+        if let Err(error) = writer.arm(&config.typed_serial) {
+            stage.close(format!("confirmation rejected: {error}"));
+            if let Some(store) = evidence {
+                store.write_journal(&journal)?;
+                store.write_verdict(Verdict::Refused, &outcome)?;
+            }
+            return Ok(RunReport {
+                verdict: Verdict::Refused,
+                outcome,
+                plan: plan.clone(),
+                evidence_root: evidence.map(|store| store.root().display().to_string()),
+                journal,
+            });
+        }
+        stage.close("serial confirmed");
+    }
+
+    {
+        let mut stage = Stage::new(&mut journal, Phase::LockDestination, "");
+        stage.destroyed(&config.typed_serial);
+        stage.close("destination marked destroyed");
+    }
+
+    if let Some(token) = cancel {
+        if token.is_cancelled() {
+            journal.append(Phase::PartitionTable, Event::Failure, "cancelled before table write");
+            return finish_aborted(journal, outcome, plan, evidence);
+        }
+    }
+
+    {
+        let stage = Stage::new(&mut journal, Phase::PartitionTable, "");
+        match write_partition_table(&mut writer, destination, plan) {
+            Ok(()) => {
+                let written = read_partition_table(destination, plan.sector_size)?;
+                written.verify_backup_relationship(plan.destination_sectors)?;
+                compare_table(plan, &written)?;
+                stage.close(format!("{} bytes written", writer.bytes_written()));
+            }
+            Err(error) => {
+                stage.close(format!("table write failed: {error}"));
+                if let Some(store) = evidence {
+                    store.write_journal(&journal)?;
+                    store.write_verdict(Verdict::Aborted, &outcome)?;
+                }
+                return Err(error);
+            }
+        }
+    }
+
+    let records = {
+        let stage = Stage::new(&mut journal, Phase::Copy, "");
+        match copy_partition(&mut writer, destination, source, plan, config.chunk_bytes) {
+            Ok(records) => {
+                for record in &records {
+                    transfer.advance_written(record.len);
+                    manifest.record(record.clone());
+                }
+                outcome.bytes_written = writer.bytes_written();
+                stage.close(format!("{} segments", records.len()));
+                records
+            }
+            Err(error) => {
+                stage.close(format!("copy failed: {error}"));
+                if let Some(store) = evidence {
+                    store.write_journal(&journal)?;
+                    store.write_manifest(&manifest)?;
+                    store.write_verdict(Verdict::Aborted, &outcome)?;
+                }
+                return Err(error);
+            }
+        }
+    };
+
+    {
+        let stage = Stage::new(&mut journal, Phase::Flush, "");
+        writer.flush(destination)?;
+        stage.close("device flush confirmed");
+    }
+
+    let report = {
+        let stage = Stage::new(&mut journal, Phase::Verify, "");
+        match verify_records(&mut writer, destination, &records) {
+            Ok(report) => {
+                for segment in &report.segments {
+                    transfer.advance_verified(segment.len);
+                }
+                outcome.segments_total = report.segments.len() as u64;
+                outcome.segments_verified = report.segments.iter().filter(|segment| segment.matches()).count() as u64;
+                outcome.bytes_verified = report.bytes_verified;
+                outcome.mismatches = report
+                    .mismatches()
+                    .iter()
+                    .map(|segment| Mismatch {
+                        partition: segment.partition,
+                        offset: segment.offset,
+                        len: segment.len,
+                        source_digest: segment.source_digest.clone(),
+                        destination_digest: segment.destination_digest.clone(),
+                    })
+                    .collect();
+                let bad: Vec<(u32, u64)> =
+                    report.mismatches().iter().map(|segment| (segment.partition, segment.offset)).collect();
+                for record in &records {
+                    if !bad.iter().any(|(partition, offset)| *partition == record.partition && *offset == record.offset) {
+                        manifest.mark_verified(record.partition, record.offset);
+                    }
+                }
+                stage.close(format!("{} mismatches", report.mismatches().len()));
+                report
+            }
+            Err(error) => {
+                stage.close(format!("verification failed: {error}"));
+                if let Some(store) = evidence {
+                    store.write_journal(&journal)?;
+                    store.write_manifest(&manifest)?;
+                    store.write_verdict(Verdict::Incomplete, &outcome)?;
+                }
+                return Err(error);
+            }
+        }
+    };
+
+    {
+        let stage = Stage::new(&mut journal, Phase::BootConfig, "");
+        match check_boot_configuration(destination, plan) {
+            Ok(checks) => {
+                for check in checks {
+                    outcome.boot_checks.push(check);
+                }
+                stage.close("boot checks collected");
+            }
+            Err(error) => {
+                outcome.boot_checks.push((BootCheck::Unverified, error.to_string()));
+                stage.close("boot checks unverified");
+            }
+        }
+    }
+
+    {
+        let stage = Stage::new(&mut journal, Phase::Report, "");
+        stage.close("evidence prepared");
+    }
+
+    let verdict = outcome.verdict();
+    if verdict == Verdict::Pass {
+        let stage = Stage::new(&mut journal, Phase::Done, "");
+        stage.close("run complete");
+    }
+
+    if let Some(store) = evidence {
+        store.write_journal(&journal)?;
+        store.write_manifest(&manifest)?;
+        store.write_verdict(verdict, &outcome)?;
+        let environment = format!(
+            "source_serial {}\ndestination_serial {}\ndestination_capacity {}\ndestination_sector {}\nwindows_build {}\nverdict {}\n",
+            source.info().serial,
+            destination.info().serial,
+            destination.info().capacity_bytes,
+            destination.info().sector_size,
+            config.windows_build,
+            verdict.as_str()
+        );
+        store.write_environment(&environment)?;
+        store.write_log(&format!(
+            "segments {}\nverified {}\nmismatches {}\nbytes {}\n",
+            report.segments.len(),
+            outcome.segments_verified,
+            outcome.mismatches.len(),
+            outcome.bytes_verified
+        ))?;
+    }
+
+    Ok(RunReport {
+        verdict,
+        outcome,
+        plan: plan.clone(),
+        evidence_root: evidence.map(|store| store.root().display().to_string()),
+        journal,
+    })
+}
+
+fn finish_aborted(
+    journal: Journal,
+    outcome: RunOutcome,
+    plan: &LayoutPlan,
+    evidence: Option<&Evidence>,
+) -> Result<RunReport, GraftError> {
+    if let Some(store) = evidence {
+        store.write_journal(&journal)?;
+        store.write_verdict(Verdict::Aborted, &outcome)?;
+    }
+    Ok(RunReport {
+        verdict: Verdict::Aborted,
+        outcome,
+        plan: plan.clone(),
+        evidence_root: evidence.map(|store| store.root().display().to_string()),
+        journal,
+    })
+}

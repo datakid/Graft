@@ -1,0 +1,450 @@
+use graft_core::journal::{Event, Journal, Phase};
+use graft_core::manifest::{digest_bytes, Manifest, SegmentRecord};
+use graft_core::progress::{format_bytes, format_duration, Transfer};
+use graft_core::verdict::{BootCheck, Mismatch, RunOutcome, Verdict};
+use graft_core::GraftError;
+
+fn full_run() -> Journal {
+    let mut journal = Journal::new();
+    for phase in Phase::ORDERED {
+        journal.append(phase, Event::Enter, "");
+        journal.append(phase, Event::Exit, "");
+    }
+    journal
+}
+
+#[test]
+fn t_res_01_journal_roundtrip() {
+    let journal = full_run();
+    let rendered = journal.render();
+    let parsed = Journal::parse(&rendered).unwrap();
+    assert_eq!(parsed.entries(), journal.entries());
+    assert_eq!(parsed.render(), rendered);
+}
+
+#[test]
+fn t_res_02_sequence_gap_detected() {
+    let text = "0\tPreflight\tenter\t\n2\tPreflight\texit\t\n";
+    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_03_duplicate_sequence_detected() {
+    let text = "0\tPreflight\tenter\t\n0\tPreflight\texit\t\n";
+    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_04_unknown_phase_detected() {
+    let text = "0\tTeleport\tenter\t\n";
+    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_05_unknown_event_detected() {
+    let text = "0\tPreflight\tsneeze\t\n";
+    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_06_exit_without_enter() {
+    let text = "0\tPreflight\texit\t\n";
+    let journal = Journal::parse(text).unwrap();
+    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_07_nested_enter_detected() {
+    let text = "0\tPreflight\tenter\t\n1\tPlan\tenter\t\n";
+    let journal = Journal::parse(text).unwrap();
+    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_08_mismatched_exit_detected() {
+    let text = "0\tPreflight\tenter\t\n1\tPlan\texit\t\n";
+    let journal = Journal::parse(text).unwrap();
+    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_09_out_of_order_phase_entered() {
+    let text = "0\tPreflight\tenter\t\n1\tPreflight\texit\t\n2\tCopy\tenter\t\n";
+    let journal = Journal::parse(text).unwrap();
+    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+}
+
+#[test]
+fn t_res_10_complete_run_state() {
+    let state = full_run().state().unwrap();
+    assert!(state.complete);
+    assert_eq!(state.interrupted_phase, None);
+    assert_eq!(state.last_completed_phase, Phase::Done);
+    assert!(!state.resume_allowed);
+}
+
+#[test]
+fn t_res_11_interrupted_copy_is_resumable() {
+    let mut journal = Journal::new();
+    for phase in [Phase::Preflight, Phase::Plan, Phase::Confirm, Phase::Snapshot, Phase::LockDestination, Phase::PartitionTable] {
+        journal.append(phase, Event::Enter, "");
+        journal.append(phase, Event::Exit, "");
+    }
+    journal.append(Phase::Copy, Event::Enter, "");
+    let state = journal.state().unwrap();
+    assert_eq!(state.interrupted_phase, Some(Phase::Copy));
+    assert!(state.resume_allowed);
+    assert!(!state.complete);
+}
+
+#[test]
+fn t_res_12_interrupted_partition_table_not_resumable() {
+    let mut journal = Journal::new();
+    for phase in [Phase::Preflight, Phase::Plan, Phase::Confirm, Phase::Snapshot, Phase::LockDestination] {
+        journal.append(phase, Event::Enter, "");
+        journal.append(phase, Event::Exit, "");
+    }
+    journal.append(Phase::PartitionTable, Event::Enter, "");
+    let state = journal.state().unwrap();
+    assert_eq!(state.interrupted_phase, Some(Phase::PartitionTable));
+    assert!(!state.resume_allowed);
+}
+
+#[test]
+fn t_res_13_interrupted_bootconfig_not_resumable() {
+    let mut journal = Journal::new();
+    for phase in Phase::ORDERED.iter().take_while(|phase| **phase != Phase::BootConfig) {
+        journal.append(*phase, Event::Enter, "");
+        journal.append(*phase, Event::Exit, "");
+    }
+    journal.append(Phase::BootConfig, Event::Enter, "");
+    assert!(!journal.state().unwrap().resume_allowed);
+}
+
+#[test]
+fn t_res_14_every_boundary_classified() {
+    for boundary in Phase::ORDERED {
+        let mut journal = Journal::new();
+        for phase in Phase::ORDERED.iter().take_while(|phase| **phase != boundary) {
+            journal.append(*phase, Event::Enter, "");
+            journal.append(*phase, Event::Exit, "");
+        }
+        journal.append(boundary, Event::Enter, "");
+        let state = journal.state().unwrap();
+        assert_eq!(state.interrupted_phase, Some(boundary));
+        let expected = boundary.is_resumable();
+        assert_eq!(state.resume_allowed, expected, "boundary {}", boundary.as_str());
+    }
+}
+
+#[test]
+fn t_res_15_destroyed_flag_recorded() {
+    let mut journal = Journal::new();
+    journal.append(Phase::Preflight, Event::Enter, "");
+    journal.append(Phase::Preflight, Event::Exit, "");
+    journal.append(Phase::PartitionTable, Event::DestinationDestroyed, "serial=SER001");
+    let state = journal.state().unwrap();
+    assert!(state.destroyed);
+}
+
+#[test]
+fn t_res_16_resume_phases_are_exact_set() {
+    let resumable: Vec<&str> =
+        Phase::ORDERED.iter().filter(|phase| phase.is_resumable()).map(|phase| phase.as_str()).collect();
+    assert_eq!(resumable, vec!["Copy", "Flush", "Verify", "Report"]);
+}
+
+#[test]
+fn t_res_17_phase_next_chain() {
+    let mut phase = Phase::Preflight;
+    let mut visited = 1;
+    while let Some(next) = phase.next() {
+        phase = next;
+        visited += 1;
+    }
+    assert_eq!(visited, Phase::ORDERED.len());
+    assert_eq!(phase, Phase::Done);
+}
+
+#[test]
+fn t_res_18_manifest_roundtrip() {
+    let mut manifest = Manifest::new();
+    for index in 0..64u64 {
+        manifest.record(SegmentRecord {
+            partition: 2,
+            offset: index * 1024 * 1024,
+            len: 1024 * 1024,
+            digest: digest_bytes(&index.to_le_bytes()),
+            verified: index % 2 == 0,
+        });
+    }
+    let rendered = manifest.render();
+    let parsed = Manifest::parse(&rendered).unwrap();
+    assert_eq!(parsed.records().len(), 64);
+    assert_eq!(parsed.render(), rendered);
+    assert_eq!(parsed.verified_count(), 32);
+    assert_eq!(parsed.digest(), manifest.digest());
+}
+
+#[test]
+fn t_res_19_manifest_detects_unverified() {
+    let mut manifest = Manifest::new();
+    manifest.record(SegmentRecord {
+        partition: 2,
+        offset: 0,
+        len: 1024,
+        digest: digest_bytes(b"x"),
+        verified: false,
+    });
+    assert!(manifest.recorded_but_unverified(2, 0));
+    assert!(!manifest.is_complete(2, 0, 1024));
+    manifest.mark_verified(2, 0);
+    assert!(manifest.is_complete(2, 0, 1024));
+    assert!(!manifest.recorded_but_unverified(2, 0));
+}
+
+#[test]
+fn t_res_20_manifest_rejects_bad_digest() {
+    let text = "2\t0\t1024\tnotahash\tv\n";
+    assert!(matches!(Manifest::parse(text), Err(GraftError::ManifestCorrupt(_))));
+    let short = "2\t0\t1024\tdeadbeef\tv\n";
+    assert!(matches!(Manifest::parse(short), Err(GraftError::ManifestCorrupt(_))));
+}
+
+#[test]
+fn t_res_21_manifest_rejects_bad_state() {
+    let digest = digest_bytes(b"y");
+    let text = format!("2\t0\t1024\t{digest}\tmaybe\n");
+    assert!(matches!(Manifest::parse(&text), Err(GraftError::ManifestCorrupt(_))));
+}
+
+#[test]
+fn t_res_22_manifest_rejects_short_line() {
+    assert!(matches!(Manifest::parse("2\t0\n"), Err(GraftError::ManifestCorrupt(_))));
+}
+
+#[test]
+fn t_res_23_manifest_record_is_idempotent() {
+    let mut manifest = Manifest::new();
+    let record = SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"a"), verified: false };
+    manifest.record(record.clone());
+    manifest.record(record.clone());
+    assert_eq!(manifest.records().len(), 1);
+    let mut updated = record;
+    updated.verified = true;
+    manifest.record(updated);
+    assert_eq!(manifest.records().len(), 1);
+    assert!(manifest.is_complete(1, 0, 512));
+}
+
+#[test]
+fn t_res_24_manifest_digest_changes_with_content() {
+    let mut first = Manifest::new();
+    first.record(SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"a"), verified: true });
+    let mut second = Manifest::new();
+    second.record(SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"b"), verified: true });
+    assert_ne!(first.digest(), second.digest());
+}
+
+fn passing_outcome() -> RunOutcome {
+    RunOutcome {
+        segments_total: 100,
+        segments_verified: 100,
+        mismatches: Vec::new(),
+        boot_checks: vec![
+            (BootCheck::BootLoaderPresent, "bootmgfw.efi".to_string()),
+            (BootCheck::BootEntryWritten, "GRAFT".to_string()),
+            (BootCheck::BcdReferencesDestination, "guid".to_string()),
+        ],
+        copy_millis: 1000,
+        verify_millis: 500,
+        bytes_written: 1024,
+        bytes_verified: 1024,
+    }
+}
+
+#[test]
+fn t_verdict_01_pass_requires_everything() {
+    let mut outcome = passing_outcome();
+    assert_eq!(outcome.verdict(), Verdict::Pass);
+    assert_eq!(outcome.verdict().exit_code(), 0);
+    outcome.mismatches.push(Mismatch {
+        partition: 2,
+        offset: 4096,
+        len: 512,
+        source_digest: digest_bytes(b"s"),
+        destination_digest: digest_bytes(b"d"),
+    });
+    assert_eq!(outcome.verdict(), Verdict::Fail);
+    assert_eq!(outcome.verdict().exit_code(), 1);
+}
+
+#[test]
+fn t_verdict_02_one_mismatch_defeats_success() {
+    let mut outcome = passing_outcome();
+    outcome.mismatches.push(Mismatch {
+        partition: 2,
+        offset: 0,
+        len: 512,
+        source_digest: "aa".to_string(),
+        destination_digest: "bb".to_string(),
+    });
+    let text = outcome.render_text();
+    assert!(text.contains("FAIL"));
+    assert!(text.contains("first mismatch"));
+    assert!(!text.contains("verdict                PASS"));
+}
+
+#[test]
+fn t_verdict_03_unverified_segments_abort() {
+    let mut outcome = passing_outcome();
+    outcome.segments_verified = 99;
+    assert_eq!(outcome.verdict(), Verdict::Aborted);
+    assert_eq!(outcome.verdict().exit_code(), 3);
+}
+
+#[test]
+fn t_verdict_04_zero_segments_aborts() {
+    let mut outcome = passing_outcome();
+    outcome.segments_total = 0;
+    outcome.segments_verified = 0;
+    assert_eq!(outcome.verdict(), Verdict::Aborted);
+}
+
+#[test]
+fn t_verdict_05_no_boot_checks_incomplete() {
+    let mut outcome = passing_outcome();
+    outcome.boot_checks.clear();
+    assert_eq!(outcome.verdict(), Verdict::Incomplete);
+    assert_eq!(outcome.verdict().exit_code(), 3);
+}
+
+#[test]
+fn t_verdict_06_unverified_boot_is_incomplete() {
+    let mut outcome = passing_outcome();
+    outcome.boot_checks.push((BootCheck::Unverified, "bcd read denied".to_string()));
+    assert_eq!(outcome.verdict(), Verdict::Incomplete);
+}
+
+#[test]
+fn t_verdict_07_failed_boot_is_fail() {
+    let mut outcome = passing_outcome();
+    outcome.boot_checks.push((BootCheck::Failed, "no esp".to_string()));
+    assert_eq!(outcome.verdict(), Verdict::Fail);
+}
+
+#[test]
+fn t_verdict_08_not_run_boot_is_incomplete() {
+    let mut outcome = passing_outcome();
+    outcome.boot_checks = vec![(BootCheck::NotRun, String::new())];
+    assert_eq!(outcome.verdict(), Verdict::Incomplete);
+}
+
+#[test]
+fn t_verdict_09_refused_exit_code() {
+    assert_eq!(Verdict::Refused.exit_code(), 2);
+    assert_eq!(Verdict::Aborted.exit_code(), 3);
+    assert!(Verdict::Pass.is_success());
+    assert!(!Verdict::Fail.is_success());
+    assert!(!Verdict::Incomplete.is_success());
+    assert!(!Verdict::Refused.is_success());
+    assert!(!Verdict::Aborted.is_success());
+}
+
+#[test]
+fn t_verdict_10_outcome_render_contains_fields() {
+    let outcome = passing_outcome();
+    let text = outcome.render_text();
+    for token in ["verdict", "segments total", "segments verified", "bytes written", "boot checks"] {
+        assert!(text.contains(token), "missing {token}");
+    }
+}
+
+#[test]
+fn t_progress_01_fractions() {
+    let mut transfer = Transfer::new(1000, 100);
+    assert_eq!(transfer.write_fraction(), 0.0);
+    transfer.advance_written(250);
+    assert!((transfer.write_fraction() - 0.25).abs() < 1e-9);
+    transfer.advance_written(10_000);
+    assert_eq!(transfer.written_bytes, 1000);
+    assert_eq!(transfer.write_fraction(), 1.0);
+}
+
+#[test]
+fn t_progress_02_rate_and_eta() {
+    let mut transfer = Transfer::new(1000, 100);
+    transfer.started_millis = 0;
+    transfer.now_millis = 1000;
+    transfer.advance_written(500);
+    assert!((transfer.bytes_per_second() - 500.0).abs() < 1e-6);
+    assert_eq!(transfer.eta_millis(), Some(1000));
+    transfer.total_bytes = 0;
+    assert_eq!(transfer.write_fraction(), 1.0);
+}
+
+#[test]
+fn t_progress_03_zero_elapsed_no_division_error() {
+    let transfer = Transfer::new(1000, 100);
+    assert_eq!(transfer.bytes_per_second(), 0.0);
+    assert_eq!(transfer.eta_millis(), None);
+}
+
+#[test]
+fn t_progress_04_bar_width_respected() {
+    let mut transfer = Transfer::new(100, 10);
+    transfer.advance_written(50);
+    let bar = transfer.render_progress_bar(20);
+    assert_eq!(bar.chars().count(), 20);
+    assert_eq!(bar.chars().filter(|character| *character == '#').count(), 10);
+    transfer.advance_written(100);
+    assert_eq!(transfer.render_progress_bar(20).chars().filter(|c| *c == '#').count(), 20);
+}
+
+#[test]
+fn t_progress_05_verify_fraction_preferred() {
+    let mut transfer = Transfer::new(100, 10);
+    transfer.advance_written(100);
+    transfer.advance_verified(40);
+    assert!((transfer.verify_fraction() - 0.4).abs() < 1e-9);
+    assert_eq!(transfer.render_progress_bar(10).chars().filter(|c| *c == '#').count(), 4);
+}
+
+#[test]
+fn t_progress_06_format_bytes() {
+    assert_eq!(format_bytes(0), "0 B");
+    assert_eq!(format_bytes(1023), "1023 B");
+    assert_eq!(format_bytes(1024), "1.00 KiB");
+    assert_eq!(format_bytes(1024 * 1024), "1.00 MiB");
+    assert_eq!(format_bytes(1024u64.pow(3)), "1.00 GiB");
+    assert_eq!(format_bytes(1024u64.pow(4)), "1.00 TiB");
+}
+
+#[test]
+fn t_progress_07_format_duration() {
+    assert_eq!(format_duration(0), "0s");
+    assert_eq!(format_duration(999), "0s");
+    assert_eq!(format_duration(65_000), "1m 05s");
+    assert_eq!(format_duration(3_725_000), "1h 02m");
+}
+
+#[test]
+fn t_progress_08_summary_contains_units() {
+    let mut transfer = Transfer::new(1024 * 1024 * 100, 1024 * 1024);
+    transfer.started_millis = 0;
+    transfer.now_millis = 2000;
+    transfer.advance_written(1024 * 1024 * 50);
+    let summary = transfer.render_summary();
+    assert!(summary.contains("MiB/s"));
+    assert!(summary.contains("written"));
+    assert!(summary.contains("remaining"));
+}
+
+#[test]
+fn t_progress_09_saturating_advance() {
+    let mut transfer = Transfer::new(u64::MAX, 1);
+    transfer.advance_written(u64::MAX);
+    transfer.advance_written(u64::MAX);
+    assert_eq!(transfer.written_bytes, u64::MAX);
+    assert_eq!(transfer.remaining_bytes(), 0);
+}

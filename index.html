@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRAFT — Windows migration, specified before it is claimed</title>
+<meta name="description" content="GRAFT is an MIT-licensed Windows migration tool for Windows 11 UEFI/GPT systems. This is its specification, refusal register and release gate register. Zero gates closed. Not releasable.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#claim">Skip to content</a>
+
+<header class="masthead">
+  <div class="mast-inner">
+    <span class="mark">GRAFT</span>
+    <span class="mast-meta">Document GRAFT-SPEC · Rev 1.0.0-draft</span>
+    <span class="mast-status" data-status-line>0 / 15 gates closed</span>
+  </div>
+</header>
+
+<nav class="rail" aria-label="Section index">
+  <ol>
+    <li><a href="#claim" data-rail="claim"><span class="idx">01</span><span class="lbl">Claim</span></a></li>
+    <li><a href="#scope" data-rail="scope"><span class="idx">02</span><span class="lbl">Scope</span></a></li>
+    <li><a href="#phases" data-rail="phases"><span class="idx">03</span><span class="lbl">Phases</span></a></li>
+    <li><a href="#register" data-rail="register"><span class="idx">04</span><span class="lbl">Refusals</span></a></li>
+    <li><a href="#gates" data-rail="gates"><span class="idx">05</span><span class="lbl">Gates</span></a></li>
+    <li><a href="#environment" data-rail="environment"><span class="idx">06</span><span class="lbl">Environment</span></a></li>
+    <li><a href="#limits" data-rail="limits"><span class="idx">07</span><span class="lbl">Limits</span></a></li>
+    <li><a href="#state" data-rail="state"><span class="idx">08</span><span class="lbl">State</span></a></li>
+  </ol>
+</nav>
+
+<main>
+
+  <section class="hero" id="top">
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="kicker">Windows migration utility · MIT · no network</p>
+        <h1 class="display">A Windows<br>installation,<br><em>moved</em> — not<br>rebuilt.</h1>
+        <p class="lede">
+          GRAFT copies an installed Windows 11 system from one physical disk to another so the
+          destination boots on its own, with the source physically removed. Applications, accounts,
+          permissions and files intact. No reinstall.
+        </p>
+      </div>
+      <aside class="hero-spec" aria-label="Specification header block">
+        <dl>
+          <div><dt>Source platform</dt><dd>Windows 11 x64</dd></div>
+          <div><dt>Firmware</dt><dd>UEFI only</dd></div>
+          <div><dt>Partition scheme</dt><dd>GPT</dd></div>
+          <div><dt>Filesystem</dt><dd>NTFS</dd></div>
+          <div><dt>Language</dt><dd>Rust</dd></div>
+          <div><dt>Licence</dt><dd>MIT</dd></div>
+          <div><dt>Network use</dt><dd>None, at runtime</dd></div>
+          <div><dt>Telemetry</dt><dd>None</dd></div>
+        </dl>
+        <div class="stamp" aria-label="Release status stamp">
+          <span class="stamp-top">Not releasable</span>
+          <span class="stamp-mid">0 of 15</span>
+          <span class="stamp-bot">gates closed</span>
+        </div>
+      </aside>
+    </div>
+    <div class="hero-foot">
+      <p class="mono-note">
+        This page is a specification, not a product page. There is no download, because there is
+        nothing yet that has earned the right to be downloaded.
+      </p>
+    </div>
+  </section>
+
+  <section class="band" id="claim">
+    <header class="sec-head">
+      <span class="sec-num">01</span>
+      <h2>The claim</h2>
+      <span class="sec-note">one sentence, testable</span>
+    </header>
+
+    <div class="claim-block">
+      <p class="claim-text">
+        The machine is powered off, the source disk is physically disconnected, and the machine
+        boots Windows from the destination disk.
+      </p>
+      <p class="claim-sub">
+        That sentence is the entire product. Every requirement exists either to make it true or to
+        make its failure impossible to hide. Anything that does not serve one of those two purposes
+        is not in scope.
+      </p>
+    </div>
+
+    <div class="truth-grid">
+      <article class="truth">
+        <h3>Copying files is not migration</h3>
+        <p>
+          A file-level copy of <code>C:\</code> produces a disk that does not boot. It carries no
+          EFI System Partition, no Microsoft Reserved Partition, no recovery partition, no security
+          descriptors, no alternate data streams, and no boot configuration.
+        </p>
+      </article>
+      <article class="truth">
+        <h3>Success is not proof</h3>
+        <p>
+          A byte-perfect copy can still fail to start. Verification and boot configuration are
+          separate gates. GRAFT issues <code>PASS</code> only when both are proven, and
+          <code>INCOMPLETE</code> when either cannot be asserted.
+        </p>
+      </article>
+      <article class="truth">
+        <h3>Refusal is a feature</h3>
+        <p>
+          Twenty conditions cause GRAFT to stop before writing anything. No flag, environment
+          variable or configuration key converts a refusal into permission. An undocumented refusal
+          code fails the build.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section class="band" id="scope">
+    <header class="sec-head">
+      <span class="sec-num">02</span>
+      <h2>Scope</h2>
+      <span class="sec-note">in, out, and refused</span>
+    </header>
+
+    <div class="scope-cols">
+      <div class="scope-col scope-in">
+        <h3>In scope for 1.0</h3>
+        <ul>
+          <li>Single-disk Windows 11 UEFI/GPT to a second physical disk</li>
+          <li>ESP, MSR, Windows and Recovery partitions preserved</li>
+          <li>NTFS ACLs, ADS, junctions, symlinks, hardlinks, sparse, compressed, EFS</li>
+          <li>Volume Shadow Copy capture of the running system</li>
+          <li>Per-segment cryptographic verification before any success claim</li>
+          <li>Destination boot configuration, verified</li>
+          <li>Crash safety: journal, manifest, resumable copy phase</li>
+          <li>Auditable evidence bundle per run</li>
+        </ul>
+      </div>
+      <div class="scope-col scope-out">
+        <h3>Out of scope for 1.0</h3>
+        <ul>
+          <li>Shrinking to a smaller destination</li>
+          <li>Growing the Windows partition on a larger destination</li>
+          <li>BitLocker-encrypted sources</li>
+          <li>Dynamic disks, Storage Spaces, RAID, LDM</li>
+          <li>BIOS/MBR boot</li>
+          <li>Windows spanning multiple physical disks</li>
+          <li>Dual-boot with third-party boot managers</li>
+          <li>Windows running permanently from USB</li>
+          <li>Migration between different physical machines</li>
+          <li>512e to 4Kn sector conversion</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="partition-figure">
+      <div class="fig-head">
+        <span>Fig. 1 — Destination layout, preserved proportions</span>
+        <span class="mono-note">1 MiB aligned · new disk GUID · new partition GUIDs</span>
+      </div>
+      <div class="bar" role="img" aria-label="Bar showing EFI System Partition, Microsoft Reserved, Windows, Recovery and unallocated space">
+        <span class="seg seg-mbr" style="--w:1.4" title="LBA 0 protective MBR">MBR</span>
+        <span class="seg seg-gpt" style="--w:2.2" title="Primary GPT">GPT</span>
+        <span class="seg seg-esp" style="--w:8" title="EFI System Partition">ESP</span>
+        <span class="seg seg-msr" style="--w:2.6" title="Microsoft Reserved">MSR</span>
+        <span class="seg seg-win" style="--w:52" title="Windows NTFS">WINDOWS</span>
+        <span class="seg seg-re" style="--w:6" title="Windows Recovery">WINRE</span>
+        <span class="seg seg-free" style="--w:20" title="Unallocated, reported as W06">UNALLOCATED</span>
+        <span class="seg seg-gpt" style="--w:3" title="Backup GPT">GPT</span>
+      </div>
+      <ul class="fig-legend">
+        <li><b>ESP</b> FAT32, boot manager, never assigned a drive letter</li>
+        <li><b>MSR</b> no filesystem, must exist, created empty</li>
+        <li><b>WINRE</b> recovery environment, required for G8</li>
+        <li><b>Backup GPT</b> written last, deliberately</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="phases">
+    <header class="sec-head">
+      <span class="sec-num">03</span>
+      <h2>Phase machine</h2>
+      <span class="sec-note">every boundary journaled and fsynced</span>
+    </header>
+
+    <p class="band-intro">
+      A run advances through ten phases. The journal records an entry before and after each
+      boundary and flushes it to disk, which is what makes interruption survivable instead of
+      merely unlucky.
+    </p>
+
+    <ol class="phases">
+      <li class="phase"><span class="ph-num">0</span><span class="ph-name">Preflight</span><span class="ph-write">reads only</span><span class="ph-resume">—</span></li>
+      <li class="phase"><span class="ph-num">1</span><span class="ph-name">Plan</span><span class="ph-write">reads only</span><span class="ph-resume">—</span></li>
+      <li class="phase"><span class="ph-num">2</span><span class="ph-name">Confirm</span><span class="ph-write">typed serial</span><span class="ph-resume">—</span></li>
+      <li class="phase"><span class="ph-num">3</span><span class="ph-name">Snapshot</span><span class="ph-write">VSS</span><span class="ph-resume">not resumable</span></li>
+      <li class="phase"><span class="ph-num">4</span><span class="ph-name">LockDestination</span><span class="ph-write">locks</span><span class="ph-resume">not resumable</span></li>
+      <li class="phase phase-hot"><span class="ph-num">5</span><span class="ph-name">PartitionTable</span><span class="ph-write">destroys</span><span class="ph-resume">full re-run</span></li>
+      <li class="phase phase-ok"><span class="ph-num">6</span><span class="ph-name">Copy</span><span class="ph-write">writes payload</span><span class="ph-resume">resumable</span></li>
+      <li class="phase phase-ok"><span class="ph-num">7</span><span class="ph-name">Flush</span><span class="ph-write">flushes</span><span class="ph-resume">resumable</span></li>
+      <li class="phase phase-ok"><span class="ph-num">8</span><span class="ph-name">Verify</span><span class="ph-write">reads back</span><span class="ph-resume">resumable</span></li>
+      <li class="phase"><span class="ph-num">9</span><span class="ph-name">BootConfig</span><span class="ph-write">destination ESP</span><span class="ph-resume">full re-run</span></li>
+      <li class="phase"><span class="ph-num">10</span><span class="ph-name">Report</span><span class="ph-write">evidence only</span><span class="ph-resume">resumable</span></li>
+    </ol>
+
+    <aside class="margin-note">
+      <p>
+        <b>Why the backup GPT is written last.</b> A disk with a valid primary table and no valid
+        backup is recoverable by Windows. A disk with a valid backup pointing at payload that was
+        never written is not. The order is a safety decision, not an implementation detail.
+      </p>
+    </aside>
+  </section>
+
+  <section class="band" id="register">
+    <header class="sec-head">
+      <span class="sec-num">04</span>
+      <h2>Refusal register</h2>
+      <span class="sec-note"><span data-count="refusal">20</span> refusals · <span data-count="warning">9</span> warnings</span>
+    </header>
+
+    <p class="band-intro">
+      Refusals are absolute. Warnings are acknowledgable, and the acknowledgement is recorded with
+      the operator's typed serial so the decision is attributable. Codes are permanent and never
+      renumbered.
+    </p>
+
+    <div class="filter-bar" role="group" aria-label="Filter register">
+      <button type="button" class="chip is-on" data-filter="all">All</button>
+      <button type="button" class="chip" data-filter="R">Refusals</button>
+      <button type="button" class="chip" data-filter="W">Warnings</button>
+      <input type="search" id="regSearch" class="reg-search" placeholder="Filter by code or term" aria-label="Filter register rows">
+    </div>
+
+    <table class="reg-table">
+      <caption class="visually-hidden">Refusal and warning register</caption>
+      <thead>
+        <tr><th scope="col">Code</th><th scope="col">Kind</th><th scope="col">Condition</th><th scope="col">Operator remedy</th></tr>
+      </thead>
+      <tbody id="regBody">
+        <tr data-kind="R"><td class="code">R01</td><td class="kind kind-r">Refusal</td><td>Destination resolves to the source disk</td><td>Choose a different physical disk</td></tr>
+        <tr data-kind="R"><td class="code">R02</td><td class="kind kind-r">Refusal</td><td>Destination holds a mounted volume</td><td>Dismount or remove the volume</td></tr>
+        <tr data-kind="R"><td class="code">R03</td><td class="kind kind-r">Refusal</td><td>Destination hosts a page file or hibernation file</td><td>Move paging to another disk</td></tr>
+        <tr data-kind="R"><td class="code">R04</td><td class="kind kind-r">Refusal</td><td>Destination carries a system or boot flag</td><td>Detach the disk or choose another</td></tr>
+        <tr data-kind="R"><td class="code">R05</td><td class="kind kind-r">Refusal</td><td>Destination capacity below the source used extent</td><td>Use a disk at least as large as the source</td></tr>
+        <tr data-kind="R"><td class="code">R06</td><td class="kind kind-r">Refusal</td><td>Source has no EFI System Partition</td><td>Unsupported installation</td></tr>
+        <tr data-kind="R"><td class="code">R07</td><td class="kind kind-r">Refusal</td><td>Source is MBR / BIOS boot</td><td>Not supported in 1.0</td></tr>
+        <tr data-kind="R"><td class="code">R08</td><td class="kind kind-r">Refusal</td><td>Source volume is BitLocker encrypted</td><td>Suspend or decrypt, or wait for 2.0</td></tr>
+        <tr data-kind="R"><td class="code">R09</td><td class="kind kind-r">Refusal</td><td>Dynamic disk, Storage Spaces member, or LDM metadata</td><td>Unsupported installation</td></tr>
+        <tr data-kind="R"><td class="code">R10</td><td class="kind kind-r">Refusal</td><td>Sector sizes differ or are unsupported</td><td>Use matching logical sector sizes</td></tr>
+        <tr data-kind="R"><td class="code">R11</td><td class="kind kind-r">Refusal</td><td>Process is not elevated</td><td>Run as Administrator</td></tr>
+        <tr data-kind="R"><td class="code">R12</td><td class="kind kind-r">Refusal</td><td>Windows build older than the validated minimum</td><td>Not supported in 1.0</td></tr>
+        <tr data-kind="R"><td class="code">R13</td><td class="kind kind-r">Refusal</td><td>Firmware is not UEFI</td><td>Not supported in 1.0</td></tr>
+        <tr data-kind="R"><td class="code">R14</td><td class="kind kind-r">Refusal</td><td>Windows partitions span multiple physical disks</td><td>Unsupported configuration</td></tr>
+        <tr data-kind="R"><td class="code">R15</td><td class="kind kind-r">Refusal</td><td>Source partition table is inconsistent</td><td>Inspect the disk; do not proceed</td></tr>
+        <tr data-kind="R"><td class="code">R16</td><td class="kind kind-r">Refusal</td><td>Destination is read-only</td><td>Clear the write protect</td></tr>
+        <tr data-kind="R"><td class="code">R17</td><td class="kind kind-r">Refusal</td><td>Evidence directory resolves to a target disk</td><td>Choose a folder on a third device</td></tr>
+        <tr data-kind="R"><td class="code">R18</td><td class="kind kind-r">Refusal</td><td>Destination serial changed since discovery</td><td>Re-plan from scratch</td></tr>
+        <tr data-kind="R"><td class="code">R19</td><td class="kind kind-r">Refusal</td><td>Another run holds the lock</td><td>Wait, or resolve the stale lock deliberately</td></tr>
+        <tr data-kind="R"><td class="code">R20</td><td class="kind kind-r">Refusal</td><td>Source Windows partition is not NTFS</td><td>Unsupported installation</td></tr>
+        <tr data-kind="W"><td class="code">W01</td><td class="kind kind-w">Warning</td><td>Destination is removable or external</td><td>Acknowledge, or use an internal disk</td></tr>
+        <tr data-kind="W"><td class="code">W02</td><td class="kind kind-w">Warning</td><td>Secure Boot is disabled</td><td>Acknowledge or enable Secure Boot</td></tr>
+        <tr data-kind="W"><td class="code">W03</td><td class="kind kind-w">Warning</td><td>Destination has no partition table</td><td>Acknowledge; expected for a new disk</td></tr>
+        <tr data-kind="W"><td class="code">W04</td><td class="kind kind-w">Warning</td><td>Source used space above 80 percent</td><td>Acknowledge; consider freeing space first</td></tr>
+        <tr data-kind="W"><td class="code">W05</td><td class="kind kind-w">Warning</td><td>Source reports a SMART health flag</td><td>Acknowledge; replace the source first</td></tr>
+        <tr data-kind="W"><td class="code">W06</td><td class="kind kind-w">Warning</td><td>Destination larger than needed</td><td>Acknowledge; remainder stays unallocated</td></tr>
+        <tr data-kind="W"><td class="code">W07</td><td class="kind kind-w">Warning</td><td>Source is a virtual machine</td><td>Acknowledge; results are not certified</td></tr>
+        <tr data-kind="W"><td class="code">W08</td><td class="kind kind-w">Warning</td><td>Source and destination bus types differ</td><td>Acknowledge</td></tr>
+        <tr data-kind="W"><td class="code">W09</td><td class="kind kind-w">Warning</td><td>Windows build newer than the validated range</td><td>Acknowledge; not certified</td></tr>
+      </tbody>
+    </table>
+    <p class="reg-empty" id="regEmpty" hidden>No rows match. The register is fixed at 29 codes.</p>
+
+    <aside class="margin-note">
+      <p>
+        <b>Unknown disk state.</b> When any detection call fails, GRAFT refuses. It never
+        substitutes a default for a device fact. A default is a guess, and a guess at this layer
+        destroys data.
+      </p>
+    </aside>
+  </section>
+
+  <section class="band" id="gates">
+    <header class="sec-head">
+      <span class="sec-num">05</span>
+      <h2>Release gates</h2>
+      <span class="sec-note">no release until G14 is signed</span>
+    </header>
+
+    <div class="gate-meter">
+      <div class="gm-labels">
+        <span>Progress to releasable</span>
+        <span class="gm-value"><b id="gateClosed">0</b> of <b id="gateTotal">15</b> closed</span>
+      </div>
+      <div class="gm-track" role="progressbar" aria-valuemin="0" aria-valuemax="15" aria-valuenow="0" aria-label="Gates closed">
+        <span class="gm-fill" id="gateFill" style="width:0%"></span>
+      </div>
+      <p class="gm-note">
+        Three gates are non-waivable and require physical hardware: a machine that boots with the
+        source disk physically removed. No virtual machine, no reasoning, no signed statement
+        substitutes for that.
+      </p>
+    </div>
+
+    <ol class="gates" id="gateList">
+      <li class="gate" data-state="open"><span class="g-id">G0</span><div class="g-body"><h3>Repository, licensing, provenance</h3><p>Clean-clone build, MIT verification, dependency licence audit, comment-free style test.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G1</span><div class="g-body"><h3>Core library correctness</h3><p>GPT parse and encode round-trip, CRC32 against reference values, GUID wire order, layout planner against 24 recorded tables.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G2</span><div class="g-body"><h3>Policy completeness</h3><p>Every code reachable by a test. No override path. Code, documentation and site registers agree exactly.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G3</span><div class="g-body"><h3>Windows disk enumeration</h3><p>Index, model, serial, bus, capacity and sector size correct across three machines and three disk counts.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G4</span><div class="g-body"><h3>Raw device I/O</h3><p>Aligned and unaligned handling, bounds rejection, short write detection, flush confirmed by re-read, removal handled.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G5</span><div class="g-body"><h3>Snapshot</h3><p>Consistency under concurrent writes, timeout refusal, writer failure detection, release on every exit path.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G6</span><div class="g-body"><h3>Partition table construction</h3><p>Protective MBR, primary and backup GPT with correct CRCs, field-by-field comparison, stale remnant erasure.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G7</span><div class="g-body"><h3>Data copy and verification</h3><p>Per-segment digests, injected corruption always caught, metadata fidelity across ACLs, ADS, links, sparse and EFS.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G8</span><div class="g-body"><h3>Boot configuration</h3><p>Loader present, BCD references the destination, source BCD byte-identical, unverifiable yields INCOMPLETE.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G9</span><div class="g-body"><h3>Crash safety and resume</h3><p>Kill at every boundary classified, unsafe resume refused, tampered manifest refused, run lock by process identity.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G10</span><div class="g-body"><h3>Interface</h3><p>Seven commands, five stable exit codes, typed serial confirmation, responsive UI during a 300 GB copy.</p></div><span class="g-state">open</span></li>
+      <li class="gate gate-hard" data-state="open"><span class="g-id">G11</span><div class="g-body"><h3>Physical hardware matrix <span class="badge">non-waivable</span></h3><p>Eight hardware rows across three motherboard vendors, two firmware configurations, NVMe and SATA and HDD and removable.</p></div><span class="g-state">open</span></li>
+      <li class="gate gate-hard" data-state="open"><span class="g-id">G12</span><div class="g-body"><h3>Destructive failure drills <span class="badge">non-waivable</span></h3><p>Unplug mid-copy, power cut, cancel, full evidence disk, failing source, wrong typed serial, wrong destination index.</p></div><span class="g-state">open</span></li>
+      <li class="gate gate-hard" data-state="open"><span class="g-id">G13</span><div class="g-body"><h3>Independent boot verification <span class="badge">non-waivable</span></h3><p>Source physically disconnected. Windows reaches desktop. Applications launch. Recovery reachable. Photographed.</p></div><span class="g-state">open</span></li>
+      <li class="gate" data-state="open"><span class="g-id">G14</span><div class="g-body"><h3>Release</h3><p>G0 to G13 signed, tagged, code-signed, checksums published, limits shipped inside the artifact.</p></div><span class="g-state">open</span></li>
+    </ol>
+  </section>
+
+  <section class="band" id="environment">
+    <header class="sec-head">
+      <span class="sec-num">06</span>
+      <h2>Environment</h2>
+      <span class="sec-note">three tiers, only one can release</span>
+    </header>
+
+    <div class="tiers">
+      <article class="tier">
+        <div class="tier-head"><span class="tier-id">A</span><h3>Authoring</h3></div>
+        <p class="tier-can">Can prove: GPT and MBR encoding, CRC32, GUID formatting, layout planning, policy register, journal ordering, mock copy and verify, evidence shape, CLI parsing.</p>
+        <p class="tier-cannot">Cannot prove: anything touching a device, a snapshot, a boot configuration, or a physical machine.</p>
+      </article>
+      <article class="tier">
+        <div class="tier-head"><span class="tier-id">B</span><h3>Windows development</h3></div>
+        <p class="tier-can">Windows 11 x64, MSVC toolchain, Windows 11 SDK, elevated shell, expendable disks, fault injection hardware. Can close G3 to G10 and G12.</p>
+        <p class="tier-cannot">Cannot close G11 or G13 alone: requires the full bench.</p>
+      </article>
+      <article class="tier tier-c">
+        <div class="tier-head"><span class="tier-id">C</span><h3>Qualification bench</h3></div>
+        <p class="tier-can">Three qualification machines, mixed TPM, a legacy firmware machine, seventeen expendable disks including a 4Kn unit. The only tier that can release.</p>
+        <p class="tier-cannot">Nothing. This is the top of the ladder.</p>
+      </article>
+    </div>
+
+    <div class="shortcut-block">
+      <h3>Forbidden shortcuts</h3>
+      <ul>
+        <li>Closing a hardware gate using a virtual machine</li>
+        <li>Closing G13 without physically disconnecting the source disk</li>
+        <li>Closing a gate with a signed statement instead of an artifact</li>
+        <li>Accepting a partial hardware row because the harness "looks right"</li>
+        <li>Shipping with an unreachable refusal code in the register</li>
+        <li>Publishing a release with any non-waivable gate open</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="band" id="limits">
+    <header class="sec-head">
+      <span class="sec-num">07</span>
+      <h2>Limits</h2>
+      <span class="sec-note">shipped inside every artifact</span>
+    </header>
+
+    <div class="limits-grid">
+      <div class="limits-col">
+        <h3>Never claimed</h3>
+        <ul class="strike">
+          <li>Clone any Windows to any drive</li>
+          <li>Works on every machine</li>
+          <li>Faster than reinstalling</li>
+          <li>Removes the need for a backup</li>
+          <li>Makes Windows portable between computers</li>
+          <li>Recovers data from a failing disk</li>
+        </ul>
+      </div>
+      <div class="limits-col">
+        <h3>Never done</h3>
+        <ul class="never">
+          <li>Write to the source disk</li>
+          <li>Modify the migrated installation</li>
+          <li>Contact a network</li>
+          <li>Collect telemetry</li>
+          <li>Install a service, driver or scheduled task</li>
+          <li>Report success without verification and a boot check</li>
+          <li>Downgrade a failed verification to a warning</li>
+        </ul>
+      </div>
+    </div>
+
+    <p class="limits-close">
+      GRAFT is a migration tool. It is not a backup, not a recovery tool, not a partition manager
+      and not a warranty. Take a full image of the source disk first, keep it on a third device,
+      and verify the image before you start.
+    </p>
+  </section>
+
+  <section class="band band-state" id="state">
+    <header class="sec-head">
+      <span class="sec-num">08</span>
+      <h2>Current state</h2>
+      <span class="sec-note">the only honest section</span>
+    </header>
+
+    <div class="state-grid">
+      <div class="state-main">
+        <p class="state-verdict">Not releasable. Not compiled. Not tested.</p>
+        <p>
+          The specification, gates, test plan and refusal register are complete. The portable Rust
+          source and its test suite are written. Neither has ever been compiled or executed: this
+          repository was produced in an environment with no Rust toolchain and no ability to run a
+          test.
+        </p>
+        <p>
+          The Windows device layer, the VSS snapshot provider and the boot configuration writer are
+          deliberately absent. Each is an unsafe boundary against a moving ABI. Writing them
+          without a compiler, an SDK, an elevated shell and a physical disk would produce code that
+          looks authoritative and is unverifiable. A defect there writes to the wrong offset on a
+          real disk.
+        </p>
+        <p class="state-strong">
+          The product does not work yet. That is the accurate sentence.
+        </p>
+      </div>
+      <div class="state-side">
+        <table class="state-table">
+          <caption>Layer state</caption>
+          <tbody>
+            <tr><td>Specification</td><td class="ok">complete</td></tr>
+            <tr><td>Gate register</td><td class="ok">complete</td></tr>
+            <tr><td>Test plan</td><td class="ok">complete</td></tr>
+            <tr><td>Portable source</td><td class="warn">written, uncompiled</td></tr>
+            <tr><td>Portable tests</td><td class="warn">written, unexecuted</td></tr>
+            <tr><td>Windows device layer</td><td class="bad">absent, by choice</td></tr>
+            <tr><td>Boot writer</td><td class="bad">absent, by choice</td></tr>
+            <tr><td>Hardware qualification</td><td class="bad">not started</td></tr>
+            <tr><td>Releases</td><td class="bad">none</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="next-steps">
+      <h3>First four commands on a machine with a toolchain</h3>
+      <pre class="cmd"><code>cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p graft-cli -- selfcheck</code></pre>
+      <p class="mono-note">Expect failures. Fix them. Only then does "verified" apply to any part of this repository.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="colophon">
+  <div class="col-inner">
+    <div>
+      <p class="col-mark">GRAFT</p>
+      <p class="col-line">Windows migration utility. MIT licensed. No network, no telemetry, no accounts.</p>
+    </div>
+    <div class="col-facts">
+      <p><span>Spec</span> docs/SPEC.md</p>
+      <p><span>Gates</span> docs/DEFINITION-OF-DONE.md</p>
+      <p><span>Tests</span> docs/TEST-PLAN.md</p>
+      <p><span>Refusals</span> docs/REFUSALS.md</p>
+      <p><span>State</span> docs/STATUS.md</p>
+    </div>
+  </div>
+  <p class="col-close">Written to be falsifiable. Nothing here is a claim of working software.</p>
+</footer>
+
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+# GRAFT
+
+Move an installed Windows 11 system from one physical disk to another so that the destination
+boots on its own, with the source disk physically removed. Applications, accounts, permissions
+and files intact. No reinstall.
+
+MIT licensed. No network, no telemetry, no accounts, no driver, no service.
+
+---
+
+## Read this before anything else
+
+This repository is a **specification with a reference implementation that has never been
+compiled**. It is not a working product, it is not tested, and it is not releasable.
+
+| | |
+|---|---|
+| Gates closed | **0 of 15** |
+| Portable tests ever executed | **0** |
+| Windows device layer | **absent, by choice** |
+| Releases | **none** |
+
+The accurate sentence is: **the product does not work yet**.
+
+`docs/STATUS.md` is the only file that describes what exists. Everything else describes what is
+required.
+
+---
+
+## The claim this project makes
+
+> The machine is powered off, the source disk is physically disconnected, and the machine boots
+> Windows from the destination disk.
+
+That is the entire product. Every requirement exists either to make it true or to make its failure
+impossible to hide.
+
+## What is in scope for 1.0
+
+- Single-disk Windows 11 x64, UEFI firmware, GPT partition table, NTFS.
+- Preserving the EFI System Partition, Microsoft Reserved Partition, Windows partition and Windows
+  Recovery partition.
+- NTFS metadata fidelity: ACLs, alternate data streams, junctions, symlinks, hardlinks, sparse
+  files, compressed files, EFS records.
+- Volume Shadow Copy capture of the running system.
+- Per-segment BLAKE3 verification of every byte written, before any success claim.
+- Destination boot configuration, verified.
+- Crash safety through a journal, a manifest and a resumable copy phase.
+- An auditable evidence bundle for every run.
+
+## What is out of scope, and refused at preflight
+
+Shrinking to a smaller disk. Growing the Windows partition. BitLocker sources. Dynamic disks,
+Storage Spaces, RAID, LDM. BIOS/MBR boot. Windows spanning multiple disks. Third-party boot
+managers. Windows running permanently from USB. Migration between different machines. 512e to 4Kn
+sector conversion.
+
+See `docs/REFUSALS.md` for all 20 refusal codes and 9 warnings.
+
+---
+
+## Repository layout
+
+```
+docs/
+  SPEC.md                 10 requirement groups, 12 non-functional requirements
+  DEFINITION-OF-DONE.md   15 gates, 3 non-waivable, with a signature block
+  TEST-PLAN.md            ~130 named tests, each with a procedure
+  REFUSALS.md             20 refusals, 9 warnings, exit codes
+  SAFETY.md               4 destructive operations, 1 guarded writer, unsafe inventory
+  ARCHITECTURE.md         phase machine, resume rules, error model
+  ENVIRONMENT.md          three tiers, hardware bill of materials, forbidden shortcuts
+  LIMITS.md               shipped inside every artifact
+  WINF-CONTRACT.md        the Windows device layer interface, unimplemented
+  STATUS.md               what actually exists
+crates/
+  graft-core/             pure logic: GPT, MBR, FAT32, layout, policy, journal, manifest
+  graft-engine/           phase machine, guarded writer, copy, verify, evidence, mock devices
+  graft-cli/              command surface, exit codes, self check
+index.html, css/, js/     the specification website
+```
+
+`graft-winf` is deliberately absent. See "Why the Windows layer is missing" below.
+
+---
+
+## Build and test
+
+Requires Rust 1.77 or newer. `rust-toolchain.toml` pins 1.83.0.
+
+```
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p graft-cli -- selfcheck
+```
+
+Expect failures on the first attempt. Nothing in this repository has been compiled.
+
+### The CLI, as designed
+
+```
+graft probe
+graft plan    --source 0 --destination 1
+graft run     --source 0 --destination 1 --confirm-serial <destination serial> --evidence <dir>
+graft resume  --journal <file> --confirm-serial <serial>
+graft verify  --evidence <dir>
+graft report  --evidence <dir>
+graft selfcheck
+```
+
+Exit codes: `0` PASS, `1` FAIL, `2` REFUSED, `3` ABORTED or INCOMPLETE, `4` usage error.
+There is no exit code that means "probably fine".
+
+The current binary contains **no device access**. It exercises the engine against in-memory
+devices with fault injection. Running `graft run` today does not migrate anything, and must never
+be presented as if it did.
+
+---
+
+## How the tool is prevented from destroying data
+
+1. **The writer is a type, not a check.** `GuardedWriter` owns an allowlist of byte ranges derived
+   from the confirmed plan. Every write is validated against it. A bug in a phase cannot write
+   outside the plan, because the writer refuses.
+2. **The source is never writable.** The source handle carries read access only, and the writer
+   additionally refuses when the destination serial equals the source serial.
+3. **Two human confirmations.** A rendered plan, then a typed destination serial. A mismatch
+   performs zero device operations. There is no `--force`.
+4. **Verification is per segment.** A single aggregate digest cannot tell you which region is
+   wrong. Per-segment digests produce the failing offset, and one mismatch forces `FAIL`.
+5. **Unproven is not PASS.** If the boot configuration cannot be asserted, the verdict is
+   `INCOMPLETE`. It is never downgraded to a warning.
+6. **Unknown device state refuses.** A failed detection call is an error, never a default.
+
+Details in `docs/SAFETY.md`.
+
+---
+
+## Why the Windows layer is missing
+
+`docs/WINF-CONTRACT.md` specifies it completely. It is not implemented, and that is a deliberate
+decision rather than an oversight.
+
+It would contain raw disk handle acquisition, `DeviceIoControl` layout queries, sector-aligned
+overlapped I/O, volume locking and dismounting, privilege adjustment, and VSS COM interop. Every
+one of those is an `unsafe` FFI boundary against a moving ABI. Written without a compiler, a
+Windows SDK, an elevated shell and a physical disk, it would look authoritative and be
+unverifiable. A defect in that layer writes to the wrong offset on a real disk.
+
+The same applies to the boot configuration writer, which is the difference between a copy and a
+migration.
+
+---
+
+## What would make this releasable
+
+Three gates are non-waivable and require physical hardware:
+
+- **G11** — eight hardware rows across three motherboard vendors, NVMe, SATA, HDD and removable.
+- **G12** — destructive failure drills: unplug mid-copy, power cut, cancel, full evidence disk,
+  failing source, wrong typed serial.
+- **G13** — power off, physically disconnect the source disk, boot from the destination, reach the
+  desktop, launch the applications, reach recovery, photograph it.
+
+Until G13 is signed, there is no release. The hardware bill of materials is in
+`docs/ENVIRONMENT.md` section 4.2.
+
+---
+
+## Licence
+
+MIT. See `LICENSE`. Every dependency is MIT, Apache-2.0, BSD, ISC, Zlib or Unlicense. No copyleft.
+
+## One sentence
+
+GRAFT's specification is finished, its portable code is written but unproven, its device layer is
+deliberately absent, and zero of fifteen gates are closed. It has not earned a release, and this
+repository does not pretend otherwise.

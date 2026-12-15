@@ -1,0 +1,127 @@
+# GRAFT — Known Limits
+
+Document ID: GRAFT-LIMITS
+Version: 1.0.0-draft
+
+This file ships inside every release artifact. It exists so that no operator can claim they were
+not told.
+
+---
+
+## 1. What GRAFT claims
+
+On a supported configuration, GRAFT copies an installed Windows 11 system to a second physical
+disk so that the destination boots with the source physically removed.
+
+That is the whole claim. It is a narrow, testable, useful claim.
+
+## 2. What GRAFT does not claim
+
+| Not claimed | Why |
+|---|---|
+| "Clone any Windows to any drive" | Sector size, capacity, encryption and firmware all constrain it |
+| "Works on every machine" | Only the hardware matrix in G11 is qualified |
+| "Faster than reinstalling" | Often false on a slow destination disk |
+| "Removes the need for a backup" | It does the opposite |
+| "Makes Windows portable between computers" | Driver and activation semantics forbid it |
+| "Recovers data from a failing disk" | GRAFT refuses to read a failing disk |
+| "Safe to run without a backup" | No migration tool is safe without a backup |
+
+## 3. Capacity
+
+- The destination must be at least as large as the source's last used byte.
+- 1.0 never shrinks. A smaller destination is refused with R05.
+- 1.0 never grows the Windows partition. A larger destination leaves the remainder unallocated
+  and reports W06. The operator can extend the volume afterwards from Windows Disk Management.
+- The last 33 sectors of the destination are reserved for the backup GPT and are never allocated
+  to a partition.
+
+## 4. Sector size
+
+- Source and destination must present the same logical sector size.
+- 512 to 4096 migration is refused with R10, even though a translation layer is conceivable. It
+  is not implemented, therefore it is refused.
+- 4Kn destinations are refused.
+
+## 5. Encryption
+
+- BitLocker-protected sources are refused with R08.
+- Device encryption is BitLocker; it is refused.
+- EFS-encrypted files inside an otherwise unencrypted volume are copied as bytes and remain
+  readable, because EFS keys live in the user profile and the profile is copied.
+
+## 6. Firmware and boot
+
+- UEFI with GPT only. BIOS/MBR is refused with R13/R07.
+- Secure Boot may be on or off. Secure Boot off produces warning W02.
+- The destination receives a new UEFI boot entry. The source boot configuration is not modified.
+- Dual-boot systems with a third-party boot manager are unsupported.
+- Windows installed on a disk GPT with a non-standard boot layout may fail verification; that is
+  reported as INCOMPLETE, not PASS.
+
+## 7. Hardware
+
+- Migration within the same machine is supported.
+- Migration between different machines is not supported and not tested. Windows will likely fail
+  to boot, or will boot and then deactivate.
+- Windows will not run permanently from external USB storage. GRAFT does not attempt to make it.
+- Storage controllers must be supported by the Windows installation being copied. If the
+  destination sits behind a controller whose driver is absent from the image, the destination will
+  not boot. GRAFT cannot detect this reliably.
+
+## 8. Activation
+
+A migration to a new disk normally preserves activation because the hardware identity is
+unchanged. If the migration is combined with a motherboard change, activation is a licensing
+matter that GRAFT does not influence and does not address.
+
+## 9. Performance expectations
+
+- GRAFT is bound by the slower of the two disks.
+- A 512 GB NVMe to a 1 TB NVMe migration is typically limited by reading the source.
+- A 256 GB SSD to a 1 TB spinning disk migration can take several hours. That is physics, not a
+  bug.
+- Verification requires reading back everything written. Budget for a run to take roughly twice
+  the copy time if the destination is the bottleneck.
+
+## 10. Interruption
+
+- Copy, flush, verify and report phases are resumable.
+- Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
+  interruption in those phases requires a full re-run.
+- A resume is refused if the destination identity changed, the journal is inconsistent, or a
+  recorded segment lacks a verification digest.
+
+## 11. Things GRAFT will never do
+
+- Write to the source disk.
+- Modify the migrated Windows installation.
+- Contact a network.
+- Collect telemetry.
+- Install a service, driver or scheduled task.
+- Report success without per-segment verification and a boot-configuration check.
+- Convert a failed verification into a warning.
+
+## 12. Untested combinations
+
+The following are untested. Untested is not the same as unsupported, but it is not the same as
+supported either, and it must not be presented as supported.
+
+- Windows installations with a non-default recovery partition arrangement.
+- Machines with more than four physical disks.
+- Destinations in hardware RAID volumes presented as a single disk.
+- Systems with Intel Rapid Storage or equivalent controller-level remapping.
+- Machines with unusual firmware that stores boot variables in vendor-specific ways.
+- Installations with Windows Subsystem for Android, Hyper-V guests, or nested virtualisation
+  enabled in ways that change on-disk layout.
+
+## 13. Duration of support
+
+1.0 supports the Windows builds listed in the validated range. Windows updates change boot
+configuration internals. A build outside that range produces W09 and is not certified.
+
+## 14. Final statement
+
+GRAFT is a migration tool. It is not a backup, not a recovery tool, not a partition manager and
+not a warranty. Take a full image of the source disk before running it, keep that image on a
+third device, and verify the image before you start.

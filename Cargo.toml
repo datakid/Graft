@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/graft-core",
+    "crates/graft-engine",
+    "crates/graft-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+license = "MIT"
+repository = "https://example.invalid/graft"
+authors = ["GRAFT contributors"]
+
+[workspace.dependencies]
+graft-core = { path = "crates/graft-core" }
+graft-engine = { path = "crates/graft-engine" }
+blake3 = "1.5.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+overflow-checks = true
+debug-assertions = false
+
+[profile.dev]
+overflow-checks = true

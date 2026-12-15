@@ -1,0 +1,9 @@
+kind	label	provenance	sha256
+gpt_header_512	primary GPT header sector from a 512 byte sector GPT disk	PENDING	PENDING
+gpt_entries_512	primary GPT entry array, 128 entries of 128 bytes	PENDING	PENDING
+gpt_header_4096	primary GPT header sector from a 4096 byte sector GPT disk	PENDING	PENDING
+protective_mbr	LBA 0 protective MBR of a GPT disk	PENDING	PENDING
+real_layout	recorded real Windows 11 partition table, layout planner input	PENDING	PENDING
+utf16_name	partition entry containing a non ASCII UTF-16 name	PENDING	PENDING
+backup_header	backup GPT header at the final usable LBA	PENDING	PENDING
+fat32_esp_boot	first sector of a real EFI System Partition boot sector	PENDING	PENDING

@@ -1,0 +1,14 @@
+[package]
+name = "graft-engine"
+description = "Phase orchestration, guarded device writes, copy and verification passes, evidence generation for GRAFT."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+graft-core = { workspace = true }
+blake3 = { workspace = true }
+
+[features]
+default = []
