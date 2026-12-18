@@ -19,7 +19,8 @@ fn t_cli_01_every_command_parses() {
         let options = parse(&args(&[command])).unwrap();
         assert_eq!(options.command, command);
     }
-    assert!(parse(&args(&[])).is_err());
+    let error = parse(&args(&[])).unwrap_err();
+    assert_eq!(error.message, "no command given");
 }
 
 #[test]
