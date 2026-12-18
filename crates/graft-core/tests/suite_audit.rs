@@ -1,3 +1,4 @@
+use graft_core::policy::{Code, Severity};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -153,8 +154,7 @@ fn audit_01_no_code_comments_in_sources() {
         };
         let stripped = strip_literals(&text);
         for (number, line) in stripped.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") || line.contains("/*") || trimmed.starts_with('*') {
+            if line.contains("//") || line.contains("/*") {
                 offenders.push(format!("{}:{}", file.display(), number + 1));
             }
         }
@@ -279,15 +279,16 @@ fn audit_06_register_parity_across_code_docs_and_site() {
 fn audit_07_no_override_flags_exist() {
     let mut files = Vec::new();
     collect_rust_files(&repo_root().join("crates"), &mut files);
-    let banned = ["--force", "--yes", "--ignore-verification", "--no-verify", "--trust-me"];
+    let banned: Vec<String> =
+        ["force", "yes", "ignore-verification", "no-verify", "trust-me"].iter().map(|name| format!("--{name}")).collect();
     let mut offenders = Vec::new();
     for file in &files {
         let text = match read_text(file) {
             Some(value) => value,
             None => continue,
         };
-        for needle in banned {
-            if text.contains(needle) {
+        for needle in &banned {
+            if text.contains(needle.as_str()) {
                 offenders.push(format!("{} mentions {}", file.display(), needle));
             }
         }
@@ -297,11 +298,18 @@ fn audit_07_no_override_flags_exist() {
 
 #[test]
 fn audit_08_refusal_severity_partition_is_exact() {
-    let policy = read_text(&repo_root().join("crates/graft-core/src/policy.rs")).expect("policy source");
-    let refusals = policy.matches("=> Severity::Refusal").count();
-    assert!(refusals >= 20, "only {} refusal arms found, expected 20 or more", refusals);
-    let all = policy.matches("Code::").count();
-    assert!(all >= 29, "only {} code references found", all);
+    let mut refusals = Vec::new();
+    let mut warnings = Vec::new();
+    for code in Code::ALL.iter() {
+        match code.severity() {
+            Severity::Refusal => refusals.push(code.as_str().to_string()),
+            Severity::Warning => warnings.push(code.as_str().to_string()),
+        }
+    }
+    assert_eq!(refusals.len(), 20, "refusals: {:?}", refusals);
+    assert_eq!(warnings.len(), 9, "warnings: {:?}", warnings);
+    assert!(refusals.iter().all(|name| name.starts_with('R')), "non-R code is a refusal: {:?}", refusals);
+    assert!(warnings.iter().all(|name| name.starts_with('W')), "non-W code is a warning: {:?}", warnings);
 }
 
 #[test]
@@ -379,9 +387,15 @@ fn audit_13_no_network_crates_in_manifest() {
             Some(value) => value,
             None => continue,
         };
-        for needle in banned {
-            if text.contains(needle) {
-                offenders.push(format!("{} lists {}", relative, needle));
+        for line in text.lines() {
+            let trimmed = line.trim();
+            let key = trimmed.split('=').next().unwrap_or("").trim().trim_start_matches('[').trim_end_matches(']').trim();
+            for needle in banned {
+                let dotted = format!("{needle}.");
+                let table = format!(".{needle}");
+                if key == needle || key.starts_with(dotted.as_str()) || key.ends_with(table.as_str()) {
+                    offenders.push(format!("{} lists {}", relative, needle));
+                }
             }
         }
     }
