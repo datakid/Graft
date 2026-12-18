@@ -7,7 +7,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-This order replaces the plan's numeric order. E4 waits for `K4 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
 NOW: E6
 
@@ -18,7 +18,7 @@ NOW: E6
 | E3 | Teeth review of `engine_tests.rs` and `cli_tests.rs`. Known: `engine_tests.rs:262-270` accepts any `Err`. Tighten to the exact outcome. Tighten `t_verify_01` to the exact verdict. | list in notes, each fixed and shown to fail under mutation |
 | E5 | `trait BootWriter` per SWARM-PLAN E5. | tests mirroring T-BOOT-01..05, named `m_boot_<nn>_<slug>` |
 | E6 | `trait SnapshotProvider` and `SnapshotBackedSource` per SWARM-PLAN E6. | tests mirroring T-SNAP-02..05, named `m_snap_<nn>_<slug>` |
-| E4 | Needs `K4 merged`. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
+| E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
 | E8 | Wave 3. Waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
 
@@ -36,3 +36,4 @@ NOW: E6
 2026-12-18 E1 and E2 DONE and merged to main, see lead.md R1.
 2026-12-18 E3 DONE and merged to main, see lead.md R4. E5 READY, under review. Next: E6.
 2026-12-18 E5 DONE and merged, see lead.md R5. Base E6 on origin/main. Never rebase a READY branch.
+2026-12-18 E4 unblocked, order is E6, E4, E7, E8.

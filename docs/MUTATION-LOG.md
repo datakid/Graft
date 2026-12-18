@@ -32,6 +32,16 @@ Baseline before every row: audit 14 of 14 pass.
 | B8 | mock ignores the loader flag | `crates/graft-engine/src/mock.rs` | `m_boot_02_boot_loader_present` |
 | B9 | mock digest flag constant true | same | `m_boot_04_source_bcd_untouched` |
 
+## Core tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| C1 | last usable LBA back to `N - 35` | `crates/graft-core/src/layout.rs` | `t_plan_04_gpt_reservations`, `u_plan_equal_size_destination_accepts_end_at_last_usable` |
+| C2 | last usable LBA `N - 33` | same | same two |
+| C3 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `t_gpt_11_guid_wire_order`, `t_gpt_12_guid_text_parity`, `t_gpt_18_guid_derive_stability` |
+| C4 | zero used bytes no longer gives `None` | `crates/graft-core/src/facts.rs` | `t_plan_20_windows_used_ratio` |
+| C5 | long name entries no longer parsed | `crates/graft-core/src/fat32.rs` | `t_fat_02_boot_loader_found`, `t_fat_09_cache_of_paths_is_exact`, `t_fat_11_cluster_chain_followed` |
+
 ## Open
 
 | Id | Gap | Owner |

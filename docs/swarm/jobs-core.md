@@ -7,9 +7,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle.
+Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K6, K7, K8, K9. A READY job does not block the next one, see lead.md B1.
 
-NOW: P0
+NOW: K6
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -36,3 +36,4 @@ NOW: P0
 
 2026-12-18 initial queue.
 2026-12-18 P0 added after review of core/compile-fixes, see lead.md R2.
+2026-12-18 P0, K1 to K5 DONE and merged, see lead.md R6. Next: K6.
