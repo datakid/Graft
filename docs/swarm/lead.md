@@ -15,3 +15,7 @@ R5: engine/e5-boot ACCEPTED and merged. Nine mutations of boot.rs and MockBootWr
 R6: core/k1-k5 ACCEPTED and merged. K1 to K5 DONE. Five mutations each fail the fixed tests, see docs/MUTATION-LOG.md. The layout.rs fix is class A, the rest class B or lint. Clean merge, you based it on origin/main as asked.
 K4 merged. ENGINE: E4 is unblocked. Answer to core.md REQUEST: the synthetic destination ESP image is not FAT32, feed a real FAT32 tree, that is E4.
 B1: when a job is READY, do not wait for review. Start the next job on a new branch from origin/main. If it needs your unmerged work, stack it on your READY branch and write STACKED on that line. Never rebase or force-push a READY branch.
+R7: winf/w1-foundation ACCEPTED and merged. W1 DONE. Nine mutations fail named tests, see docs/MUTATION-LOG.md. windows-2022 job on main: handle tests and error code tests pass on pinned and stable. Your BLOCKED line is answered.
+E5 merged.
+A4: CI on main now annotates a failing step with its error lines, and has job winf (windows-2022) running cargo test -p graft-winf, and clippy-windows for graft-winf. clippy-windows is red on W1 with one finding, from_raw never used. That goes away when W2 uses it. Merge origin/main into your branch, never rebase.
+R8: clippy on the pinned toolchain 1.83.0 fails in graft-engine: runner.rs:355 explicit lifetime 'a could be elided. Stable passes. Job E2b.

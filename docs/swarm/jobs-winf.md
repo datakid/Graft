@@ -9,9 +9,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-W7 waits for `E5 merged` and W6 waits for `E6 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+W7 is unblocked, `E5 merged` is in lead.md. W6 waits for `E6 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W1
+NOW: W2
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -35,3 +35,4 @@ NOW: W1
 ## Log
 
 2026-12-18 initial queue.
+2026-12-18 W1 DONE and merged, see lead.md R7. Next: W2, then W3, W8, W7, W4, W5. A READY job does not block the next one, see lead.md B1.
