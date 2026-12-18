@@ -109,7 +109,7 @@ impl GuardedWriter {
         }
         let end = offset
             .checked_add(len)
-            .ok_or_else(|| GraftError::OutOfPlan { offset, len })?;
+            .ok_or(GraftError::OutOfPlan { offset, len })?;
         let inside = self.allowed.iter().any(|(allowed_start, allowed_len)| {
             offset >= *allowed_start && end <= allowed_start.saturating_add(*allowed_len)
         });

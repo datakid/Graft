@@ -453,7 +453,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     }
 
     {
-        let mut stage = Stage::new(&mut journal, Phase::Preflight, "engine entry");
+        let stage = Stage::new(&mut journal, Phase::Preflight, "engine entry");
         if let Err(error) = writer.verify_destination(destination) {
             stage.close(format!("destination verification failed: {error}"));
             if let Some(store) = evidence {
