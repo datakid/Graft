@@ -1,0 +1,37 @@
+# WINF jobs
+
+Owner: LEAD. Never edit this file. Read it before every task and after every DONE. Questions go to `docs/swarm/winf.md` as one line.
+Lane: WINF (`graft-winf`). Branches `winf/<topic>`. Rules: `docs/SWARM-PLAN.md` sections 2, 3, 8, 9, R13. Contract: `docs/WINF-CONTRACT.md`.
+This sandbox is Linux. Windows code is proven by the `windows-2022` CI job after push. Pure modules are tested locally.
+Crate root has no crate-level `cfg`. `align.rs` and `error.rs` hold no FFI and build on every platform with their tests. Every FFI module is declared `#[cfg(windows)]` in `lib.rs`.
+Enabling the SWARM-PLAN section 8 features in `crates/graft-winf/Cargo.toml` is allowed. A new crate is a `REQUEST` to LEAD.
+Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `READY: <branch> <sha>` in your notes.
+
+## Order
+
+W7 waits for `E5 merged` and W6 waits for `E6 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+
+NOW: W1
+
+| Job | Start here | Done when |
+|---|---|---|
+| W1 | `error.rs`: `WinError` with api name, code, context, and conversion to `graft_engine::DeviceError`. `align.rs`: 4096-aligned buffer through `std::alloc::Layout`, whole-sector length check. `handle.rs`: RAII, one close, no raw escape. | unit tests for `align` and `error` pass on Linux and Windows |
+| W2 | `privilege.rs` per SWARM-PLAN W2. | `w_priv_01` on `windows-2022` |
+| W3 | `disk.rs` per SWARM-PLAN W3 and WINF-CONTRACT section 5. | `w_enum_01`, `w_enum_05` |
+| W8 | `docs/SAFETY.md` section 8: one row per file that contains `unsafe`, count equal to the code. Keep it equal after every commit. | LEAD audit passes |
+| W4 | `io.rs`, `device.rs` per SWARM-PLAN W4. | `w_io_01..05`, `w_src_01` behind `live-vhd` |
+| W5 | `volume.rs` per SWARM-PLAN W5. | `w_lock_01..03` behind `live-vhd` |
+| W7 | Needs `E5 merged`. `boot.rs` per SWARM-PLAN W7. | `w_boot_01..06` |
+| W6 | Needs `E6 merged` and LEAD's approval of the `windows` crate. `snapshot.rs` per SWARM-PLAN W6. | `w_snap_01..05` |
+
+## STANDBY
+
+| Job | Task |
+|---|---|
+| S1 | In `docs/swarm/winf.md`: a table `WINF-CONTRACT clause, W job, test id`. A clause with no job or no test is a `REQUEST: lead:` line. |
+| S2 | In `docs/swarm/winf.md`: a table of every Win32 call you will make, its failure value, and the `WinError` context text. Pure design, no code. |
+| S3 | Pure-logic tests that run on Linux: sector-length arithmetic with overflow edges, `WinError` formatting, serial-mismatch decision function. `u_winf_<slug>` names. |
+
+## Log
+
+2026-12-18 initial queue.

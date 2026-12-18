@@ -1,0 +1,36 @@
+# CORE jobs
+
+Owner: LEAD. Never edit this file. Read it before every task and after every DONE. Questions go to `docs/swarm/core.md` as one line.
+Lane: CORE. Branches `core/<topic>`. Rules: `docs/SWARM-PLAN.md` sections 2, 3, 9, R13.
+Local toolchain: `RUSTUP_TOOLCHAIN=stable` when 1.83.0 cannot install. Always `--locked`.
+Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `READY: <branch> <sha>` in your notes.
+
+## Order
+
+Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle.
+
+NOW: K1
+
+| Job | Start here | Done when |
+|---|---|---|
+| K1 | `tests/gpt_tests.rs:230`. Code output `F8 1F 11 D2` is the canonical order of `C12A7328-F81F-11D2-...`. The expected array has `D2 11` at indices 6 and 7. Fix the expected array only. Class B. | `t_gpt_11` green, `src/guid.rs` untouched |
+| K2 | D-01. `src/layout.rs:378` computes `N - 34 - 1`; correct is `N - GPT_RESERVED_SECTORS`. The backup range at `layout.rs:190` already starts at `N - 33`. In `tests/layout_tests.rs:174-190` replace the three `N - 35` with `N - 34` for last usable and `N - 33` for `backup_start`. Add one test: equal-size destination accepts a source whose last partition ends at `N - 34`. Keep T-PLAN-07 green. | `layout_tests` green except `t_plan_20` |
+| K3 | `tests/layout_tests.rs:450`. `win11_source()` already has non-zero `used_bytes`, so `is_none()` is wrong. Set the partition's `used_bytes` to 0 first, then assert `None`; keep the 50 percent assertion. Class B. | `t_plan_20` green |
+| K4 | `tests/fat32_tests.rs`: `t_fat_02` :114, `t_fat_09` :192 (`EFI` is found, `EFI\Microsoft` is not), `t_fat_11` :238 (second cluster of a directory chain). Code: `src/fat32.rs` `find_path` :281, `find_boot_loader` :335. Decide A or B from evidence and write it in the commit body. When the reader is right, tell ENGINE with `REQUEST`. | `fat32_tests` green |
+| K5 | Clippy: `src/fat32.rs:156` range contains, `src/policy.rs:484` sort_by_key, `src/verdict.rs:95` derivable Default. No `allow`. | clippy exit 0 on pinned and stable, `graft-core` |
+| K6 | Teeth review of `durability_tests.rs`, `fat32_tests.rs`, `gpt_tests.rs`, `layout_tests.rs`, `policy_tests.rs`: tests that cannot fail (`is_ok()` only, `Err(_) => {}`, constants). Strengthen each. List in notes. | every listed test fails when its code is mutated |
+| K7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. 95 `RENAME` lines in total across both lanes. Yours: `durability_tests.rs` 33, `fat32_tests.rs` 12, `policy_tests.rs` 10, `layout_tests.rs` 9, `gpt_tests.rs` 3, plus T-GPT, T-PLAN, T-POL, T-RES-02/04/06 ids. | zero CORE lines |
+| K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
+| K9 | Feature `live-fat` per SWARM-PLAN. | `REQUEST` to LEAD sent |
+
+## STANDBY
+
+| Job | Task |
+|---|---|
+| S1 | Read-only review of `crates/graft-engine/tests/engine_tests.rs` for tests that cannot fail. One `REQUEST: engine:` line per test. |
+| S2 | Boundary triples for every numeric threshold in `src/policy.rs`: one test just below, at, and just above, asserting the exact `Code` and `Severity`. `u_pol_<slug>` names. |
+| S3 | Round-trip property sweeps over small domains: every GPT entry type GUID, every partition count 1 to 8, every sector size 512 and 4096. `u_gpt_<slug>` names. |
+
+## Log
+
+2026-12-18 initial queue.

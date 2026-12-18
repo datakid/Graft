@@ -1,0 +1,35 @@
+# ENGINE jobs
+
+Owner: LEAD. Never edit this file. Read it before every task and after every DONE. Questions go to `docs/swarm/engine.md` as one line.
+Lane: ENGINE (`graft-engine`, `graft-cli`). Branches `engine/<topic>`. Rules: `docs/SWARM-PLAN.md` sections 2, 3, 9, R13.
+Local toolchain: `RUSTUP_TOOLCHAIN=stable` when 1.83.0 cannot install. Always `--locked`.
+Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `READY: <branch> <sha>` in your notes.
+
+## Order
+
+This order replaces the plan's numeric order. E4 waits for `K4 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+
+NOW: E1
+
+| Job | Start here | Done when |
+|---|---|---|
+| E1 | `tests/engine_tests.rs:283`. `BitFlipAt(64 MiB + 512)` on a 128 MiB destination with a 64 MiB source: the verdict is `Incomplete`, the test expects `Fail`. Find whether the flipped offset lies inside a verified segment of the plan. Class A when the engine misses a real corruption, class B when the offset is outside every copied segment. Write the class in the commit body. | `t_verify_03` green and `t_verify_02` still green |
+| E2 | Clippy: `src/runner.rs:456` unused mut, `src/guarded.rs:110` closure, `src/mock.rs:96` same-type cast, `tests/engine_tests.rs` unused mut at 305, 321, 392, 402, 428, 465, 484, 499, 515, `match` to `if let` at 264, and the error at :500: the loop never loops because it asserts only the first element. Make it check every element. | clippy exit 0 on pinned and stable, `graft-engine` and `graft-cli` |
+| E3 | Teeth review of `engine_tests.rs` and `cli_tests.rs`. Known: `engine_tests.rs:262-270` accepts any `Err`. Tighten to the exact outcome. Tighten `t_verify_01` to the exact verdict. | list in notes, each fixed and shown to fail under mutation |
+| E5 | `trait BootWriter` per SWARM-PLAN E5. | tests mirroring T-BOOT-01..05, named `m_boot_<nn>_<slug>` |
+| E6 | `trait SnapshotProvider` and `SnapshotBackedSource` per SWARM-PLAN E6. | tests mirroring T-SNAP-02..05, named `m_snap_<nn>_<slug>` |
+| E4 | Needs `K4 merged`. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
+| E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
+| E8 | Wave 3. Waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
+
+## STANDBY
+
+| Job | Task |
+|---|---|
+| S1 | Read-only review of CORE's five test files for tests that cannot fail. One `REQUEST: core:` line per test. |
+| S2 | For each refusal code in `docs/REFUSALS.md` reachable through the mock CLI backend: a `u_cli_<slug>` test asserting a non-zero exit and that the output names the code. |
+| S3 | Cancel and fault matrix: for every `MockFault` variant and every phase, one test asserting the verdict is never `Pass` and the journal stays valid. `u_res_<slug>` names. |
+
+## Log
+
+2026-12-18 initial queue.

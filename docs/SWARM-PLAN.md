@@ -21,7 +21,7 @@ The human relays links only. Agents never ask the human anything. Questions go t
 
 | # | Rule |
 |---|---|
-| R1 | Read this file, `docs/CONTINUATION-GUIDE.md`, `docs/STATUS.md` first. Then work only on your lane, in task order. |
+| R1 | Read this file, `docs/CONTINUATION-GUIDE.md`, `docs/STATUS.md` first. Then read `docs/swarm/jobs-<lane>.md`. Work only on your lane, in the order of that file, and read it again after every `DONE`. It overrides the numeric order in section 7. |
 | R2 | No decision outside this plan. When blocked or unsure: write one `BLOCKED` line in your notes file, skip to the next task, never guess. |
 | R3 | Edit only files you own (`.github/ownership.tsv`). Need a change elsewhere: write one `REQUEST` line in your notes file addressed to the owner. |
 | R4 | Never weaken a test. Never `#[ignore]`, never `#[allow]`, never comment out, never add a Rust code comment. A wrong test is fixed in its own commit with the clause that justifies it. |
@@ -142,11 +142,11 @@ WINF also runs `cargo check --workspace --locked --target x86_64-pc-windows-msvc
 
 ### WINF
 
-Crate layout is fixed: `ffi.rs`, `error.rs`, `handle.rs`, `align.rs`, `privilege.rs`, `disk.rs`, `io.rs`, `volume.rs`, `device.rs`, later `snapshot.rs`, `boot.rs`. Crate root keeps `#![cfg(windows)]` and `#![deny(unsafe_op_in_unsafe_fn)]`.
+Crate layout is fixed: `ffi.rs`, `error.rs`, `handle.rs`, `align.rs`, `privilege.rs`, `disk.rs`, `io.rs`, `volume.rs`, `device.rs`, later `snapshot.rs`, `boot.rs`. Crate root keeps `#![deny(unsafe_op_in_unsafe_fn)]` and has no crate-level `cfg`. `align.rs` and `error.rs` hold no FFI and build on every platform with their tests. Every FFI module is declared `#[cfg(windows)]`.
 
 | ID | Wave | Task | Done when |
 |---|---|---|---|
-| W1 | 1 | `error.rs` (`WinError` with api name, code, context; conversion to `DeviceError`), `handle.rs` (RAII, one close, no raw escape), `align.rs` (4096-aligned buffer, whole-sector lengths) | unit tests run on `windows-2022` |
+| W1 | 1 | `error.rs` (`WinError` with api name, code, context; conversion to `DeviceError`), `handle.rs` (RAII, one close, no raw escape), `align.rs` (4096-aligned buffer, whole-sector lengths) | unit tests for `align` and `error` pass on Linux and `windows-2022` |
 | W2 | 1 | `privilege.rs`: elevation check, enable `SeManageVolumePrivilege`, restore on drop | `w_priv_01` |
 | W3 | 1 | `disk.rs`: enumerate `\\.\PhysicalDriveN` into `graft_core::DiskFacts` per WINF-CONTRACT section 5. Any failed call is `Err`, never a default. | `w_enum_01`, `w_enum_05` |
 | W4 | 2 | `io.rs`, `device.rs`: `WinDisk` implementing `BlockDevice`. `open_source(index)` is `GENERIC_READ` only. `open_destination(index, expected_serial)` fails on serial mismatch. Aligned overlapped I/O, short read or write is an error, `flush` calls `FlushFileBuffers`. | `w_io_01..05`, `w_src_01` on a VHD |
