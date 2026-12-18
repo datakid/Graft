@@ -496,17 +496,17 @@ fn t_write_10_backup_gpt_relationship() {
 
 #[test]
 fn t_write_11_stale_table_beyond_plan_erased() {
-    let (mut source, mut destination, plan) = devices();
-    for offset in 0..plan.destination_sectors {
-        let _ = offset;
-        break;
-    }
+    let (source, mut destination, plan) = devices();
+    destination.fill(0x5A);
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
     let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
     let used = table.entries.iter().filter(|entry| entry.is_used()).count();
     assert_eq!(used, plan.partitions.len());
+    for (slot, entry) in table.entries.iter().enumerate() {
+        assert_eq!(entry.is_used(), slot < plan.partitions.len());
+    }
     let _ = source;
 }
 
