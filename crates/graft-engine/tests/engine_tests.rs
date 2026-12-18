@@ -250,20 +250,23 @@ fn t_copy_08_zero_length_partition_rejected_before_copy() {
 
 #[test]
 fn t_verify_01_single_bit_corruption_detected() {
-    let (mut source, mut destination, plan) = devices();
-    let token = None;
-    let mut settings = config();
-    settings.typed_serial = "DST0001".to_string();
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let windows = plan
         .partitions
         .iter()
         .find(|p| p.kind == PartitionKind::Windows)
         .unwrap();
-    destination.corrupt(windows.first_lba * 512 + 2048);
-    let report = run(&plan, &mut source, &mut destination, &settings, token, None);
-    if let Ok(report) = report {
-        assert_ne!(report.verdict, Verdict::Pass);
-    }
+    let flipped = windows.first_lba * 512 + 2048;
+    let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+        .with_fault(MockFault::BitFlipAt(flipped));
+    let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    source.fill(0x41);
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert_eq!(report.outcome.mismatches.len(), 1);
+    let mismatch = &report.outcome.mismatches[0];
+    assert_eq!(mismatch.partition, windows.source_index);
 }
 
 #[test]
