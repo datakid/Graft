@@ -261,11 +261,8 @@ fn t_verify_01_single_bit_corruption_detected() {
         .unwrap();
     destination.corrupt(windows.first_lba * 512 + 2048);
     let report = run(&plan, &mut source, &mut destination, &settings, token, None);
-    match report {
-        Ok(report) => {
-            assert_ne!(report.verdict, Verdict::Pass);
-        }
-        Err(_) => {}
+    if let Ok(report) = report {
+        assert_ne!(report.verdict, Verdict::Pass);
     }
 }
 
@@ -287,7 +284,7 @@ fn t_verify_02_corruption_after_write_is_caught() {
 #[test]
 fn t_verify_03_mismatch_has_offset_and_digests() {
     let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
-        .with_fault(MockFault::BitFlipAt(64 * 1024 * 1024 + 512));
+        .with_fault(MockFault::BitFlipAt(62 * 1024 * 1024 + 512));
     let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
     source.fill(0x66);
     let facts = source_facts();
@@ -302,7 +299,7 @@ fn t_verify_03_mismatch_has_offset_and_digests() {
 
 #[test]
 fn t_verify_04_table_crc_checked_on_destination() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
@@ -318,7 +315,7 @@ fn t_verify_04_table_crc_checked_on_destination() {
 
 #[test]
 fn t_verify_05_table_equality_field_by_field() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
@@ -389,7 +386,7 @@ fn t_write_03_serial_change_refuses_run() {
 
 #[test]
 fn t_write_04_guarded_writer_rejects_unarmed() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     let result = writer.write(&mut destination, 0, &[0u8; 512]);
     assert!(result.is_err());
@@ -399,7 +396,7 @@ fn t_write_04_guarded_writer_rejects_unarmed() {
 
 #[test]
 fn t_write_05_out_of_plan_rejected() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     let gap = plan.partitions.last().unwrap().last_lba * 512 + 512 * 4096;
@@ -425,7 +422,7 @@ fn t_write_06_source_serial_equals_destination_refused() {
 
 #[test]
 fn t_write_07_unaligned_write_refused() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     let result = writer.write(&mut destination, 0, &[0u8; 100]);
@@ -462,7 +459,7 @@ fn t_write_08_source_untouched() {
 
 #[test]
 fn t_write_09_write_order_documented() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
@@ -481,7 +478,7 @@ fn t_write_09_write_order_documented() {
 
 #[test]
 fn t_write_10_backup_gpt_relationship() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
@@ -496,23 +493,23 @@ fn t_write_10_backup_gpt_relationship() {
 
 #[test]
 fn t_write_11_stale_table_beyond_plan_erased() {
-    let (mut source, mut destination, plan) = devices();
-    for offset in 0..plan.destination_sectors {
-        let _ = offset;
-        break;
-    }
+    let (source, mut destination, plan) = devices();
+    destination.fill(0x5A);
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
     let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
     let used = table.entries.iter().filter(|entry| entry.is_used()).count();
     assert_eq!(used, plan.partitions.len());
+    for (slot, entry) in table.entries.iter().enumerate() {
+        assert_eq!(entry.is_used(), slot < plan.partitions.len());
+    }
     let _ = source;
 }
 
 #[test]
 fn t_boot_01_missing_boot_loader_is_not_claimed() {
-    let (mut source, mut destination, plan) = devices();
+    let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();

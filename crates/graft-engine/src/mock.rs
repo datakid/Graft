@@ -93,7 +93,7 @@ impl MockDevice {
             let absolute = offset + cursor;
             let page_index = absolute / PAGE;
             let within = (absolute % PAGE) as usize;
-            let take = ((len - cursor as usize).min((PAGE as usize) - within)) as usize;
+            let take = (len - cursor as usize).min((PAGE as usize) - within);
             if let Some(page) = self.pages.get(&page_index) {
                 let end = (within + take).min(page.len());
                 let available = end.saturating_sub(within);
