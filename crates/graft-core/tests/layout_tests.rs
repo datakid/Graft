@@ -469,6 +469,7 @@ fn t_plan_19_volume_helpers() {
 #[test]
 fn t_plan_20_windows_used_ratio() {
     let mut source = win11_source();
+    source.partitions[2].used_bytes = 0;
     assert!(source.windows_used_ratio_percent().is_none());
     source.partitions[2].used_bytes = source.partitions[2].byte_len(512) / 2;
     assert_eq!(source.windows_used_ratio_percent(), Some(50));
