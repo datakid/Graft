@@ -212,10 +212,17 @@ fn t_fat_08_reads_past_end_are_errors() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let mut buffer = vec![0u8; 32];
-    assert!(source
-        .read_into(image.len() as u64 - 4, &mut buffer)
-        .is_err());
-    assert!(source.read_vec(image.len() as u64, 512).is_err());
+    assert_eq!(
+        source.read_into(image.len() as u64 - 4, &mut buffer),
+        Err(GraftError::ShortRead { wanted: 32, got: 4 })
+    );
+    assert_eq!(
+        source.read_vec(image.len() as u64, 512),
+        Err(GraftError::ShortRead {
+            wanted: 512,
+            got: 0
+        })
+    );
 }
 
 #[test]
