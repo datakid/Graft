@@ -1,3 +1,4 @@
+use graft_core::error::GraftError;
 use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
 };
@@ -654,16 +655,26 @@ fn t_res_02_destroyed_event_present() {
 
 #[test]
 fn t_res_03_resume_refused_on_serial_change() {
-    let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    let mut journal = report.journal.clone();
+    let mut journal = graft_core::journal::Journal::new();
+    for phase in graft_core::journal::Phase::ORDERED
+        .iter()
+        .take_while(|p| **p != graft_core::journal::Phase::Copy)
+    {
+        journal.append(*phase, graft_core::journal::Event::Enter, "");
+        journal.append(*phase, graft_core::journal::Event::Exit, "");
+    }
     journal.append(
         graft_core::journal::Phase::Copy,
         graft_core::journal::Event::Enter,
         "",
     );
-    let result = classify_resume(&journal, "OTHER", "DST0001");
-    assert!(result.is_err());
+    assert_eq!(
+        classify_resume(&journal, "OTHER", "DST0001"),
+        Err(GraftError::DestinationChanged {
+            expected: "DST0001".to_string(),
+            found: "OTHER".to_string()
+        })
+    );
 }
 
 #[test]
