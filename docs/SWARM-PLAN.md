@@ -1,0 +1,211 @@
+# GRAFT — Swarm Plan
+
+Document ID: GRAFT-SWARM
+Owner: LEAD. Nobody else edits this file.
+Authority: this plan overrides personal judgment. `docs/CONTINUATION-GUIDE.md` stays binding. If they conflict, `docs/CONTINUATION-GUIDE.md` §0 and §2 win.
+
+---
+
+## 1. Roles
+
+| Lane | Who | Scope |
+|---|---|---|
+| LEAD | manager | plan, CI, merges, audit suite, fixtures, docs, status honesty |
+| CORE | agent 1 | `graft-core` |
+| ENGINE | agent 2 | `graft-engine`, `graft-cli` |
+| WINF | agent 3 | `graft-winf` (new crate, Windows only) |
+
+The human relays links only. Agents never ask the human anything. Questions go to LEAD through the notes file.
+
+## 2. Rules
+
+| # | Rule |
+|---|---|
+| R1 | Read this file, `docs/CONTINUATION-GUIDE.md`, `docs/STATUS.md` first. Then work only on your lane, in task order. |
+| R2 | No decision outside this plan. When blocked or unsure: write one `BLOCKED` line in your notes file, skip to the next task, never guess. |
+| R3 | Edit only files you own (`.github/ownership.tsv`). Need a change elsewhere: write one `REQUEST` line in your notes file addressed to the owner. |
+| R4 | Never weaken a test. Never `#[ignore]`, never `#[allow]`, never comment out, never add a Rust code comment. A wrong test is fixed in its own commit with the clause that justifies it. |
+| R5 | Classify every failing test A (code wrong), B (test wrong) or C (spec ambiguous) in the commit body before fixing it. C means stop and write `BLOCKED`. |
+| R6 | Reports are ultra concise (section 9). No fluff, no praise, no effort narration, no plan restatement, no headers, no emoji. |
+| R7 | No dependency changes, no `Cargo.lock` changes, no edits to root `Cargo.toml`. Request them. |
+| R8 | No credentials, keys or tokens in any file, commit, note or report. |
+| R9 | `docs/SPEC.md`, `docs/TEST-PLAN.md`, `docs/REFUSALS.md`, `docs/DEFINITION-OF-DONE.md` are frozen. |
+| R10 | No claim that anything works, is tested, verified or safe. `docs/STATUS.md` and `README.md` belong to LEAD. |
+| R11 | Live tests (need a VHD, a tool or a real disk) live behind a `live-*` cargo feature. A test that returns early when its environment is missing is forbidden. |
+| R12 | Three failed attempts at one failure class: write `BLOCKED`, move on. |
+
+## 3. Branches and merging
+
+| Item | Rule |
+|---|---|
+| Branch names | `core/<topic>`, `engine/<topic>`, `winf/<topic>` |
+| Base | `origin/main`. Rebase when LEAD notes a new main in `docs/swarm/lead.md`. |
+| Push | only to your own branches. Never to `main`. |
+| Merge request | append `READY <branch> <sha>` to your notes file |
+| LEAD merges when | CI green on the branch (except `vectors-gate`), diff passes ownership, notes show READY |
+| Commits | conventional commits, one logical change each: `type: one-liner` |
+| Before every push | the four commands in section 6, all exit 0 |
+
+Notes files: `docs/swarm/core.md`, `engine.md`, `winf.md` (owned by the lane), `lead.md` (LEAD). Entry formats: `BLOCKED: <what> — need <decision>`, `REQUEST: <owner>: <change>`, `READY: <branch> <sha>`, `DONE: <task id>`.
+
+## 4. Baseline at Wave 0
+
+Measured locally on Rust stable with `--locked`. The pinned 1.83.0 and the declared MSRV are verified by CI only.
+
+| Check | Result |
+|---|---|
+| build | passes after 4 compile fixes (fat32.rs x2, graft-cli lib.rs x2) |
+| fmt | clean after one `cargo fmt --all` baseline |
+| tests | 199 pass, 8 fail |
+| clippy `-D warnings` | 17 findings, 1 is a compile error in a test |
+| audit suite | 14 of 14 pass after scanner fixes (4 scanner bugs, bucket B, each re-proved by mutation) |
+| selfcheck | `0 failure(s)` |
+| synthetic `run` | exit 3, `INCOMPLETE`, as required |
+
+Failing tests and decisions:
+
+| Test | Class | Owner | Decision |
+|---|---|---|---|
+| `t_gpt_11_guid_wire_order` | B | CORE | Code is right. The `to_canonical` assertion has bytes 7 and 8 swapped. Canonical bytes of `C12A7328-F81F-11D2-...` end `F8 1F 11 D2`. TEST-PLAN T-GPT-11 only constrains wire order. |
+| `t_plan_04_gpt_reservations` | C, decided D-01 | CORE | See D-01. |
+| `t_plan_20_windows_used_ratio` | triage | CORE | Likely B: the fixture already has non-zero `used_bytes`. |
+| `t_fat_02`, `t_fat_09`, `t_fat_11` | triage | CORE | FAT32 reader: loader lookup, path lookup, cluster chain. Likely A. |
+| `t_verify_03_mismatch_has_offset_and_digests` | triage | ENGINE | Verdict is `Incomplete`, expected `Fail`. Check whether the injected flip lands inside a verified segment. |
+| `vector_gate_complete` | expected red | LEAD | 8 vectors need real captures. Stays red. CI reports it, never hides it. |
+
+Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, verdict.rs derivable Default. `graft-engine` runner.rs unused mut, guarded.rs unnecessary closure, mock.rs same-type cast, engine_tests.rs 9 unused mut, one `match` to `if let`, and one loop that never loops (error).
+
+### Decisions
+
+| ID | Decision |
+|---|---|
+| D-01 | GPT end geometry for 512-byte sectors: backup structures occupy the last 33 sectors, `last_usable_lba = N - 34`, first usable stays 34. Today's code reserves 34 at the end, which refuses a source ending at its own last usable LBA on an equal-size destination (T-HW-05). Fix `layout.rs` and `t_plan_04` together. Keep T-PLAN-07 passing. Add one test: equal-size destination accepts a source whose last partition ends at `N - 34`. |
+| D-02 | `Cargo.lock` is committed. `blake3` is locked at 1.8.0 because 1.8.9 pulls `cpufeatures` 0.3, which needs Rust 1.85, newer than the pinned 1.83.0. |
+| D-03 | CI proves two toolchains: the pinned one in `rust-toolchain.toml` and `stable`, plus the declared MSRV. If your sandbox cannot install the pinned one, use `RUSTUP_TOOLCHAIN=stable` locally. A CI failure on the pinned one is yours to fix. |
+| D-04 | Formatting is default rustfmt, no `rustfmt.toml`. Run `cargo fmt -p <your crate>` only. |
+| D-05 | Windows dependencies allowed: `windows-sys` 0.59 only, features limited to the list in section 8. A `windows` crate for VSS is requested at Wave 3. |
+
+## 5. Ownership
+
+`.github/ownership.tsv` is the source of truth. `scripts/check-ownership.sh <lane>` checks your diff against it, and CI runs it on every `core/`, `engine/`, `winf/` branch.
+
+| Lane | Owns |
+|---|---|
+| CORE | `crates/graft-core/src/**`, `crates/graft-core/Cargo.toml` (features only), `crates/graft-core/tests/{durability,fat32,gpt,layout,policy}_tests.rs`, `docs/swarm/core.md` |
+| ENGINE | `crates/graft-engine/**`, `crates/graft-cli/**`, `docs/swarm/engine.md` |
+| WINF | `crates/graft-winf/**`, `docs/swarm/winf.md`, `docs/SAFETY.md` section 8 rows only |
+| LEAD | everything else, including `suite_audit.rs`, `reference_vectors.rs`, `fixtures/**`, workflows, manifests, lockfile, docs, site |
+
+Frozen cross-lane API during Waves 1 and 2: `BlockDevice`, `DeviceInfo`, `DeviceError`, `CancelToken`, `GuardedWriter::new`, `run`, `RunConfig` in `graft-engine`, and the public items re-exported by `graft-core/src/lib.rs`. Changes go through LEAD.
+
+## 6. Commands
+
+```
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete
+bash scripts/check-ownership.sh <core|engine|winf>
+```
+
+WINF also runs `cargo check --workspace --locked --target x86_64-pc-windows-msvc` when the target is installed. Otherwise CI covers it on `windows-2022`.
+
+## 7. Lanes
+
+### CORE
+
+| ID | Task | Done when |
+|---|---|---|
+| K1 | Fix `t_gpt_11` per section 4 | test green, code untouched |
+| K2 | Apply D-01 in `layout.rs`, fix `t_plan_04`, add the equal-size test | `layout_tests` green |
+| K3 | Triage and fix `t_plan_20` | green, class recorded |
+| K4 | Triage and fix `t_fat_02`, `t_fat_09`, `t_fat_11`. Tell ENGINE through `REQUEST` when the loader lookup is correct: the synthetic run currently reports `ESP unreadable: bad GPT signature`. | `fat32_tests` green |
+| K5 | Clippy-clean `graft-core` without `allow` | clippy exit 0 on both toolchains |
+| K6 | Teeth review of your five test files: find tests that cannot fail (`is_ok()`/`is_err()` only, `Err(_) => {}`, constant assertions). Strengthen each. | list in notes, each fixed |
+| K7 | Coverage rows: for every portable TEST-PLAN id in T-GPT, T-PLAN, T-POL, T-RES, name the test function covering it. Write missing tests. | table in notes, no gap |
+| K8 | Parser hardening: every parser rejects every malformed class (truncated, oversize, overflow, bad CRC) with a specific error. Checked arithmetic on every offset. | negative test per class |
+| K9 | Independent FAT32 coverage: add feature `live-fat`. A test builds an ESP with `mkfs.fat` and `mcopy`, then reads `\EFI\Microsoft\Boot\bootmgfw.efi` through the reader. LEAD adds the CI job on request. | `REQUEST` sent to LEAD |
+
+### ENGINE
+
+| ID | Task | Done when |
+|---|---|---|
+| E1 | Triage and fix `t_verify_03` | green, class recorded |
+| E2 | Clippy-clean `graft-engine` and `graft-cli` including the never-loops test. That loop is a test defect: it asserts only the first element. Fix it so every element is checked. | clippy exit 0 on both toolchains |
+| E3 | Teeth review of `engine_tests.rs` and `cli_tests.rs`. Tighten `t_verify_01` to the exact verdict. | list in notes, each fixed |
+| E4 | After CORE K4 lands: `check_boot_configuration` must return `BootLoaderPresent` for an ESP image holding a real FAT32 tree with the loader, and `Unverified` for the BCD. | tests for both |
+| E5 | Define in `graft-engine`: `trait BootWriter` (`install_boot_files`, `register_firmware_entry`, `read_back` returning a `BootReadBack` with windows entry count, device disk GUID, device partition GUID, loader present, source BCD digest unchanged), a mock, and strict mapping to `BootCheck`: only an exact destination match gives `BcdReferencesDestination`, an unreadable store gives `Unverified`, a missing store gives `Failed`. | tests mirroring T-BOOT-01..05 |
+| E6 | Define `trait SnapshotProvider` (`create` with timeout, `release`), a mock, and `SnapshotBackedSource` that serves the Windows partition extent from a snapshot device and every other extent from the raw read-only disk. Never fall back to a live read. Release on success, failure, cancel and panic. | tests mirroring T-SNAP-02..05 |
+| E7 | Coverage rows for T-RES, T-COPY, T-VERIFY, T-WRITE, T-BOOT, T-EVID, T-CLI portable ids, same format as K7. Write missing tests. | table in notes, no gap |
+| E8 | Wave 3. Wire `graft-winf` into `graft-cli` behind `cfg(windows)`: `probe`, `plan` read-only first, then `run`, `resume`, `verify`, `report`. No flag may bypass a refusal. The destructive path keeps the typed serial. | `engine` tests plus CLI tests with mocks |
+
+### WINF
+
+Crate layout is fixed: `ffi.rs`, `error.rs`, `handle.rs`, `align.rs`, `privilege.rs`, `disk.rs`, `io.rs`, `volume.rs`, `device.rs`, later `snapshot.rs`, `boot.rs`. Crate root keeps `#![cfg(windows)]` and `#![deny(unsafe_op_in_unsafe_fn)]`.
+
+| ID | Wave | Task | Done when |
+|---|---|---|---|
+| W1 | 1 | `error.rs` (`WinError` with api name, code, context; conversion to `DeviceError`), `handle.rs` (RAII, one close, no raw escape), `align.rs` (4096-aligned buffer, whole-sector lengths) | unit tests run on `windows-2022` |
+| W2 | 1 | `privilege.rs`: elevation check, enable `SeManageVolumePrivilege`, restore on drop | `w_priv_01` |
+| W3 | 1 | `disk.rs`: enumerate `\\.\PhysicalDriveN` into `graft_core::DiskFacts` per WINF-CONTRACT section 5. Any failed call is `Err`, never a default. | `w_enum_01`, `w_enum_05` |
+| W4 | 2 | `io.rs`, `device.rs`: `WinDisk` implementing `BlockDevice`. `open_source(index)` is `GENERIC_READ` only. `open_destination(index, expected_serial)` fails on serial mismatch. Aligned overlapped I/O, short read or write is an error, `flush` calls `FlushFileBuffers`. | `w_io_01..05`, `w_src_01` on a VHD |
+| W5 | 2 | `volume.rs`: enumerate, lock, dismount, automount guard restored on drop and on panic | `w_lock_01..03` on a VHD |
+| W6 | 3 | `snapshot.rs`: VSS through the `windows` crate (REQUEST first), timeout, release in `Drop` and explicitly, never a live read | `w_snap_01..05` |
+| W7 | 3 | `boot.rs`: `WinBootWriter` implementing ENGINE's `BootWriter` with `bcdboot` and `bcdedit` called by absolute system path, read-back by parsing `bcdedit /store <path> /enum all /v` | `w_boot_01..06` |
+| W8 | 1-3 | `docs/SAFETY.md` section 8: one row per file containing `unsafe`, with the block count. Keep it equal to the code. | LEAD's audit passes |
+
+Live tests need a VHD created by CI with `diskpart`. They sit behind feature `live-vhd`. LEAD owns the workflow job `winf-live` and adds it when W4 is READY.
+
+## 8. Windows design (fixed)
+
+| Topic | Decision |
+|---|---|
+| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`. Any `Win32_Networking*` feature fails `audit_13`. |
+| Errors | every failing call returns `WinError` carrying API name and `GetLastError`. No defaults, no `unwrap`, no `expect` outside tests. |
+| Source safety | no function in the crate can open a physical disk with write access except `open_destination`, which takes the expected serial. |
+| Alignment | buffers allocated with `std::alloc::Layout` at 4096 alignment, lengths multiples of the sector size, checked before the syscall. |
+| Processes | external tools only `bcdboot`, `bcdedit`, `diskpart` (tests), by absolute path under `%SystemRoot%\System32`. No network. No service, task or autorun entry. |
+| Snapshot composition | the VSS snapshot covers the NTFS volume only. ESP and recovery partitions are read raw and read-only. ENGINE's `SnapshotBackedSource` composes them. |
+
+## 9. Reports
+
+A report to the human is a flat chronological list of conventional-commit lines, nothing else.
+
+```
+fix: t_gpt_11 expected canonical bytes [B]
+feat: WinDisk read-only source handle
+blocked: t_fat_09 cluster chain rule unclear — need decision
+```
+
+| Allowed | Forbidden |
+|---|---|
+| one line per commit | headers, prose, summaries of effort, praise, apologies, emoji |
+| `blocked:` line with the decision needed | restating the plan, listing what was read, explaining routine steps |
+| up to 3 extra lines for a big milestone | grouping by phase or milestone |
+
+## 10. Waves
+
+| Wave | Content | Exit |
+|---|---|---|
+| 0 | LEAD: compile fixes, format baseline, lockfile, audit scanner fixes, CI, this plan, `winf` scaffold | on `main` |
+| 1 | CORE K1-K6, ENGINE E1-E3, WINF W1-W3, W8 | all portable tests green, clippy clean on both toolchains, CI green except `vectors-gate` |
+| 2 | CORE K7-K9, ENGINE E4-E7, WINF W4-W5. LEAD: mutation log M1-M5, deny.toml migration, vector capture workflow, `winf-live` job, coverage matrix | CI green, `docs/MUTATION-LOG.md` has five caught mutations |
+| 3 | WINF W6-W7, ENGINE E8. LEAD: honesty pass over README, STATUS and site, G0 evidence files | `windows-2022` builds and runs everything non-destructive |
+| 4 | GUI (`graft-gui`, separate workspace). LEAD schedules it after Wave 3. | not scheduled |
+
+No gate closes in any wave. G3-G13 need physical hardware and a human signature. Everything the WINF lane writes is `[~]` implemented, not verified.
+
+## 11. CI
+
+| Job | Proves |
+|---|---|
+| `fmt` | formatting on the pinned toolchain |
+| `clippy` | `-D warnings`, pinned and stable |
+| `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable, `vector_gate_complete` skipped |
+| `audit` | `suite_audit`: no comments, no ignores, parity, no override flags, no network crates, unsafe inventory |
+| `vectors-gate` | `reference_vectors`, non-blocking, summary lists PENDING rows. Gate G1 stays open until zero PENDING |
+| `honesty` | `selfcheck` prints `0 failure(s)`; synthetic `run` exits 3, prints `INCOMPLETE`, never `PASS` |
+| `msrv` | builds on the declared `rust-version` |
+| `licenses` | cargo-deny: licenses, bans, sources, advisories |
+| `ownership` | on `core/`, `engine/`, `winf/` branches: diff stays inside the lane |
+
+CI never closes a gate.
