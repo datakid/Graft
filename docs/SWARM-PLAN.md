@@ -33,6 +33,7 @@ The human relays links only. Agents never ask the human anything. Questions go t
 | R10 | No claim that anything works, is tested, verified or safe. `docs/STATUS.md` and `README.md` belong to LEAD. |
 | R11 | Live tests (need a VHD, a tool or a real disk) live behind a `live-*` cargo feature. A test that returns early when its environment is missing is forbidden. |
 | R12 | Three failed attempts at one failure class: write `BLOCKED`, move on. |
+| R13 | Test names trace to TEST-PLAN. `t_<group>_<nn>_<slug>` runs exactly the procedure of that id and asserts its expected result, one file per id. `m_<group>_<nn>_<slug>` rehearses a live id on a mock and never counts as covering it. `u_<group>_<slug>` is any other test. Renaming never deletes, merges or weakens a test. |
 
 ## 3. Branches and merging
 
@@ -59,6 +60,7 @@ Measured locally on Rust stable with `--locked`. The pinned 1.83.0 and the decla
 | tests | 199 pass, 8 fail |
 | clippy `-D warnings` | 17 findings, 1 is a compile error in a test |
 | audit suite | 14 of 14 pass after scanner fixes (4 scanner bugs, bucket B, each re-proved by mutation) |
+| traceability gate (`trace_gate_complete`) | red: 95 misnamed tests, 5 missing ids (T-EVID-4..8), 7 ids implemented in two files (T-RES-1..7) |
 | selfcheck | `0 failure(s)` |
 | synthetic `run` | exit 3, `INCOMPLETE`, as required |
 
@@ -103,7 +105,7 @@ Frozen cross-lane API during Waves 1 and 2: `BlockDevice`, `DeviceInfo`, `Device
 ```
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete
+cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
 bash scripts/check-ownership.sh <core|engine|winf>
 ```
 
@@ -121,7 +123,7 @@ WINF also runs `cargo check --workspace --locked --target x86_64-pc-windows-msvc
 | K4 | Triage and fix `t_fat_02`, `t_fat_09`, `t_fat_11`. Tell ENGINE through `REQUEST` when the loader lookup is correct: the synthetic run currently reports `ESP unreadable: bad GPT signature`. | `fat32_tests` green |
 | K5 | Clippy-clean `graft-core` without `allow` | clippy exit 0 on both toolchains |
 | K6 | Teeth review of your five test files: find tests that cannot fail (`is_ok()`/`is_err()` only, `Err(_) => {}`, constant assertions). Strengthen each. | list in notes, each fixed |
-| K7 | Coverage rows: for every portable TEST-PLAN id in T-GPT, T-PLAN, T-POL, T-RES, name the test function covering it. Write missing tests. | table in notes, no gap |
+| K7 | Traceability for CORE ids: T-GPT, T-PLAN, T-POL, T-RES-02, T-RES-04, T-RES-06. Clear every `RENAME` line for a CORE file and every CORE `MISSING` or `SPLIT` line in `cargo test -p graft-core --test traceability`. The one `t_` test per id must run that id's procedure and assert its expected result. Rename a test that does, write one where none does, rename the rest `u_` or `m_` per R13. Put the `id, function` table in your notes. | zero CORE lines in the gate output |
 | K8 | Parser hardening: every parser rejects every malformed class (truncated, oversize, overflow, bad CRC) with a specific error. Checked arithmetic on every offset. | negative test per class |
 | K9 | Independent FAT32 coverage: add feature `live-fat`. A test builds an ESP with `mkfs.fat` and `mcopy`, then reads `\EFI\Microsoft\Boot\bootmgfw.efi` through the reader. LEAD adds the CI job on request. | `REQUEST` sent to LEAD |
 
@@ -135,7 +137,7 @@ WINF also runs `cargo check --workspace --locked --target x86_64-pc-windows-msvc
 | E4 | After CORE K4 lands: `check_boot_configuration` must return `BootLoaderPresent` for an ESP image holding a real FAT32 tree with the loader, and `Unverified` for the BCD. | tests for both |
 | E5 | Define in `graft-engine`: `trait BootWriter` (`install_boot_files`, `register_firmware_entry`, `read_back` returning a `BootReadBack` with windows entry count, device disk GUID, device partition GUID, loader present, source BCD digest unchanged), a mock, and strict mapping to `BootCheck`: only an exact destination match gives `BcdReferencesDestination`, an unreadable store gives `Unverified`, a missing store gives `Failed`. | tests mirroring T-BOOT-01..05 |
 | E6 | Define `trait SnapshotProvider` (`create` with timeout, `release`), a mock, and `SnapshotBackedSource` that serves the Windows partition extent from a snapshot device and every other extent from the raw read-only disk. Never fall back to a live read. Release on success, failure, cancel and panic. | tests mirroring T-SNAP-02..05 |
-| E7 | Coverage rows for T-RES, T-COPY, T-VERIFY, T-WRITE, T-BOOT, T-EVID, T-CLI portable ids, same format as K7. Write missing tests. | table in notes, no gap |
+| E7 | Traceability for ENGINE ids: T-COPY, T-VERIFY, T-EVID (4 to 8 are missing), T-CLI, T-RES-01, 03, 05, 07, 08, 09, 10. Same method as K7 for `engine_tests.rs` and `cli_tests.rs`. T-RES-07 needs a failpoint at each of the 10 phase boundaries and T-RES-08 needs a run lock, both in `graft-engine`. Tests currently named `t_write_`, `t_boot_`, `t_device_`, `t_env_` become `m_` or `u_` per R13. Put the `id, function` table in your notes. | zero ENGINE lines in the gate output |
 | E8 | Wave 3. Wire `graft-winf` into `graft-cli` behind `cfg(windows)`: `probe`, `plan` read-only first, then `run`, `resume`, `verify`, `report`. No flag may bypass a refusal. The destructive path keeps the typed serial. | `engine` tests plus CLI tests with mocks |
 
 ### WINF
@@ -200,10 +202,11 @@ No gate closes in any wave. G3-G13 need physical hardware and a human signature.
 |---|---|
 | `fmt` | formatting on the pinned toolchain |
 | `clippy` | `-D warnings`, pinned and stable |
-| `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable, `vector_gate_complete` skipped |
+| `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable, `vector_gate_complete` and `trace_gate_complete` skipped |
 | `audit` | `suite_audit`: no comments, no ignores, parity, no override flags, no network crates, unsafe inventory |
 | `vectors-gate` | `reference_vectors`, non-blocking, summary lists PENDING rows. Gate G1 stays open until zero PENDING |
 | `honesty` | `selfcheck` prints `0 failure(s)`; synthetic `run` exits 3, prints `INCOMPLETE`, never `PASS` |
+| `traceability` | `trace_gate_complete`: every portable TEST-PLAN id has exactly one `t_` test in one file, no `t_` name outside the plan. Non-blocking until K7 and E7 are DONE, then LEAD makes it blocking |
 | `msrv` | builds on the declared `rust-version` |
 | `licenses` | cargo-deny: licenses, bans, sources, advisories |
 | `ownership` | on `core/`, `engine/`, `winf/` branches: diff stays inside the lane |

@@ -75,7 +75,7 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
       - run: cargo build --workspace --all-targets --locked
       - name: tests
-        run: cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete
+        run: cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
 
   audit:
     name: audit (style, parity, gates)
@@ -146,6 +146,31 @@ jobs:
           test "$STATUS" -eq 3
           echo "$OUT" | grep -q 'INCOMPLETE'
           ! echo "$OUT" | grep -qE '^verdict +PASS'
+
+  traceability:
+    name: traceability (non-blocking until K7 and E7 are DONE)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: trace gate
+        shell: bash
+        run: |
+          set +e
+          cargo test -p graft-core --locked --test traceability 2>&1 | tee trace.log
+          STATUS=${PIPESTATUS[0]}
+          {
+            echo "### traceability"
+            grep -E '^traceability:' trace.log || echo "gate green"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" -ne 0 ]; then echo "::warning title=traceability::gate open, see summary"; fi
+          exit $STATUS
 
   msrv:
     name: msrv (declared rust-version)
