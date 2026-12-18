@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
 use graft_core::facts::{
-    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition, VolumeFacts,
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+    VolumeFacts,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
@@ -9,8 +10,8 @@ use graft_core::policy::{evaluate, Decision, Request};
 use graft_engine::device::CancelToken;
 use graft_engine::evidence::Evidence;
 use graft_engine::mock::MockDevice;
-use graft_engine::runner::{environment_text, RunConfig};
 use graft_engine::run;
+use graft_engine::runner::{environment_text, RunConfig};
 use std::collections::BTreeMap;
 
 pub const EXIT_PASS: i32 = 0;
@@ -61,7 +62,9 @@ pub struct ParseError {
 
 impl ParseError {
     fn new(message: impl Into<String>) -> ParseError {
-        ParseError { message: message.into() }
+        ParseError {
+            message: message.into(),
+        }
     }
 }
 
@@ -83,27 +86,25 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
     while index < args.len() {
         let flag = args[index].clone();
         let value = match flag.as_str() {
-            "--source" | "--destination" | "--confirm-serial" | "--evidence" | "--journal" | "--seed" => {
-                match args.get(index + 1) {
-                    Some(found) => found.clone(),
-                    None => return Err(ParseError::new(format!("{flag} requires a value"))),
-                }
-            }
+            "--source" | "--destination" | "--confirm-serial" | "--evidence" | "--journal"
+            | "--seed" => match args.get(index + 1) {
+                Some(found) => found.clone(),
+                None => return Err(ParseError::new(format!("{flag} requires a value"))),
+            },
             _ => String::new(),
         };
         match flag.as_str() {
             "--source" => {
-                options.source = Some(
-                    value.parse::<u32>().map_err(|_| ParseError::new(format!("--source `{value}` is not a number")))?,
-                );
+                options.source =
+                    Some(value.parse::<u32>().map_err(|_| {
+                        ParseError::new(format!("--source `{value}` is not a number"))
+                    })?);
                 index += 2;
             }
             "--destination" => {
-                options.destination = Some(
-                    value
-                        .parse::<u32>()
-                        .map_err(|_| ParseError::new(format!("--destination `{value}` is not a number")))?,
-                );
+                options.destination = Some(value.parse::<u32>().map_err(|_| {
+                    ParseError::new(format!("--destination `{value}` is not a number"))
+                })?);
                 index += 2;
             }
             "--confirm-serial" => {
@@ -159,7 +160,13 @@ pub fn demo_disk(index: u32, model: &str, serial: &str, capacity: u64, bus: BusT
     }
 }
 
-fn demo_partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64, name: &str) -> SourcePartition {
+fn demo_partition(
+    index: u32,
+    kind: PartitionKind,
+    first_lba: u64,
+    last_lba: u64,
+    name: &str,
+) -> SourcePartition {
     SourcePartition {
         index,
         kind,
@@ -174,13 +181,23 @@ fn demo_partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64
         last_lba,
         attributes: 0,
         name: name.to_string(),
-        fs: if kind == PartitionKind::Esp { "FAT32".to_string() } else { "NTFS".to_string() },
+        fs: if kind == PartitionKind::Esp {
+            "FAT32".to_string()
+        } else {
+            "NTFS".to_string()
+        },
         used_bytes: 0,
     }
 }
 
 pub fn demo_source() -> SourceFacts {
-    let mut disk = demo_disk(0, "synthetic-source", "SRC-SYNTH-001", SOURCE_SECTORS * 512, BusType::Nvme);
+    let mut disk = demo_disk(
+        0,
+        "synthetic-source",
+        "SRC-SYNTH-001",
+        SOURCE_SECTORS * 512,
+        BusType::Nvme,
+    );
     disk.system_flag = true;
     disk.boot_flag = true;
     disk.volumes.push(VolumeFacts {
@@ -203,8 +220,20 @@ pub fn demo_source() -> SourceFacts {
         elevated: true,
         partitions: vec![
             demo_partition(0, PartitionKind::Esp, 2048, 206_847, "EFI System Partition"),
-            demo_partition(1, PartitionKind::Msr, 206_848, 239_615, "Microsoft reserved partition"),
-            demo_partition(2, PartitionKind::Windows, 239_616, 1_800_000, "Basic data partition"),
+            demo_partition(
+                1,
+                PartitionKind::Msr,
+                206_848,
+                239_615,
+                "Microsoft reserved partition",
+            ),
+            demo_partition(
+                2,
+                PartitionKind::Windows,
+                239_616,
+                1_800_000,
+                "Basic data partition",
+            ),
             demo_partition(3, PartitionKind::WinRe, 1_800_001, 1_900_000, "Recovery"),
         ],
         multi_disk: false,
@@ -214,7 +243,13 @@ pub fn demo_source() -> SourceFacts {
 }
 
 pub fn demo_destination() -> DiskFacts {
-    let mut disk = demo_disk(1, "synthetic-destination", "DST-SYNTH-001", DESTINATION_SECTORS * 512, BusType::Nvme);
+    let mut disk = demo_disk(
+        1,
+        "synthetic-destination",
+        "DST-SYNTH-001",
+        DESTINATION_SECTORS * 512,
+        BusType::Nvme,
+    );
     disk.partition_style = PartitionStyle::Unknown;
     disk
 }
@@ -241,7 +276,11 @@ pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
             partition.type_guid,
             partition.first_lba,
             partition.last_lba,
-            if partition.name.is_empty() { "-" } else { &partition.name }
+            if partition.name.is_empty() {
+                "-"
+            } else {
+                &partition.name
+            }
         ));
     }
     out.push_str("\ndestination\n");
@@ -272,13 +311,22 @@ pub fn destination_for(options: &Options) -> DiskFacts {
 }
 
 pub fn plan_for(options: &Options) -> Result<LayoutPlan, String> {
-    build_plan(&source_for(options), &destination_for(options), &seed_from(&options.seed))
-        .map_err(|error| error.to_string())
+    build_plan(
+        &source_for(options),
+        &destination_for(options),
+        &seed_from(&options.seed),
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub fn decide(options: &Options) -> Decision {
     let plan = plan_for(options).ok();
-    evaluate(&source_for(options), &destination_for(options), &request_for(options), plan.as_ref())
+    evaluate(
+        &source_for(options),
+        &destination_for(options),
+        &request_for(options),
+        plan.as_ref(),
+    )
 }
 
 pub fn execute(options: &Options) -> i32 {
@@ -408,7 +456,12 @@ fn execute_run(options: &Options) -> i32 {
             return EXIT_REFUSED;
         }
     };
-    let decision = evaluate(&source_facts, &destination_facts, &request_for(options), Some(&plan));
+    let decision = evaluate(
+        &source_facts,
+        &destination_facts,
+        &request_for(options),
+        Some(&plan),
+    );
     if !decision.allowed {
         print!("{}", decision.render_text());
         eprintln!("refused: no device was written");
@@ -418,7 +471,12 @@ fn execute_run(options: &Options) -> i32 {
     let source_capacity = (plan.source_last_used_lba + 1) * sector as u64;
     let destination_capacity = plan.destination_sectors * sector as u64;
     let mut source = MockDevice::new("source", &source_facts.disk.serial, source_capacity, sector);
-    let mut destination = MockDevice::new("destination", &destination_facts.disk.serial, destination_capacity, sector);
+    let mut destination = MockDevice::new(
+        "destination",
+        &destination_facts.serial,
+        destination_capacity,
+        sector,
+    );
     source.fill(0x9A);
     let config = RunConfig {
         run_id: "cli-run".to_string(),
@@ -439,11 +497,21 @@ fn execute_run(options: &Options) -> i32 {
         None => None,
     };
     let cancel = CancelToken::new();
-    match run(&plan, &mut source, &mut destination, &config, Some(&cancel), store.as_ref()) {
+    match run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config,
+        Some(&cancel),
+        store.as_ref(),
+    ) {
         Ok(report) => {
             print!("{}", report.outcome.render_text());
             println!();
-            println!("{}", environment_text(&source_facts.disk, &destination_facts.disk, config.windows_build));
+            println!(
+                "{}",
+                environment_text(&source_facts.disk, &destination_facts, config.windows_build)
+            );
             if let Some(root) = &report.evidence_root {
                 println!("evidence {root}");
             }
@@ -458,10 +526,15 @@ fn execute_run(options: &Options) -> i32 {
 
 pub fn selfcheck() -> String {
     let mut results: BTreeMap<&str, bool> = BTreeMap::new();
-    results.insert("crc32 reference vector", graft_core::crc32::crc32(b"123456789") == 0xCBF4_3926);
+    results.insert(
+        "crc32 reference vector",
+        graft_core::crc32::crc32(b"123456789") == 0xCBF4_3926,
+    );
     results.insert(
         "guid wire order",
-        Guid::parse("C12A7328-F81F-11D2-BA4B-00A0C93EC93B").map(|guid| guid.0[0] == 0x28).unwrap_or(false),
+        Guid::parse("C12A7328-F81F-11D2-BA4B-00A0C93EC93B")
+            .map(|guid| guid.0[0] == 0x28)
+            .unwrap_or(false),
     );
     let source = demo_source();
     let destination = demo_destination();
@@ -481,8 +554,12 @@ pub fn selfcheck() -> String {
     );
     if let Ok(plan) = plan {
         let sector = plan.sector_size;
-        let mut mock_source =
-            MockDevice::new("source", &source.disk.serial, (plan.source_last_used_lba + 1) * sector as u64, sector);
+        let mut mock_source = MockDevice::new(
+            "source",
+            &source.disk.serial,
+            (plan.source_last_used_lba + 1) * sector as u64,
+            sector,
+        );
         let mut mock_destination = MockDevice::new(
             "destination",
             &destination.serial,
@@ -498,10 +575,20 @@ pub fn selfcheck() -> String {
             evidence_dir: None,
             windows_build: source.windows_build,
         };
-        match run(&plan, &mut mock_source, &mut mock_destination, &config, None, None) {
+        match run(
+            &plan,
+            &mut mock_source,
+            &mut mock_destination,
+            &config,
+            None,
+            None,
+        ) {
             Ok(report) => {
                 results.insert("verification clean", report.outcome.mismatches.is_empty());
-                results.insert("unproven boot means not PASS", report.verdict != graft_core::verdict::Verdict::Pass);
+                results.insert(
+                    "unproven boot means not PASS",
+                    report.verdict != graft_core::verdict::Verdict::Pass,
+                );
                 results.insert(
                     "verdict recorded",
                     matches!(
@@ -522,7 +609,11 @@ pub fn selfcheck() -> String {
     let mut out = String::from("GRAFT selfcheck\n\n");
     let mut failures = 0;
     for (name, passed) in &results {
-        out.push_str(&format!("  {:<30} {}\n", name, if *passed { "ok" } else { "FAILED" }));
+        out.push_str(&format!(
+            "  {:<30} {}\n",
+            name,
+            if *passed { "ok" } else { "FAILED" }
+        ));
         if !*passed {
             failures += 1;
         }

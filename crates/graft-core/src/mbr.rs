@@ -16,7 +16,12 @@ pub struct MbrEntry {
 
 impl MbrEntry {
     pub fn empty() -> MbrEntry {
-        MbrEntry { boot_indicator: 0, partition_type: 0, start_lba: 0, sector_count: 0 }
+        MbrEntry {
+            boot_indicator: 0,
+            partition_type: 0,
+            start_lba: 0,
+            sector_count: 0,
+        }
     }
 
     pub fn is_used(&self) -> bool {
@@ -37,7 +42,10 @@ pub struct Mbr {
 impl Mbr {
     pub fn parse(buffer: &[u8]) -> Result<Mbr, GraftError> {
         if buffer.len() < 512 {
-            return Err(GraftError::TooShort { needed: 512, got: buffer.len() });
+            return Err(GraftError::TooShort {
+                needed: 512,
+                got: buffer.len(),
+            });
         }
         if buffer[510] != MBR_SIGNATURE[0] || buffer[511] != MBR_SIGNATURE[1] {
             return Err(GraftError::BadSignature);
@@ -64,8 +72,12 @@ impl Mbr {
             };
             index += 1;
         }
-        let disk_signature = u32::from_le_bytes([buffer[440], buffer[441], buffer[442], buffer[443]]);
-        Ok(Mbr { entries, disk_signature })
+        let disk_signature =
+            u32::from_le_bytes([buffer[440], buffer[441], buffer[442], buffer[443]]);
+        Ok(Mbr {
+            entries,
+            disk_signature,
+        })
     }
 
     pub fn is_protective(&self) -> bool {
@@ -95,7 +107,11 @@ impl Mbr {
         buffer[offset + 9] = 0x00;
         buffer[offset + 10] = 0x00;
         buffer[offset + 11] = 0x00;
-        let size = if total_sectors > u32::MAX as u64 { u32::MAX } else { total_sectors as u32 };
+        let size = if total_sectors > u32::MAX as u64 {
+            u32::MAX
+        } else {
+            total_sectors as u32
+        };
         buffer[offset + 12..offset + 16].copy_from_slice(&size.to_le_bytes());
         buffer[510] = MBR_SIGNATURE[0];
         buffer[511] = MBR_SIGNATURE[1];

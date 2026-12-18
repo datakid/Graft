@@ -26,7 +26,9 @@ impl BootCheck {
     pub fn satisfied(&self) -> bool {
         matches!(
             self,
-            BootCheck::BootLoaderPresent | BootCheck::BootEntryWritten | BootCheck::BcdReferencesDestination
+            BootCheck::BootLoaderPresent
+                | BootCheck::BootEntryWritten
+                | BootCheck::BcdReferencesDestination
         )
     }
 
@@ -116,10 +118,18 @@ impl RunOutcome {
         if self.segments_verified < self.segments_total {
             return Verdict::Aborted;
         }
-        if self.boot_checks.iter().any(|(check, _)| *check == BootCheck::Failed) {
+        if self
+            .boot_checks
+            .iter()
+            .any(|(check, _)| *check == BootCheck::Failed)
+        {
             return Verdict::Fail;
         }
-        if self.boot_checks.iter().any(|(check, _)| *check == BootCheck::Unverified || *check == BootCheck::NotRun) {
+        if self
+            .boot_checks
+            .iter()
+            .any(|(check, _)| *check == BootCheck::Unverified || *check == BootCheck::NotRun)
+        {
             return Verdict::Incomplete;
         }
         let proven_destination = self
@@ -130,7 +140,10 @@ impl RunOutcome {
             .boot_checks
             .iter()
             .any(|(check, _)| *check == BootCheck::BootLoaderPresent);
-        if proven_destination && proven_loader && self.boot_checks.iter().all(|(check, _)| check.satisfied()) {
+        if proven_destination
+            && proven_loader
+            && self.boot_checks.iter().all(|(check, _)| check.satisfied())
+        {
             Verdict::Pass
         } else {
             Verdict::Incomplete
@@ -139,14 +152,26 @@ impl RunOutcome {
 
     pub fn render_text(&self) -> String {
         let mut out = String::new();
-        out.push_str(&format!("verdict                {}\n", self.verdict().as_str()));
+        out.push_str(&format!(
+            "verdict                {}\n",
+            self.verdict().as_str()
+        ));
         out.push_str(&format!("segments total         {}\n", self.segments_total));
-        out.push_str(&format!("segments verified      {}\n", self.segments_verified));
-        out.push_str(&format!("segments mismatched    {}\n", self.mismatches.len()));
+        out.push_str(&format!(
+            "segments verified      {}\n",
+            self.segments_verified
+        ));
+        out.push_str(&format!(
+            "segments mismatched    {}\n",
+            self.mismatches.len()
+        ));
         out.push_str(&format!("bytes written          {}\n", self.bytes_written));
         out.push_str(&format!("bytes verified         {}\n", self.bytes_verified));
         out.push_str(&format!("copy duration          {} ms\n", self.copy_millis));
-        out.push_str(&format!("verify duration        {} ms\n", self.verify_millis));
+        out.push_str(&format!(
+            "verify duration        {} ms\n",
+            self.verify_millis
+        ));
         if !self.boot_checks.is_empty() {
             out.push_str("boot checks\n");
             for (check, detail) in &self.boot_checks {
@@ -168,6 +193,10 @@ impl RunOutcome {
 }
 
 pub fn refusal_outcome(decision: &Decision) -> GraftError {
-    let codes: Vec<String> = decision.findings.iter().map(|finding: &Finding| finding.code.as_str().to_string()).collect();
+    let codes: Vec<String> = decision
+        .findings
+        .iter()
+        .map(|finding: &Finding| finding.code.as_str().to_string())
+        .collect();
     GraftError::Refused(codes)
 }

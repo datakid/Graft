@@ -7,13 +7,31 @@ pub const GPT_RESERVED_SECTORS: u64 = 34;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanError {
-    InsufficientCapacity { required: u64, available: u64 },
-    SectorSizeMismatch { source: u32, destination: u32 },
+    InsufficientCapacity {
+        required: u64,
+        available: u64,
+    },
+    SectorSizeMismatch {
+        source: u32,
+        destination: u32,
+    },
     SectorSizeUnsupported(u32),
-    PartitionsOverlap { first: u32, second: u32 },
-    PartitionsUnordered { previous: u32, current: u32 },
-    OutOfBounds { partition: u32, last_lba: u64, last_usable: u64 },
-    EmptyPartition { index: u32 },
+    PartitionsOverlap {
+        first: u32,
+        second: u32,
+    },
+    PartitionsUnordered {
+        previous: u32,
+        current: u32,
+    },
+    OutOfBounds {
+        partition: u32,
+        last_lba: u64,
+        last_usable: u64,
+    },
+    EmptyPartition {
+        index: u32,
+    },
     NoEsp,
     SourceEmpty,
 }
@@ -21,19 +39,43 @@ pub enum PlanError {
 impl std::fmt::Display for PlanError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PlanError::InsufficientCapacity { required, available } => {
-                write!(f, "destination too small: needs {required} bytes, has {available}")
+            PlanError::InsufficientCapacity {
+                required,
+                available,
+            } => {
+                write!(
+                    f,
+                    "destination too small: needs {required} bytes, has {available}"
+                )
             }
-            PlanError::SectorSizeMismatch { source, destination } => {
-                write!(f, "sector size mismatch: source {source}, destination {destination}")
+            PlanError::SectorSizeMismatch {
+                source,
+                destination,
+            } => {
+                write!(
+                    f,
+                    "sector size mismatch: source {source}, destination {destination}"
+                )
             }
             PlanError::SectorSizeUnsupported(size) => write!(f, "unsupported sector size {size}"),
-            PlanError::PartitionsOverlap { first, second } => write!(f, "partitions {first} and {second} overlap"),
-            PlanError::PartitionsUnordered { previous, current } => {
-                write!(f, "partition indices out of order: {previous} then {current}")
+            PlanError::PartitionsOverlap { first, second } => {
+                write!(f, "partitions {first} and {second} overlap")
             }
-            PlanError::OutOfBounds { partition, last_lba, last_usable } => {
-                write!(f, "partition {partition} ends at {last_lba}, beyond usable {last_usable}")
+            PlanError::PartitionsUnordered { previous, current } => {
+                write!(
+                    f,
+                    "partition indices out of order: {previous} then {current}"
+                )
+            }
+            PlanError::OutOfBounds {
+                partition,
+                last_lba,
+                last_usable,
+            } => {
+                write!(
+                    f,
+                    "partition {partition} ends at {last_lba}, beyond usable {last_usable}"
+                )
             }
             PlanError::EmptyPartition { index } => write!(f, "partition {index} is empty"),
             PlanError::NoEsp => write!(f, "source has no EFI System Partition"),
@@ -47,20 +89,36 @@ impl std::error::Error for PlanError {}
 impl From<PlanError> for GraftError {
     fn from(value: PlanError) -> GraftError {
         match value {
-            PlanError::InsufficientCapacity { required, available } => {
-                GraftError::InsufficientCapacity { required, available }
-            }
-            PlanError::SectorSizeMismatch { source, destination } => {
-                GraftError::SectorSizeMismatch { source, destination }
-            }
+            PlanError::InsufficientCapacity {
+                required,
+                available,
+            } => GraftError::InsufficientCapacity {
+                required,
+                available,
+            },
+            PlanError::SectorSizeMismatch {
+                source,
+                destination,
+            } => GraftError::SectorSizeMismatch {
+                source,
+                destination,
+            },
             PlanError::SectorSizeUnsupported(size) => GraftError::SectorSizeUnsupported(size),
-            PlanError::PartitionsOverlap { first, second } => GraftError::PartitionsOverlap { first, second },
+            PlanError::PartitionsOverlap { first, second } => {
+                GraftError::PartitionsOverlap { first, second }
+            }
             PlanError::PartitionsUnordered { previous, current } => {
                 GraftError::PartitionsUnordered { previous, current }
             }
-            PlanError::OutOfBounds { partition, last_lba, last_usable } => {
-                GraftError::OutOfBounds { partition, last_lba, last_usable }
-            }
+            PlanError::OutOfBounds {
+                partition,
+                last_lba,
+                last_usable,
+            } => GraftError::OutOfBounds {
+                partition,
+                last_lba,
+                last_usable,
+            },
             PlanError::EmptyPartition { index } => GraftError::EmptyPartition { index },
             PlanError::NoEsp => GraftError::Io("source has no EFI System Partition".to_string()),
             PlanError::SourceEmpty => GraftError::Io("source has no partitions".to_string()),
@@ -124,7 +182,10 @@ impl LayoutPlan {
         ranges.push((0, sector));
         ranges.push((sector, 33 * sector));
         for partition in &self.partitions {
-            ranges.push((partition.first_lba * sector, partition.byte_len(self.sector_size)));
+            ranges.push((
+                partition.first_lba * sector,
+                partition.byte_len(self.sector_size),
+            ));
         }
         let backup_start = self.destination_sectors.saturating_sub(33);
         ranges.push((backup_start * sector, 33 * sector));
@@ -133,18 +194,36 @@ impl LayoutPlan {
     }
 
     pub fn total_copy_bytes(&self) -> u64 {
-        self.partitions.iter().map(|partition| partition.copy_bytes).sum()
+        self.partitions
+            .iter()
+            .map(|partition| partition.copy_bytes)
+            .sum()
     }
 
     pub fn render_text(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!("destination disk GUID  {}\n", self.disk_guid));
-        out.push_str(&format!("sector size           {} bytes\n", self.sector_size));
-        out.push_str(&format!("destination sectors   {}\n", self.destination_sectors));
-        out.push_str(&format!("first usable LBA      {}\n", self.first_usable_lba));
+        out.push_str(&format!(
+            "sector size           {} bytes\n",
+            self.sector_size
+        ));
+        out.push_str(&format!(
+            "destination sectors   {}\n",
+            self.destination_sectors
+        ));
+        out.push_str(&format!(
+            "first usable LBA      {}\n",
+            self.first_usable_lba
+        ));
         out.push_str(&format!("last usable LBA       {}\n", self.last_usable_lba));
-        out.push_str(&format!("bytes to copy         {}\n", self.total_copy_bytes()));
-        out.push_str(&format!("trailing free bytes   {}\n", self.trailing_free_bytes));
+        out.push_str(&format!(
+            "bytes to copy         {}\n",
+            self.total_copy_bytes()
+        ));
+        out.push_str(&format!(
+            "trailing free bytes   {}\n",
+            self.trailing_free_bytes
+        ));
         out.push('\n');
         out.push_str("  idx  kind     type GUID                             first LBA     last LBA        bytes\n");
         out.push_str("  ---------------------------------------------------------------------------------------\n");
@@ -256,11 +335,16 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
     let mut previous: Option<&SourcePartition> = None;
     for partition in &ordered {
         if partition.sector_len() == 0 {
-            return Err(PlanError::EmptyPartition { index: partition.index });
+            return Err(PlanError::EmptyPartition {
+                index: partition.index,
+            });
         }
         if let Some(prior) = previous {
             if partition.first_lba <= prior.last_lba {
-                return Err(PlanError::PartitionsOverlap { first: prior.index, second: partition.index });
+                return Err(PlanError::PartitionsOverlap {
+                    first: prior.index,
+                    second: partition.index,
+                });
             }
         }
         previous = Some(partition);
@@ -286,7 +370,10 @@ pub fn build_plan(
     let sector_size = destination.sector_size as u64;
     let destination_sectors = destination.capacity_bytes / sector_size;
     if destination_sectors <= GPT_RESERVED_SECTORS * 2 {
-        return Err(PlanError::InsufficientCapacity { required: GPT_RESERVED_SECTORS * 2, available: destination_sectors });
+        return Err(PlanError::InsufficientCapacity {
+            required: GPT_RESERVED_SECTORS * 2,
+            available: destination_sectors,
+        });
     }
     let last_usable_lba = destination_sectors - GPT_RESERVED_SECTORS - 1;
     let required_extent_bytes = (source.last_used_lba() + 1) * sector_size;
@@ -306,7 +393,9 @@ pub fn build_plan(
     for (sequence, partition) in ordered.iter().enumerate() {
         let length = partition.sector_len();
         if length == 0 {
-            return Err(PlanError::EmptyPartition { index: partition.index });
+            return Err(PlanError::EmptyPartition {
+                index: partition.index,
+            });
         }
         let first_lba = align_up(cursor, alignment_sectors.max(1));
         let last_lba = first_lba + length - 1;

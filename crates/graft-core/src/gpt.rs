@@ -78,7 +78,10 @@ impl GptHeader {
 
     pub fn parse(buffer: &[u8]) -> Result<GptHeader, GraftError> {
         if buffer.len() < GPT_HEADER_SIZE as usize {
-            return Err(GraftError::TooShort { needed: GPT_HEADER_SIZE as usize, got: buffer.len() });
+            return Err(GraftError::TooShort {
+                needed: GPT_HEADER_SIZE as usize,
+                got: buffer.len(),
+            });
         }
         if &buffer[0..8] != GPT_SIGNATURE {
             return Err(GraftError::BadSignature);
@@ -182,7 +185,10 @@ impl GptEntry {
 
     pub fn decode(buffer: &[u8]) -> Result<GptEntry, GraftError> {
         if buffer.len() < GPT_ENTRY_SIZE as usize {
-            return Err(GraftError::TooShort { needed: GPT_ENTRY_SIZE as usize, got: buffer.len() });
+            return Err(GraftError::TooShort {
+                needed: GPT_ENTRY_SIZE as usize,
+                got: buffer.len(),
+            });
         }
         let mut units = Vec::with_capacity(36);
         let mut index = 0usize;
@@ -230,13 +236,18 @@ impl GptTable {
     pub fn decode_entries(buffer: &[u8]) -> Result<Vec<GptEntry>, GraftError> {
         let needed = (GPT_ENTRY_COUNT * GPT_ENTRY_SIZE) as usize;
         if buffer.len() < needed {
-            return Err(GraftError::TooShort { needed, got: buffer.len() });
+            return Err(GraftError::TooShort {
+                needed,
+                got: buffer.len(),
+            });
         }
         let mut entries = Vec::with_capacity(GPT_ENTRY_COUNT as usize);
         let mut index = 0usize;
         while index < GPT_ENTRY_COUNT as usize {
             let offset = index * GPT_ENTRY_SIZE as usize;
-            entries.push(GptEntry::decode(&buffer[offset..offset + GPT_ENTRY_SIZE as usize])?);
+            entries.push(GptEntry::decode(
+                &buffer[offset..offset + GPT_ENTRY_SIZE as usize],
+            )?);
             index += 1;
         }
         Ok(entries)
@@ -246,11 +257,17 @@ impl GptTable {
         let header = GptHeader::parse(header_buffer)?;
         let needed = (header.entry_count * header.entry_size) as usize;
         if entries_buffer.len() < needed {
-            return Err(GraftError::TooShort { needed, got: entries_buffer.len() });
+            return Err(GraftError::TooShort {
+                needed,
+                got: entries_buffer.len(),
+            });
         }
         let computed = crc32(&entries_buffer[0..needed]);
         if computed != header.entries_crc {
-            return Err(GraftError::EntriesCrc { stored: header.entries_crc, computed });
+            return Err(GraftError::EntriesCrc {
+                stored: header.entries_crc,
+                computed,
+            });
         }
         let entries = GptTable::decode_entries(&entries_buffer[0..needed])?;
         Ok(GptTable { header, entries })
@@ -277,14 +294,23 @@ impl GptTable {
         let expected_backup = device_sectors.saturating_sub(1);
         if self.header.current_lba == 1 {
             if self.header.backup_lba != expected_backup {
-                return Err(GraftError::BackupMismatch { expected: expected_backup, found: self.header.backup_lba });
+                return Err(GraftError::BackupMismatch {
+                    expected: expected_backup,
+                    found: self.header.backup_lba,
+                });
             }
         } else {
             if self.header.backup_lba != 1 {
-                return Err(GraftError::BackupMismatch { expected: 1, found: self.header.backup_lba });
+                return Err(GraftError::BackupMismatch {
+                    expected: 1,
+                    found: self.header.backup_lba,
+                });
             }
             if self.header.current_lba != expected_backup {
-                return Err(GraftError::BackupMismatch { expected: expected_backup, found: self.header.current_lba });
+                return Err(GraftError::BackupMismatch {
+                    expected: expected_backup,
+                    found: self.header.current_lba,
+                });
             }
         }
         if self.header.last_usable_lba >= device_sectors {
@@ -298,7 +324,12 @@ impl GptTable {
 }
 
 fn read_u32(buffer: &[u8], offset: usize) -> u32 {
-    u32::from_le_bytes([buffer[offset], buffer[offset + 1], buffer[offset + 2], buffer[offset + 3]])
+    u32::from_le_bytes([
+        buffer[offset],
+        buffer[offset + 1],
+        buffer[offset + 2],
+        buffer[offset + 3],
+    ])
 }
 
 fn read_u64(buffer: &[u8], offset: usize) -> u64 {

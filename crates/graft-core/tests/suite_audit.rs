@@ -2,7 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).parent().and_then(|p| p.parent()).expect("repo root").to_path_buf()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("repo root")
+        .to_path_buf()
 }
 
 fn collect_rust_files(root: &Path, out: &mut Vec<PathBuf>) {
@@ -26,7 +30,10 @@ fn strip_literals(source: &str) -> String {
     let mut index = 0usize;
     while index < chars.len() {
         let current = chars[index];
-        if current == 'r' && index + 1 < chars.len() && (chars[index + 1] == '"' || chars[index + 1] == '#') {
+        if current == 'r'
+            && index + 1 < chars.len()
+            && (chars[index + 1] == '"' || chars[index + 1] == '#')
+        {
             let mut hash_count = 0usize;
             let mut cursor = index + 1;
             while cursor < chars.len() && chars[cursor] == '#' {
@@ -39,7 +46,10 @@ fn strip_literals(source: &str) -> String {
                 while cursor < chars.len() {
                     if chars[cursor] == '"' {
                         let mut close = 0usize;
-                        while close < hash_count && cursor + 1 + close < chars.len() && chars[cursor + 1 + close] == '#' {
+                        while close < hash_count
+                            && cursor + 1 + close < chars.len()
+                            && chars[cursor + 1 + close] == '#'
+                        {
                             close += 1;
                         }
                         if close == hash_count {
@@ -144,7 +154,11 @@ fn read_text(path: &Path) -> Option<String> {
 fn audit_01_no_code_comments_in_sources() {
     let mut files = Vec::new();
     collect_rust_files(&repo_root().join("crates"), &mut files);
-    assert!(files.len() >= 12, "only found {} rust files, the scan is not working", files.len());
+    assert!(
+        files.len() >= 12,
+        "only found {} rust files, the scan is not working",
+        files.len()
+    );
     let mut offenders = Vec::new();
     for file in &files {
         let text = match read_text(file) {
@@ -153,13 +167,17 @@ fn audit_01_no_code_comments_in_sources() {
         };
         let stripped = strip_literals(&text);
         for (number, line) in stripped.lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") || line.contains("/*") || trimmed.starts_with('*') {
+            if line.contains("//") || line.contains("/*") {
                 offenders.push(format!("{}:{}", file.display(), number + 1));
             }
         }
     }
-    assert!(offenders.is_empty(), "code comments found in {} place(s): {:?}", offenders.len(), offenders);
+    assert!(
+        offenders.is_empty(),
+        "code comments found in {} place(s): {:?}",
+        offenders.len(),
+        offenders
+    );
 }
 
 #[test]
@@ -177,7 +195,11 @@ fn audit_02_no_ignored_tests() {
             offenders.push(file.display().to_string());
         }
     }
-    assert!(offenders.is_empty(), "ignored tests found in {:?}", offenders);
+    assert!(
+        offenders.is_empty(),
+        "ignored tests found in {:?}",
+        offenders
+    );
 }
 
 #[test]
@@ -197,7 +219,11 @@ fn audit_03_no_unimplemented_markers_in_production_code() {
             }
         }
     }
-    assert!(offenders.is_empty(), "incomplete markers found: {:?}", offenders);
+    assert!(
+        offenders.is_empty(),
+        "incomplete markers found: {:?}",
+        offenders
+    );
 }
 
 #[test]
@@ -221,17 +247,30 @@ fn audit_04_every_test_asserts_something() {
             let asserts = body.contains("assert") || body.contains("panic!");
             if !asserts {
                 let head: String = body.chars().take(60).collect();
-                offenders.push(format!("{} near `{}`", file.display(), head.replace('\n', " ")));
+                offenders.push(format!(
+                    "{} near `{}`",
+                    file.display(),
+                    head.replace('\n', " ")
+                ));
             }
         }
     }
-    assert!(checked >= 70, "only {} test bodies inspected, expected at least 70", checked);
-    assert!(offenders.is_empty(), "tests without an assertion: {:?}", offenders);
+    assert!(
+        checked >= 70,
+        "only {} test bodies inspected, expected at least 70",
+        checked
+    );
+    assert!(
+        offenders.is_empty(),
+        "tests without an assertion: {:?}",
+        offenders
+    );
 }
 
 #[test]
 fn audit_05_test_count_floor() {
-    let baseline = read_text(&repo_root().join("fixtures/suite-baseline.tsv")).expect("suite baseline fixture");
+    let baseline = read_text(&repo_root().join("fixtures/suite-baseline.tsv"))
+        .expect("suite baseline fixture");
     let mut floor = 0usize;
     for line in baseline.lines().skip(1) {
         let fields: Vec<&str> = line.split('\t').collect();
@@ -239,7 +278,11 @@ fn audit_05_test_count_floor() {
             floor = fields[1].parse().expect("total_floor parses");
         }
     }
-    assert!(floor >= 70, "baseline floor is {}, it must not be lowered below 70", floor);
+    assert!(
+        floor >= 70,
+        "baseline floor is {}, it must not be lowered below 70",
+        floor
+    );
     let mut files = Vec::new();
     collect_rust_files(&repo_root().join("crates"), &mut files);
     let mut total = 0usize;
@@ -251,7 +294,12 @@ fn audit_05_test_count_floor() {
         let stripped = strip_literals(&text);
         total += stripped.matches("#[test]").count();
     }
-    assert!(total >= floor, "only {} tests present, baseline floor is {}", total, floor);
+    assert!(
+        total >= floor,
+        "only {} tests present, baseline floor is {}",
+        total,
+        floor
+    );
 }
 
 #[test]
@@ -268,47 +316,98 @@ fn audit_06_register_parity_across_code_docs_and_site() {
         codes.push(format!("W{:02}", index));
     }
     for code in &codes {
-        assert!(refusals.contains(code.as_str()), "{} missing from docs/REFUSALS.md", code);
-        assert!(site.contains(code.as_str()), "{} missing from index.html", code);
-        assert!(policy.contains(code.as_str()), "{} missing from policy source", code);
+        assert!(
+            refusals.contains(code.as_str()),
+            "{} missing from docs/REFUSALS.md",
+            code
+        );
+        assert!(
+            site.contains(code.as_str()),
+            "{} missing from index.html",
+            code
+        );
+        assert!(
+            policy.contains(code.as_str()),
+            "{} missing from policy source",
+            code
+        );
     }
-    assert_eq!(codes.len(), 29, "register must hold 20 refusals and 9 warnings");
+    assert_eq!(
+        codes.len(),
+        29,
+        "register must hold 20 refusals and 9 warnings"
+    );
 }
 
 #[test]
 fn audit_07_no_override_flags_exist() {
     let mut files = Vec::new();
     collect_rust_files(&repo_root().join("crates"), &mut files);
-    let banned = ["--force", "--yes", "--ignore-verification", "--no-verify", "--trust-me"];
+    let banned: Vec<String> = [
+        "force",
+        "yes",
+        "ignore-verification",
+        "no-verify",
+        "trust-me",
+    ]
+    .iter()
+    .map(|name| format!("--{name}"))
+    .collect();
     let mut offenders = Vec::new();
     for file in &files {
         let text = match read_text(file) {
             Some(value) => value,
             None => continue,
         };
-        for needle in banned {
-            if text.contains(needle) {
+        for needle in &banned {
+            if text.contains(needle.as_str()) {
                 offenders.push(format!("{} mentions {}", file.display(), needle));
             }
         }
     }
-    assert!(offenders.is_empty(), "override flags must not exist: {:?}", offenders);
+    assert!(
+        offenders.is_empty(),
+        "override flags must not exist: {:?}",
+        offenders
+    );
 }
 
 #[test]
 fn audit_08_refusal_severity_partition_is_exact() {
-    let policy = read_text(&repo_root().join("crates/graft-core/src/policy.rs")).expect("policy source");
-    let refusals = policy.matches("=> Severity::Refusal").count();
-    assert!(refusals >= 20, "only {} refusal arms found, expected 20 or more", refusals);
-    let all = policy.matches("Code::").count();
-    assert!(all >= 29, "only {} code references found", all);
+    let policy =
+        read_text(&repo_root().join("crates/graft-core/src/policy.rs")).expect("policy source");
+    let start = policy.find("pub fn severity").expect("severity function");
+    let body = &policy[start..];
+    let arrow = body.find("=> Severity::Refusal").expect("refusal arm");
+    let refusal_arm = &body[..arrow];
+    for number in 1..=20 {
+        let code = format!("Code::R{number:02}");
+        assert!(refusal_arm.contains(&code), "{code} must map to a refusal");
+    }
+    assert_eq!(
+        refusal_arm.matches("Code::R").count(),
+        20,
+        "exactly 20 refusal codes must map to a refusal"
+    );
+    assert_eq!(
+        refusal_arm.matches("Code::W").count(),
+        0,
+        "no warning code may map to a refusal"
+    );
+    assert!(
+        body.contains("_ => Severity::Warning"),
+        "every remaining code must map to a warning"
+    );
 }
 
 #[test]
 fn audit_09_unsafe_blocks_are_inventoried() {
     let root = repo_root();
     let safety = read_text(&root.join("docs/SAFETY.md")).expect("safety document");
-    assert!(safety.contains("Unsafe inventory"), "the unsafe inventory heading is missing");
+    assert!(
+        safety.contains("Unsafe inventory"),
+        "the unsafe inventory heading is missing"
+    );
     let mut files = Vec::new();
     collect_rust_files(&root.join("crates"), &mut files);
     let mut offenders = Vec::new();
@@ -320,22 +419,41 @@ fn audit_09_unsafe_blocks_are_inventoried() {
         let stripped = strip_literals(&text);
         let blocks = stripped.matches("unsafe {").count() + stripped.matches("unsafe fn").count();
         if blocks > 0 {
-            let short = file.file_name().and_then(|value| value.to_str()).unwrap_or("unknown");
+            let short = file
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or("unknown");
             if !safety.contains(short) {
-                offenders.push(format!("{} has {} unsafe block(s) with no inventory row", short, blocks));
+                offenders.push(format!(
+                    "{} has {} unsafe block(s) with no inventory row",
+                    short, blocks
+                ));
             }
         }
     }
-    assert!(offenders.is_empty(), "undocumented unsafe code: {:?}", offenders);
+    assert!(
+        offenders.is_empty(),
+        "undocumented unsafe code: {:?}",
+        offenders
+    );
 }
 
 #[test]
 fn audit_10_vector_gate_test_still_exists() {
     let vectors = read_text(&repo_root().join("crates/graft-core/tests/reference_vectors.rs"))
         .expect("reference vector gate must exist");
-    assert!(vectors.contains("fn vector_gate_complete"), "the completeness gate was removed");
-    assert!(vectors.contains("reference-vectors.tsv"), "the completeness gate no longer reads the fixture");
-    assert!(!vectors.contains("#[ignore"), "the completeness gate was disabled");
+    assert!(
+        vectors.contains("fn vector_gate_complete"),
+        "the completeness gate was removed"
+    );
+    assert!(
+        vectors.contains("reference-vectors.tsv"),
+        "the completeness gate no longer reads the fixture"
+    );
+    assert!(
+        !vectors.contains("#[ignore"),
+        "the completeness gate was disabled"
+    );
 }
 
 #[test]
@@ -364,34 +482,108 @@ fn audit_11_specification_documents_present() {
 #[test]
 fn audit_12_licence_is_mit() {
     let licence = read_text(&repo_root().join("LICENSE")).expect("license file");
-    assert!(licence.contains("MIT License"), "LICENSE must be the MIT text");
+    assert!(
+        licence.contains("MIT License"),
+        "LICENSE must be the MIT text"
+    );
     let manifest = read_text(&repo_root().join("Cargo.toml")).expect("workspace manifest");
-    assert!(manifest.contains("license = \"MIT\""), "workspace must declare the MIT license");
+    assert!(
+        manifest.contains("license = \"MIT\""),
+        "workspace must declare the MIT license"
+    );
 }
 
 #[test]
 fn audit_13_no_network_crates_in_manifest() {
     let root = repo_root();
-    let banned = ["reqwest", "hyper", "tokio-tungstenite", "ureq", "curl", "isahc", "surf"];
-    let mut offenders = Vec::new();
-    for relative in ["Cargo.toml", "crates/graft-core/Cargo.toml", "crates/graft-engine/Cargo.toml", "crates/graft-cli/Cargo.toml"] {
-        let text = match read_text(&root.join(relative)) {
-            Some(value) => value,
-            None => continue,
-        };
-        for needle in banned {
-            if text.contains(needle) {
-                offenders.push(format!("{} lists {}", relative, needle));
+    let banned = [
+        "reqwest",
+        "hyper",
+        "tokio-tungstenite",
+        "tungstenite",
+        "ureq",
+        "curl",
+        "isahc",
+        "surf",
+        "attohttpc",
+        "openssl",
+        "openssl-sys",
+        "native-tls",
+    ];
+    let mut manifests = vec![root.join("Cargo.toml")];
+    if let Ok(entries) = fs::read_dir(root.join("crates")) {
+        for entry in entries.flatten() {
+            let candidate = entry.path().join("Cargo.toml");
+            if candidate.exists() {
+                manifests.push(candidate);
             }
         }
     }
-    assert!(offenders.is_empty(), "network crates are forbidden: {:?}", offenders);
+    assert!(
+        manifests.len() >= 4,
+        "only {} manifests found, the scan is not working",
+        manifests.len()
+    );
+    let mut offenders = Vec::new();
+    for manifest in &manifests {
+        let text = match read_text(manifest) {
+            Some(value) => value,
+            None => continue,
+        };
+        let label = manifest
+            .strip_prefix(&root)
+            .unwrap_or(manifest)
+            .display()
+            .to_string();
+        for name in manifest_dependency_names(&text) {
+            if banned.contains(&name.as_str()) {
+                offenders.push(format!("{label} lists {name}"));
+            }
+        }
+        if text.contains("Win32_Networking") {
+            offenders.push(format!("{label} enables a Win32 networking feature"));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "network crates are forbidden: {:?}",
+        offenders
+    );
+}
+
+fn manifest_dependency_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut in_dependencies = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            let header = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
+            if let Some(index) = header.rfind("dependencies.") {
+                names.push(header[index + "dependencies.".len()..].trim().to_string());
+                in_dependencies = false;
+            } else {
+                in_dependencies = header.ends_with("dependencies");
+            }
+            continue;
+        }
+        if in_dependencies && !trimmed.is_empty() {
+            let key = trimmed.split('=').next().unwrap_or("");
+            let key = key.split('.').next().unwrap_or("").trim();
+            if !key.is_empty() {
+                names.push(key.to_string());
+            }
+        }
+    }
+    names
 }
 
 #[test]
 fn audit_14_status_report_does_not_claim_working_software() {
     let status = read_text(&repo_root().join("docs/STATUS.md")).expect("status document");
-    assert!(status.contains("does not work"), "STATUS must state the product does not work yet");
+    assert!(
+        status.contains("does not work"),
+        "STATUS must state the product does not work yet"
+    );
     let gates = read_text(&repo_root().join("docs/DEFINITION-OF-DONE.md")).expect("gate register");
     let closed = gates.matches("- [x]").count();
     if closed == 0 {

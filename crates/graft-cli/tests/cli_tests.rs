@@ -6,7 +6,16 @@ fn args(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn t_cli_01_every_command_parses() {
-    for command in ["probe", "plan", "run", "resume", "verify", "report", "selfcheck", "help"] {
+    for command in [
+        "probe",
+        "plan",
+        "run",
+        "resume",
+        "verify",
+        "report",
+        "selfcheck",
+        "help",
+    ] {
         let options = parse(&args(&[command])).unwrap();
         assert_eq!(options.command, command);
     }
@@ -59,7 +68,10 @@ fn t_cli_08_selfcheck_has_no_failures() {
     let options = parse(&args(&["selfcheck"])).unwrap();
     assert_eq!(execute(&options), graft_cli::EXIT_PASS);
     let text = graft_cli::selfcheck();
-    assert!(text.contains("0 failure(s)"), "selfcheck reported failures:\n{text}");
+    assert!(
+        text.contains("0 failure(s)"),
+        "selfcheck reported failures:\n{text}"
+    );
     assert!(!text.contains("FAILED"));
 }
 
@@ -90,7 +102,15 @@ fn t_cli_11_exit_codes_are_stable() {
 
 #[test]
 fn t_cli_12_help_documents_every_command() {
-    for command in ["probe", "plan", "run", "resume", "verify", "report", "selfcheck"] {
+    for command in [
+        "probe",
+        "plan",
+        "run",
+        "resume",
+        "verify",
+        "report",
+        "selfcheck",
+    ] {
         assert!(graft_cli::HELP.contains(command), "help lacks {command}");
     }
     assert!(graft_cli::HELP.contains("does not"));

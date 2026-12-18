@@ -23,7 +23,10 @@ pub struct VerificationReport {
 
 impl VerificationReport {
     pub fn new() -> VerificationReport {
-        VerificationReport { segments: Vec::new(), bytes_verified: 0 }
+        VerificationReport {
+            segments: Vec::new(),
+            bytes_verified: 0,
+        }
     }
 
     pub fn record(&mut self, segment: SegmentDigest) {
@@ -32,7 +35,10 @@ impl VerificationReport {
     }
 
     pub fn mismatches(&self) -> Vec<&SegmentDigest> {
-        self.segments.iter().filter(|segment| !segment.matches()).collect()
+        self.segments
+            .iter()
+            .filter(|segment| !segment.matches())
+            .collect()
     }
 
     pub fn is_clean(&self) -> bool {
@@ -74,7 +80,10 @@ pub struct DigestAccumulator {
 
 impl DigestAccumulator {
     pub fn new() -> DigestAccumulator {
-        DigestAccumulator { hasher: blake3::Hasher::new(), bytes: 0 }
+        DigestAccumulator {
+            hasher: blake3::Hasher::new(),
+            bytes: 0,
+        }
     }
 
     pub fn update(&mut self, data: &[u8]) {

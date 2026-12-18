@@ -15,8 +15,12 @@ pub struct Evidence {
 impl Evidence {
     pub fn create(root: &Path, run_id: &str) -> Result<Evidence, GraftError> {
         let directory = root.join(run_id);
-        fs::create_dir_all(&directory).map_err(|error| GraftError::Io(format!("evidence dir: {error}")))?;
-        Ok(Evidence { root: directory, run_id: run_id.to_string() })
+        fs::create_dir_all(&directory)
+            .map_err(|error| GraftError::Io(format!("evidence dir: {error}")))?;
+        Ok(Evidence {
+            root: directory,
+            run_id: run_id.to_string(),
+        })
     }
 
     pub fn root(&self) -> &Path {
@@ -55,8 +59,9 @@ impl Evidence {
             .map_err(|error| GraftError::Io(format!("open {}: {error}", path.display())))?;
         file.write_all(line.as_bytes())
             .map_err(|error| GraftError::Io(format!("append {}: {error}", path.display())))?;
-        file.write_all(b"\n")
-            .map_err(|error| GraftError::Io(format!("append newline {}: {error}", path.display())))?;
+        file.write_all(b"\n").map_err(|error| {
+            GraftError::Io(format!("append newline {}: {error}", path.display()))
+        })?;
         file.sync_all()
             .map_err(|error| GraftError::Io(format!("sync {}: {error}", path.display())))?;
         Ok(())
@@ -93,7 +98,8 @@ impl Evidence {
 
     pub fn read(&self, name: &str) -> Result<String, GraftError> {
         let path = self.path(name);
-        fs::read_to_string(&path).map_err(|error| GraftError::Io(format!("read {}: {error}", path.display())))
+        fs::read_to_string(&path)
+            .map_err(|error| GraftError::Io(format!("read {}: {error}", path.display())))
     }
 
     pub fn exists(&self, name: &str) -> bool {
@@ -102,18 +108,28 @@ impl Evidence {
 
     pub fn ensure_writable(&self) -> Result<(), GraftError> {
         let probe = self.path(".probe");
-        let mut file = File::create(&probe).map_err(|error| GraftError::Io(format!("evidence not writable: {error}")))?;
+        let mut file = File::create(&probe)
+            .map_err(|error| GraftError::Io(format!("evidence not writable: {error}")))?;
         file.write_all(b"graft")
             .map_err(|error| GraftError::Io(format!("evidence not writable: {error}")))?;
-        file.sync_all().map_err(|error| GraftError::Io(format!("evidence not writable: {error}")))?;
+        file.sync_all()
+            .map_err(|error| GraftError::Io(format!("evidence not writable: {error}")))?;
         drop(file);
-        fs::remove_file(&probe).map_err(|error| GraftError::Io(format!("evidence cleanup: {error}")))?;
+        fs::remove_file(&probe)
+            .map_err(|error| GraftError::Io(format!("evidence cleanup: {error}")))?;
         Ok(())
     }
 }
 
-pub const REQUIRED_FILES: [&str; 7] =
-    ["plan.txt", "plan.json", "environment.txt", "journal.tsv", "manifest.tsv", "verdict.txt", "log.txt"];
+pub const REQUIRED_FILES: [&str; 7] = [
+    "plan.txt",
+    "plan.json",
+    "environment.txt",
+    "journal.tsv",
+    "manifest.tsv",
+    "verdict.txt",
+    "log.txt",
+];
 
 pub fn verdict_token(verdict: Verdict) -> &'static str {
     match verdict {

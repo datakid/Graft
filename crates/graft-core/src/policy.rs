@@ -223,11 +223,17 @@ pub struct Decision {
 
 impl Decision {
     pub fn refusals(&self) -> Vec<&Finding> {
-        self.findings.iter().filter(|finding| finding.severity == Severity::Refusal).collect()
+        self.findings
+            .iter()
+            .filter(|finding| finding.severity == Severity::Refusal)
+            .collect()
     }
 
     pub fn warnings(&self) -> Vec<&Finding> {
-        self.findings.iter().filter(|finding| finding.severity == Severity::Warning).collect()
+        self.findings
+            .iter()
+            .filter(|finding| finding.severity == Severity::Warning)
+            .collect()
     }
 
     pub fn has(&self, code: Code) -> bool {
@@ -246,7 +252,12 @@ impl Decision {
         }
         for finding in &self.findings {
             if finding.detail.is_empty() {
-                out.push_str(&format!("{}  {:<9} {}\n", finding.code.as_str(), finding.severity.as_str(), finding.title));
+                out.push_str(&format!(
+                    "{}  {:<9} {}\n",
+                    finding.code.as_str(),
+                    finding.severity.as_str(),
+                    finding.title
+                ));
             } else {
                 out.push_str(&format!(
                     "{}  {:<9} {} — {}\n",
@@ -267,13 +278,21 @@ impl Decision {
     }
 }
 
-pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request, plan: Option<&LayoutPlan>) -> Decision {
+pub fn evaluate(
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    request: &Request,
+    plan: Option<&LayoutPlan>,
+) -> Decision {
     let mut findings = Vec::new();
 
     if source.disk.index == destination.index || request.source_index == request.destination_index {
         findings.push(Finding::with_detail(
             Code::R01,
-            format!("source disk {} and destination disk {}", source.disk.index, destination.index),
+            format!(
+                "source disk {} and destination disk {}",
+                source.disk.index, destination.index
+            ),
         ));
     }
 
@@ -294,11 +313,16 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
         findings.push(Finding::new(Code::R04));
     }
 
-    let required = plan.map(|value| value.required_extent_bytes).unwrap_or_else(|| (source.last_used_lba() + 1) * source.disk.sector_size as u64);
+    let required = plan
+        .map(|value| value.required_extent_bytes)
+        .unwrap_or_else(|| (source.last_used_lba() + 1) * source.disk.sector_size as u64);
     if destination.capacity_bytes < required {
         findings.push(Finding::with_detail(
             Code::R05,
-            format!("required {} bytes, available {} bytes", required, destination.capacity_bytes),
+            format!(
+                "required {} bytes, available {} bytes",
+                required, destination.capacity_bytes
+            ),
         ));
     }
 
@@ -318,17 +342,27 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
         findings.push(Finding::new(Code::R09));
     }
 
-    if source.partitions.iter().any(|partition| partition.kind == PartitionKind::LdmMeta) {
+    if source
+        .partitions
+        .iter()
+        .any(|partition| partition.kind == PartitionKind::LdmMeta)
+    {
         findings.push(Finding::new(Code::R09));
     }
 
     if destination.sector_size != source.disk.sector_size {
         findings.push(Finding::with_detail(
             Code::R10,
-            format!("source {} bytes, destination {} bytes", source.disk.sector_size, destination.sector_size),
+            format!(
+                "source {} bytes, destination {} bytes",
+                source.disk.sector_size, destination.sector_size
+            ),
         ));
     } else if !matches!(destination.sector_size, 512 | 4096) {
-        findings.push(Finding::with_detail(Code::R10, format!("unsupported {} bytes", destination.sector_size)));
+        findings.push(Finding::with_detail(
+            Code::R10,
+            format!("unsupported {} bytes", destination.sector_size),
+        ));
     }
 
     if !source.elevated {
@@ -338,7 +372,10 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
     if source.windows_build < MIN_WINDOWS_BUILD {
         findings.push(Finding::with_detail(
             Code::R12,
-            format!("build {} older than minimum {}", source.windows_build, MIN_WINDOWS_BUILD),
+            format!(
+                "build {} older than minimum {}",
+                source.windows_build, MIN_WINDOWS_BUILD
+            ),
         ));
     }
 
@@ -362,10 +399,17 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
         findings.push(Finding::new(Code::R17));
     }
 
-    if !request.destination_serial_expected.is_empty() && !request.destination_serial_expected.eq_ignore_ascii_case(&destination.serial) {
+    if !request.destination_serial_expected.is_empty()
+        && !request
+            .destination_serial_expected
+            .eq_ignore_ascii_case(&destination.serial)
+    {
         findings.push(Finding::with_detail(
             Code::R18,
-            format!("expected `{}`, found `{}`", request.destination_serial_expected, destination.serial),
+            format!(
+                "expected `{}`, found `{}`",
+                request.destination_serial_expected, destination.serial
+            ),
         ));
     }
 
@@ -374,7 +418,10 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
     }
 
     if let Some(partition) = source.non_ntfs_windows_partition() {
-        findings.push(Finding::with_detail(Code::R20, format!("partition {} reports {}", partition.index, partition.fs)));
+        findings.push(Finding::with_detail(
+            Code::R20,
+            format!("partition {} reports {}", partition.index, partition.fs),
+        ));
     }
 
     if destination.removable || destination.bus == crate::facts::BusType::Usb {
@@ -391,7 +438,10 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
 
     if let Some(ratio) = source.windows_used_ratio_percent() {
         if ratio > 80 {
-            findings.push(Finding::with_detail(Code::W04, format!("{ratio} percent used")));
+            findings.push(Finding::with_detail(
+                Code::W04,
+                format!("{ratio} percent used"),
+            ));
         }
     }
 
@@ -400,7 +450,13 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
     }
 
     if destination.capacity_bytes > required.saturating_mul(2) {
-        findings.push(Finding::with_detail(Code::W06, format!("{} bytes remain unallocated", destination.capacity_bytes - required)));
+        findings.push(Finding::with_detail(
+            Code::W06,
+            format!(
+                "{} bytes remain unallocated",
+                destination.capacity_bytes - required
+            ),
+        ));
     }
 
     if source.virtual_machine {
@@ -410,20 +466,31 @@ pub fn evaluate(source: &SourceFacts, destination: &DiskFacts, request: &Request
     if destination.bus != source.disk.bus {
         findings.push(Finding::with_detail(
             Code::W08,
-            format!("source {}, destination {}", source.disk.bus.as_str(), destination.bus.as_str()),
+            format!(
+                "source {}, destination {}",
+                source.disk.bus.as_str(),
+                destination.bus.as_str()
+            ),
         ));
     }
 
     if source.windows_build > MAX_WINDOWS_BUILD {
-        findings.push(Finding::with_detail(Code::W09, format!("build {}", source.windows_build)));
+        findings.push(Finding::with_detail(
+            Code::W09,
+            format!("build {}", source.windows_build),
+        ));
     }
 
     findings.sort_by(|left, right| left.code.cmp(&right.code));
     findings.dedup_by(|left, right| left.code == right.code);
-    let allowed = !findings.iter().any(|finding| finding.severity == Severity::Refusal);
+    let allowed = !findings
+        .iter()
+        .any(|finding| finding.severity == Severity::Refusal);
     Decision { findings, allowed }
 }
 
 pub fn refusal_codes_documented(document: &str) -> bool {
-    Code::ALL.iter().all(|code| document.contains(code.as_str()))
+    Code::ALL
+        .iter()
+        .all(|code| document.contains(code.as_str()))
 }

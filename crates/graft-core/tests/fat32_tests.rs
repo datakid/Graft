@@ -39,7 +39,15 @@ fn cluster_offset(cluster: u32) -> usize {
     DATA_START + (cluster as usize - 2) * CLUSTER
 }
 
-fn write_dir_entry(image: &mut [u8], cluster: u32, slot: usize, name: &[u8; 11], attributes: u8, first: u32, size: u32) {
+fn write_dir_entry(
+    image: &mut [u8],
+    cluster: u32,
+    slot: usize,
+    name: &[u8; 11],
+    attributes: u8,
+    first: u32,
+    size: u32,
+) {
     let base = cluster_offset(cluster) + slot * 32;
     image[base..base + 11].copy_from_slice(name);
     image[base + 11] = attributes;
@@ -101,7 +109,9 @@ fn t_fat_01_layout_parsed() {
 fn t_fat_02_boot_loader_found() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
-    let found = find_boot_loader(&mut source).unwrap().expect("loader must be found");
+    let found = find_boot_loader(&mut source)
+        .unwrap()
+        .expect("loader must be found");
     assert_eq!(found.size_bytes, 1234);
     assert_eq!(found.first_cluster, 6);
     assert_eq!(found.short_name, "BOOTMGFW.EFI");
@@ -127,7 +137,10 @@ fn t_fat_04_bad_signature_rejected() {
 fn t_fat_05_truncated_image_rejected() {
     let image = vec![0u8; 100];
     let mut source: &[u8] = &image;
-    assert!(matches!(parse_layout(&mut source), Err(GraftError::TooShort { .. })));
+    assert!(matches!(
+        parse_layout(&mut source),
+        Err(GraftError::TooShort { .. })
+    ));
 }
 
 #[test]
@@ -153,7 +166,10 @@ fn t_fat_07_unsupported_sector_size_rejected() {
     let mut image = image_with_loader();
     image[11..13].copy_from_slice(&777u16.to_le_bytes());
     let mut source: &[u8] = &image;
-    assert!(matches!(parse_layout(&mut source), Err(GraftError::SectorSizeUnsupported(777))));
+    assert!(matches!(
+        parse_layout(&mut source),
+        Err(GraftError::SectorSizeUnsupported(777))
+    ));
 }
 
 #[test]
@@ -161,7 +177,9 @@ fn t_fat_08_reads_past_end_are_errors() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let mut buffer = vec![0u8; 32];
-    assert!(source.read_into(image.len() as u64 - 4, &mut buffer).is_err());
+    assert!(source
+        .read_into(image.len() as u64 - 4, &mut buffer)
+        .is_err());
     assert!(source.read_vec(image.len() as u64, 512).is_err());
 }
 
@@ -171,11 +189,25 @@ fn t_fat_09_cache_of_paths_is_exact() {
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
     assert!(find_path(&mut source, &layout, "EFI").unwrap().is_some());
-    assert!(find_path(&mut source, &layout, "EFI\\Microsoft").unwrap().is_some());
-    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot").unwrap().is_some());
-    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\bootmgfw.efi").unwrap().is_some());
-    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\absent.efi").unwrap().is_none());
-    assert!(find_path(&mut source, &layout, "Microsoft").unwrap().is_none());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft")
+        .unwrap()
+        .is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft\\Boot")
+        .unwrap()
+        .is_some());
+    assert!(
+        find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\bootmgfw.efi")
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\absent.efi")
+            .unwrap()
+            .is_none()
+    );
+    assert!(find_path(&mut source, &layout, "Microsoft")
+        .unwrap()
+        .is_none());
     assert!(find_path(&mut source, &layout, "").unwrap().is_none());
 }
 
@@ -184,8 +216,12 @@ fn t_fat_10_file_is_not_a_directory() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
-    assert!(find_path(&mut source, &layout, "README.TXT").unwrap().is_some());
-    assert!(find_path(&mut source, &layout, "EFI\\bootmgfw.efi").unwrap().is_none());
+    assert!(find_path(&mut source, &layout, "README.TXT")
+        .unwrap()
+        .is_some());
+    assert!(find_path(&mut source, &layout, "EFI\\bootmgfw.efi")
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -197,7 +233,9 @@ fn t_fat_11_cluster_chain_followed() {
     write_dir_entry(&mut image, 7, 0, b"BOOTMGFWEFI", 0x20, 6, 88);
     image[cluster_offset(7) + 32] = 0x00;
     let mut source: &[u8] = &image;
-    let found = find_boot_loader(&mut source).unwrap().expect("second cluster must be scanned");
+    let found = find_boot_loader(&mut source)
+        .unwrap()
+        .expect("second cluster must be scanned");
     assert_eq!(found.size_bytes, 88);
 }
 

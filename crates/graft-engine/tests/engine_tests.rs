@@ -1,16 +1,18 @@
-use graft_core::facts::{BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition};
+use graft_core::facts::{
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+};
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::build_plan;
 use graft_core::verdict::Verdict;
 use graft_engine::device::{BlockDevice, DeviceInfo};
 use graft_engine::guarded::GuardedWriter;
 use graft_engine::mock::{MockDevice, MockFault};
+use graft_engine::run;
 use graft_engine::runner::{
-    check_boot_configuration, classify_resume, compare_table, environment_text, read_partition_table,
-    write_partition_table, RunConfig,
+    check_boot_configuration, classify_resume, compare_table, environment_text,
+    read_partition_table, write_partition_table, RunConfig,
 };
 use graft_engine::verify::DigestAccumulator;
-use graft_engine::run;
 
 const SEED: [u8; 32] = [0x77u8; 32];
 
@@ -55,22 +57,28 @@ fn destination_disk() -> DiskFacts {
 }
 
 fn source_facts() -> SourceFacts {
-    let partition = |index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64, name: &str| SourcePartition {
-        index,
-        kind,
-        type_guid: match kind {
-            PartitionKind::Esp => ESP_TYPE,
-            PartitionKind::Msr => MSR_TYPE,
-            PartitionKind::WinRe => WINRE_TYPE,
-            _ => BASIC_DATA_TYPE,
-        },
-        unique_guid: Guid::derive(&SEED, index),
-        first_lba,
-        last_lba,
-        attributes: 0,
-        name: name.to_string(),
-        fs: if kind == PartitionKind::Esp { "FAT32".to_string() } else { "NTFS".to_string() },
-        used_bytes: 0,
+    let partition = |index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64, name: &str| {
+        SourcePartition {
+            index,
+            kind,
+            type_guid: match kind {
+                PartitionKind::Esp => ESP_TYPE,
+                PartitionKind::Msr => MSR_TYPE,
+                PartitionKind::WinRe => WINRE_TYPE,
+                _ => BASIC_DATA_TYPE,
+            },
+            unique_guid: Guid::derive(&SEED, index),
+            first_lba,
+            last_lba,
+            attributes: 0,
+            name: name.to_string(),
+            fs: if kind == PartitionKind::Esp {
+                "FAT32".to_string()
+            } else {
+                "NTFS".to_string()
+            },
+            used_bytes: 0,
+        }
     };
     SourceFacts {
         disk: source_disk(),
@@ -80,8 +88,20 @@ fn source_facts() -> SourceFacts {
         elevated: true,
         partitions: vec![
             partition(0, PartitionKind::Esp, 2048, 4095, "EFI System Partition"),
-            partition(1, PartitionKind::Msr, 4096, 8191, "Microsoft reserved partition"),
-            partition(2, PartitionKind::Windows, 8192, 120_000, "Basic data partition"),
+            partition(
+                1,
+                PartitionKind::Msr,
+                4096,
+                8191,
+                "Microsoft reserved partition",
+            ),
+            partition(
+                2,
+                PartitionKind::Windows,
+                8192,
+                120_000,
+                "Basic data partition",
+            ),
             partition(3, PartitionKind::WinRe, 120_001, 130_000, "Recovery"),
         ],
         multi_disk: false,
@@ -116,14 +136,22 @@ fn t_copy_01_source_digests_match_independent_hash() {
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert_eq!(report.outcome.mismatches.len(), 0, "unexpected mismatches");
     assert!(report.outcome.segments_total > 0);
-    let windows = plan.partitions.iter().find(|p| p.kind == PartitionKind::Windows).unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
     let mut buffer = vec![0u8; 4096];
-    source.read_at(windows.source_first_lba * 512, &mut buffer).unwrap();
+    source
+        .read_at(windows.source_first_lba * 512, &mut buffer)
+        .unwrap();
     let mut accumulator = DigestAccumulator::new();
     accumulator.update(&buffer);
     let (independent, _bytes) = accumulator.finish();
     let mut copied = vec![0u8; 4096];
-    destination.read_at(windows.first_lba * 512, &mut copied).unwrap();
+    destination
+        .read_at(windows.first_lba * 512, &mut copied)
+        .unwrap();
     assert_eq!(independent, graft_core::manifest::digest_bytes(&copied));
 }
 
@@ -149,7 +177,10 @@ fn t_copy_03_unaligned_chunk_rejected() {
     let result = run(&plan, &mut source, &mut destination, &settings, None, None);
     assert!(result.is_err());
     let error = result.unwrap_err().to_string();
-    assert!(error.contains("unaligned") || error.contains("Unsupported"), "got {error}");
+    assert!(
+        error.contains("unaligned") || error.contains("Unsupported"),
+        "got {error}"
+    );
 }
 
 #[test]
@@ -181,9 +212,21 @@ fn t_copy_06_cancel_before_start() {
     let (mut source, mut destination, plan) = devices();
     let token = graft_engine::device::CancelToken::new();
     token.cancel();
-    let report = run(&plan, &mut source, &mut destination, &config(), Some(&token), None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        Some(&token),
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Aborted);
-    assert_eq!(destination.stats().0, 0, "no writes may occur after cancellation");
+    assert_eq!(
+        destination.stats().0,
+        0,
+        "no writes may occur after cancellation"
+    );
 }
 
 #[test]
@@ -211,7 +254,11 @@ fn t_verify_01_single_bit_corruption_detected() {
     let token = None;
     let mut settings = config();
     settings.typed_serial = "DST0001".to_string();
-    let windows = plan.partitions.iter().find(|p| p.kind == PartitionKind::Windows).unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
     destination.corrupt(windows.first_lba * 512 + 2048);
     let report = run(&plan, &mut source, &mut destination, &settings, token, None);
     match report {
@@ -260,7 +307,10 @@ fn t_verify_04_table_crc_checked_on_destination() {
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
     let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
-    assert_eq!(table.entries.iter().filter(|e| e.is_used()).count(), plan.partitions.len());
+    assert_eq!(
+        table.entries.iter().filter(|e| e.is_used()).count(),
+        plan.partitions.len()
+    );
     destination.corrupt(1024);
     assert!(read_partition_table(&mut destination, plan.sector_size).is_err());
     let _ = source;
@@ -354,7 +404,10 @@ fn t_write_05_out_of_plan_rejected() {
     writer.arm("DST0001").unwrap();
     let gap = plan.partitions.last().unwrap().last_lba * 512 + 512 * 4096;
     let result = writer.write(&mut destination, gap, &vec![0u8; 512]);
-    assert!(result.is_err(), "unallocated destination area must be refused");
+    assert!(
+        result.is_err(),
+        "unallocated destination area must be refused"
+    );
     assert_eq!(destination.stats().0, 0);
     let _ = source;
 }
@@ -385,13 +438,25 @@ fn t_write_07_unaligned_write_refused() {
 fn t_write_08_source_untouched() {
     let (mut source, mut destination, plan) = devices();
     let before_writes = source.stats().0;
-    let windows = plan.partitions.iter().find(|p| p.kind == PartitionKind::Windows).unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
     let mut before = vec![0u8; 4096];
-    source.read_at(windows.source_first_lba * 512, &mut before).unwrap();
+    source
+        .read_at(windows.source_first_lba * 512, &mut before)
+        .unwrap();
     run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    assert_eq!(source.stats().0, before_writes, "source must never be written");
+    assert_eq!(
+        source.stats().0,
+        before_writes,
+        "source must never be written"
+    );
     let mut after = vec![0u8; 4096];
-    source.read_at(windows.source_first_lba * 512, &mut after).unwrap();
+    source
+        .read_at(windows.source_first_lba * 512, &mut after)
+        .unwrap();
     assert_eq!(before, after);
 }
 
@@ -406,7 +471,11 @@ fn t_write_09_write_order_documented() {
     assert_eq!(offsets[1], 512, "primary header second");
     assert_eq!(offsets[2], 1024, "entry array third");
     let last = offsets[offsets.len() - 1];
-    assert_eq!(last, (plan.destination_sectors - 1) * 512, "backup header last");
+    assert_eq!(
+        last,
+        (plan.destination_sectors - 1) * 512,
+        "backup header last"
+    );
     let _ = source;
 }
 
@@ -419,7 +488,9 @@ fn t_write_10_backup_gpt_relationship() {
     let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
     assert_eq!(table.header.current_lba, 1);
     assert_eq!(table.header.backup_lba, plan.destination_sectors - 1);
-    assert!(table.verify_backup_relationship(plan.destination_sectors).is_ok());
+    assert!(table
+        .verify_backup_relationship(plan.destination_sectors)
+        .is_ok());
     let _ = source;
 }
 
@@ -453,7 +524,9 @@ fn t_boot_01_missing_boot_loader_is_not_claimed() {
             "loader must never be claimed present without being located: {detail}"
         );
     }
-    assert!(checks.iter().any(|(check, _)| *check == graft_core::verdict::BootCheck::Unverified));
+    assert!(checks
+        .iter()
+        .any(|(check, _)| *check == graft_core::verdict::BootCheck::Unverified));
     let _ = source;
 }
 
@@ -473,8 +546,24 @@ fn t_evid_01_evidence_files_written() {
     std::fs::create_dir_all(&directory).unwrap();
     let store = graft_engine::evidence::Evidence::create(&directory, "run-1").unwrap();
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, Some(&store)).unwrap();
-    for name in ["plan.txt", "plan.json", "environment.txt", "journal.tsv", "manifest.tsv", "verdict.txt", "log.txt"] {
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    for name in [
+        "plan.txt",
+        "plan.json",
+        "environment.txt",
+        "journal.tsv",
+        "manifest.tsv",
+        "verdict.txt",
+        "log.txt",
+    ] {
         assert!(store.exists(name), "missing {name}");
     }
     let verdict = store.read("verdict.txt").unwrap();
@@ -488,9 +577,18 @@ fn t_evid_01_evidence_files_written() {
 fn t_evid_02_verdict_tokens_are_exact() {
     assert_eq!(graft_engine::evidence::verdict_token(Verdict::Pass), "PASS");
     assert_eq!(graft_engine::evidence::verdict_token(Verdict::Fail), "FAIL");
-    assert_eq!(graft_engine::evidence::verdict_token(Verdict::Aborted), "ABORTED");
-    assert_eq!(graft_engine::evidence::verdict_token(Verdict::Refused), "REFUSED");
-    assert_eq!(graft_engine::evidence::verdict_token(Verdict::Incomplete), "INCOMPLETE");
+    assert_eq!(
+        graft_engine::evidence::verdict_token(Verdict::Aborted),
+        "ABORTED"
+    );
+    assert_eq!(
+        graft_engine::evidence::verdict_token(Verdict::Refused),
+        "REFUSED"
+    );
+    assert_eq!(
+        graft_engine::evidence::verdict_token(Verdict::Incomplete),
+        "INCOMPLETE"
+    );
 }
 
 #[test]
@@ -500,9 +598,20 @@ fn t_evid_03_required_files_constant_matches_writer() {
     std::fs::create_dir_all(&directory).unwrap();
     let store = graft_engine::evidence::Evidence::create(&directory, "run-2").unwrap();
     let (mut source, mut destination, plan) = devices();
-    run(&plan, &mut source, &mut destination, &config(), None, Some(&store)).unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
     for name in graft_engine::evidence::REQUIRED_FILES {
-        assert!(store.exists(name), "REQUIRED_FILES lists {name} but it was not written");
+        assert!(
+            store.exists(name),
+            "REQUIRED_FILES lists {name} but it was not written"
+        );
     }
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -511,9 +620,28 @@ fn t_evid_03_required_files_constant_matches_writer() {
 fn t_res_01_journal_records_every_phase() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    let phases: Vec<&str> = report.journal.entries().iter().map(|entry| entry.phase.as_str()).collect();
-    for expected in ["Preflight", "Plan", "Confirm", "LockDestination", "PartitionTable", "Copy", "Flush", "Verify", "BootConfig", "Report"] {
-        assert!(phases.contains(&expected), "phase {expected} missing from journal");
+    let phases: Vec<&str> = report
+        .journal
+        .entries()
+        .iter()
+        .map(|entry| entry.phase.as_str())
+        .collect();
+    for expected in [
+        "Preflight",
+        "Plan",
+        "Confirm",
+        "LockDestination",
+        "PartitionTable",
+        "Copy",
+        "Flush",
+        "Verify",
+        "BootConfig",
+        "Report",
+    ] {
+        assert!(
+            phases.contains(&expected),
+            "phase {expected} missing from journal"
+        );
     }
 }
 
@@ -529,7 +657,11 @@ fn t_res_03_resume_refused_on_serial_change() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     let mut journal = report.journal.clone();
-    journal.append(graft_core::journal::Phase::Copy, graft_core::journal::Event::Enter, "");
+    journal.append(
+        graft_core::journal::Phase::Copy,
+        graft_core::journal::Event::Enter,
+        "",
+    );
     let result = classify_resume(&journal, "OTHER", "DST0001");
     assert!(result.is_err());
 }
@@ -539,11 +671,18 @@ fn t_res_04_resume_requires_resumable_phase() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     let mut journal = graft_core::journal::Journal::new();
-    for phase in graft_core::journal::Phase::ORDERED.iter().take_while(|p| **p != graft_core::journal::Phase::PartitionTable) {
+    for phase in graft_core::journal::Phase::ORDERED
+        .iter()
+        .take_while(|p| **p != graft_core::journal::Phase::PartitionTable)
+    {
         journal.append(*phase, graft_core::journal::Event::Enter, "");
         journal.append(*phase, graft_core::journal::Event::Exit, "");
     }
-    journal.append(graft_core::journal::Phase::PartitionTable, graft_core::journal::Event::Enter, "");
+    journal.append(
+        graft_core::journal::Phase::PartitionTable,
+        graft_core::journal::Event::Enter,
+        "",
+    );
     let result = classify_resume(&journal, "DST0001", "DST0001");
     assert!(result.is_err());
     let _ = report;
@@ -552,11 +691,18 @@ fn t_res_04_resume_requires_resumable_phase() {
 #[test]
 fn t_res_05_resume_allowed_from_copy() {
     let mut journal = graft_core::journal::Journal::new();
-    for phase in graft_core::journal::Phase::ORDERED.iter().take_while(|p| **p != graft_core::journal::Phase::Copy) {
+    for phase in graft_core::journal::Phase::ORDERED
+        .iter()
+        .take_while(|p| **p != graft_core::journal::Phase::Copy)
+    {
         journal.append(*phase, graft_core::journal::Event::Enter, "");
         journal.append(*phase, graft_core::journal::Event::Exit, "");
     }
-    journal.append(graft_core::journal::Phase::Copy, graft_core::journal::Event::Enter, "");
+    journal.append(
+        graft_core::journal::Phase::Copy,
+        graft_core::journal::Event::Enter,
+        "",
+    );
     let phase = classify_resume(&journal, "DST0001", "DST0001").unwrap();
     assert_eq!(phase, graft_core::journal::Phase::Copy);
 }
@@ -579,7 +725,10 @@ fn t_res_06_resume_after_completion_refused() {
 fn t_res_07_manifest_marks_verified_segments() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    assert_eq!(report.outcome.segments_verified, report.outcome.segments_total);
+    assert_eq!(
+        report.outcome.segments_verified,
+        report.outcome.segments_total
+    );
 }
 
 #[test]
@@ -617,8 +766,8 @@ fn t_device_03_read_only_refuses_write() {
 
 #[test]
 fn t_device_04_disconnect_mid_write() {
-    let mut device = MockDevice::new("x", "S", 64 * 1024, 512)
-        .with_fault(MockFault::DisconnectAfter(4096));
+    let mut device =
+        MockDevice::new("x", "S", 64 * 1024, 512).with_fault(MockFault::DisconnectAfter(4096));
     device.write_at(0, &vec![0u8; 8192]).unwrap();
     let result = device.write_at(8192, &vec![0u8; 512]);
     assert!(result.is_err());

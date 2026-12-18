@@ -105,11 +105,15 @@ impl DiskFacts {
     }
 
     pub fn has_mounted_volume(&self) -> bool {
-        self.volumes.iter().any(|volume| volume.mount_point.is_some())
+        self.volumes
+            .iter()
+            .any(|volume| volume.mount_point.is_some())
     }
 
     pub fn hosts_page_file(&self) -> bool {
-        self.volumes.iter().any(|volume| volume.page_file || volume.hibernation_file)
+        self.volumes
+            .iter()
+            .any(|volume| volume.page_file || volume.hibernation_file)
     }
 
     pub fn any_encrypted(&self) -> bool {
@@ -124,7 +128,11 @@ impl DiskFacts {
             self.bus.as_str(),
             self.capacity_bytes / 1_000_000_000,
             self.sector_size,
-            if self.serial.is_empty() { "<unknown>" } else { &self.serial }
+            if self.serial.is_empty() {
+                "<unknown>"
+            } else {
+                &self.serial
+            }
         )
     }
 }
@@ -196,15 +204,23 @@ pub struct SourceFacts {
 
 impl SourceFacts {
     pub fn esp(&self) -> Option<&SourcePartition> {
-        self.partitions.iter().find(|partition| partition.kind == PartitionKind::Esp)
+        self.partitions
+            .iter()
+            .find(|partition| partition.kind == PartitionKind::Esp)
     }
 
     pub fn windows_partition(&self) -> Option<&SourcePartition> {
-        self.partitions.iter().find(|partition| partition.index == self.windows_partition_index)
+        self.partitions
+            .iter()
+            .find(|partition| partition.index == self.windows_partition_index)
     }
 
     pub fn last_used_lba(&self) -> u64 {
-        self.partitions.iter().map(|partition| partition.last_lba).max().unwrap_or(0)
+        self.partitions
+            .iter()
+            .map(|partition| partition.last_lba)
+            .max()
+            .unwrap_or(0)
     }
 
     pub fn has_esp(&self) -> bool {
@@ -212,9 +228,9 @@ impl SourceFacts {
     }
 
     pub fn non_ntfs_windows_partition(&self) -> Option<&SourcePartition> {
-        self.partitions
-            .iter()
-            .find(|partition| partition.kind == PartitionKind::Windows && !partition.fs.eq_ignore_ascii_case("NTFS"))
+        self.partitions.iter().find(|partition| {
+            partition.kind == PartitionKind::Windows && !partition.fs.eq_ignore_ascii_case("NTFS")
+        })
     }
 
     pub fn windows_used_ratio_percent(&self) -> Option<u32> {

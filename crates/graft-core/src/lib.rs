@@ -15,7 +15,10 @@ pub mod progress;
 pub mod verdict;
 
 pub use error::GraftError;
-pub use facts::{BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition, VolumeFacts};
+pub use facts::{
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+    VolumeFacts,
+};
 pub use gpt::{GptEntry, GptHeader, GptTable};
 pub use guid::Guid;
 pub use journal::{Event, JournalEntry, Phase};

@@ -58,7 +58,10 @@ impl Phase {
     }
 
     pub fn is_resumable(&self) -> bool {
-        matches!(self, Phase::Copy | Phase::Flush | Phase::Verify | Phase::Report)
+        matches!(
+            self,
+            Phase::Copy | Phase::Flush | Phase::Verify | Phase::Report
+        )
     }
 
     pub fn is_skippable(&self) -> bool {
@@ -101,7 +104,9 @@ impl Event {
             "segment" => Ok(Event::SegmentBoundary),
             "note" => Ok(Event::Note),
             "failure" => Ok(Event::Failure),
-            other => Err(GraftError::JournalCorrupt(format!("unknown event `{other}`"))),
+            other => Err(GraftError::JournalCorrupt(format!(
+                "unknown event `{other}`"
+            ))),
         }
     }
 }
@@ -116,24 +121,42 @@ pub struct JournalEntry {
 
 impl JournalEntry {
     pub fn new(seq: u64, phase: Phase, event: Event, detail: impl Into<String>) -> JournalEntry {
-        JournalEntry { seq, phase, event, detail: detail.into() }
+        JournalEntry {
+            seq,
+            phase,
+            event,
+            detail: detail.into(),
+        }
     }
 
     pub fn encode(&self) -> String {
-        format!("{}\t{}\t{}\t{}\n", self.seq, self.phase.as_str(), self.event.as_str(), self.detail)
+        format!(
+            "{}\t{}\t{}\t{}\n",
+            self.seq,
+            self.phase.as_str(),
+            self.event.as_str(),
+            self.detail
+        )
     }
 
     pub fn decode(line: &str) -> Result<JournalEntry, GraftError> {
         let fields: Vec<&str> = line.trim_end_matches('\n').splitn(4, '\t').collect();
         if fields.len() != 4 {
-            return Err(GraftError::JournalCorrupt(format!("malformed line `{line}`")));
+            return Err(GraftError::JournalCorrupt(format!(
+                "malformed line `{line}`"
+            )));
         }
         let seq = fields[0]
             .parse::<u64>()
             .map_err(|_| GraftError::JournalCorrupt(format!("bad sequence `{}`", fields[0])))?;
         let phase = Phase::parse(fields[1])?;
         let event = Event::parse(fields[2])?;
-        Ok(JournalEntry { seq, phase, event, detail: fields[3].to_string() })
+        Ok(JournalEntry {
+            seq,
+            phase,
+            event,
+            detail: fields[3].to_string(),
+        })
     }
 }
 
@@ -143,7 +166,10 @@ fn omitted_phase(from: Phase, to: Phase) -> Option<Phase> {
     if end <= start {
         return Some(from);
     }
-    Phase::ORDERED[start + 1..end].iter().copied().find(|phase| !phase.is_skippable())
+    Phase::ORDERED[start + 1..end]
+        .iter()
+        .copied()
+        .find(|phase| !phase.is_skippable())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -163,14 +189,22 @@ pub struct JournalState {
 
 impl Journal {
     pub fn new() -> Journal {
-        Journal { entries: Vec::new(), next_seq: 0 }
+        Journal {
+            entries: Vec::new(),
+            next_seq: 0,
+        }
     }
 
     pub fn entries(&self) -> &[JournalEntry] {
         &self.entries
     }
 
-    pub fn append(&mut self, phase: Phase, event: Event, detail: impl Into<String>) -> JournalEntry {
+    pub fn append(
+        &mut self,
+        phase: Phase,
+        event: Event,
+        detail: impl Into<String>,
+    ) -> JournalEntry {
         let entry = JournalEntry::new(self.next_seq, phase, event, detail);
         self.next_seq += 1;
         self.entries.push(entry.clone());
@@ -270,6 +304,12 @@ impl Journal {
             None => false,
             Some(phase) => phase.is_resumable(),
         };
-        Ok(JournalState { last_completed_phase: last_completed, interrupted_phase, destroyed, complete, resume_allowed })
+        Ok(JournalState {
+            last_completed_phase: last_completed,
+            interrupted_phase,
+            destroyed,
+            complete,
+            resume_allowed,
+        })
     }
 }

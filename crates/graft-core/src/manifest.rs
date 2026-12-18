@@ -24,7 +24,9 @@ impl SegmentRecord {
     pub fn decode(line: &str) -> Result<SegmentRecord, GraftError> {
         let fields: Vec<&str> = line.trim_end_matches('\n').split('\t').collect();
         if fields.len() != 5 {
-            return Err(GraftError::ManifestCorrupt(format!("malformed line `{line}`")));
+            return Err(GraftError::ManifestCorrupt(format!(
+                "malformed line `{line}`"
+            )));
         }
         let partition = fields[0]
             .parse::<u32>()
@@ -36,15 +38,27 @@ impl SegmentRecord {
             .parse::<u64>()
             .map_err(|_| GraftError::ManifestCorrupt(format!("bad length `{}`", fields[2])))?;
         let digest = fields[3].to_string();
-        if digest.len() != 64 || !digest.chars().all(|character| character.is_ascii_hexdigit()) {
-            return Err(GraftError::ManifestCorrupt(format!("bad digest `{digest}`")));
+        if digest.len() != 64
+            || !digest
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        {
+            return Err(GraftError::ManifestCorrupt(format!(
+                "bad digest `{digest}`"
+            )));
         }
         let verified = match fields[4] {
             "v" => true,
             "u" => false,
             other => return Err(GraftError::ManifestCorrupt(format!("bad state `{other}`"))),
         };
-        Ok(SegmentRecord { partition, offset, len, digest: digest.to_ascii_lowercase(), verified })
+        Ok(SegmentRecord {
+            partition,
+            offset,
+            len,
+            digest: digest.to_ascii_lowercase(),
+            verified,
+        })
     }
 }
 
@@ -55,7 +69,9 @@ pub struct Manifest {
 
 impl Manifest {
     pub fn new() -> Manifest {
-        Manifest { records: Vec::new() }
+        Manifest {
+            records: Vec::new(),
+        }
     }
 
     pub fn records(&self) -> &[SegmentRecord] {
@@ -63,11 +79,9 @@ impl Manifest {
     }
 
     pub fn record(&mut self, record: SegmentRecord) {
-        if let Some(existing) = self
-            .records
-            .iter_mut()
-            .find(|candidate| candidate.partition == record.partition && candidate.offset == record.offset)
-        {
+        if let Some(existing) = self.records.iter_mut().find(|candidate| {
+            candidate.partition == record.partition && candidate.offset == record.offset
+        }) {
             *existing = record;
         } else {
             self.records.push(record);
@@ -85,15 +99,18 @@ impl Manifest {
     }
 
     pub fn is_complete(&self, partition: u32, offset: u64, len: u64) -> bool {
-        self.records
-            .iter()
-            .any(|record| record.partition == partition && record.offset == offset && record.len == len && record.verified)
+        self.records.iter().any(|record| {
+            record.partition == partition
+                && record.offset == offset
+                && record.len == len
+                && record.verified
+        })
     }
 
     pub fn recorded_but_unverified(&self, partition: u32, offset: u64) -> bool {
-        self.records
-            .iter()
-            .any(|record| record.partition == partition && record.offset == offset && !record.verified)
+        self.records.iter().any(|record| {
+            record.partition == partition && record.offset == offset && !record.verified
+        })
     }
 
     pub fn parse(text: &str) -> Result<Manifest, GraftError> {

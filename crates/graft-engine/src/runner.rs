@@ -6,8 +6,8 @@ use graft_core::error::GraftError;
 use graft_core::gpt::{GptEntry, GptHeader, GptTable};
 use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::{LayoutPlan, TargetAction};
-use graft_core::mbr::Mbr;
 use graft_core::manifest::{Manifest, SegmentRecord};
+use graft_core::mbr::Mbr;
 use graft_core::progress::Transfer;
 use graft_core::verdict::{BootCheck, Mismatch, RunOutcome, Verdict};
 use graft_core::GPT_ENTRY_COUNT;
@@ -53,7 +53,10 @@ pub struct Stage<'a> {
 impl<'a> Stage<'a> {
     fn new(journal: &'a mut Journal, phase: Phase, detail: &str) -> Stage<'a> {
         journal.append(phase, Event::Enter, detail);
-        Stage { journal, phase: Some(phase) }
+        Stage {
+            journal,
+            phase: Some(phase),
+        }
     }
 
     fn note(&mut self, detail: impl Into<String>) {
@@ -64,7 +67,11 @@ impl<'a> Stage<'a> {
 
     fn destroyed(&mut self, serial: &str) {
         if let Some(phase) = self.phase {
-            self.journal.append(phase, Event::DestinationDestroyed, format!("serial={serial}"));
+            self.journal.append(
+                phase,
+                Event::DestinationDestroyed,
+                format!("serial={serial}"),
+            );
         }
     }
 
@@ -132,7 +139,10 @@ pub fn write_partition_table<D: BlockDevice>(
     Ok(())
 }
 
-pub fn read_partition_table<D: BlockDevice>(device: &mut D, sector_size: u32) -> Result<GptTable, GraftError> {
+pub fn read_partition_table<D: BlockDevice>(
+    device: &mut D,
+    sector_size: u32,
+) -> Result<GptTable, GraftError> {
     let mut sector = vec![0u8; sector_size as usize];
     device
         .read_at(sector_size as u64, &mut sector)
@@ -146,10 +156,16 @@ pub fn read_partition_table<D: BlockDevice>(device: &mut D, sector_size: u32) ->
         .map_err(|error| GraftError::Io(error.to_string()))?;
     let computed = graft_core::crc32::crc32(&entries);
     if computed != header.entries_crc {
-        return Err(GraftError::EntriesCrc { stored: header.entries_crc, computed });
+        return Err(GraftError::EntriesCrc {
+            stored: header.entries_crc,
+            computed,
+        });
     }
     let decoded = GptTable::decode_entries(&entries)?;
-    Ok(GptTable { header, entries: decoded })
+    Ok(GptTable {
+        header,
+        entries: decoded,
+    })
 }
 
 pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
@@ -171,7 +187,9 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
             let mut buffer = vec![0u8; len as usize];
             source
                 .read_at(source_offset, &mut buffer)
-                .map_err(|error| GraftError::Io(format!("source read at {source_offset}: {error}")))?;
+                .map_err(|error| {
+                    GraftError::Io(format!("source read at {source_offset}: {error}"))
+                })?;
             let digest = graft_core::manifest::digest_bytes(&buffer);
             writer.write(destination, destination_offset, &buffer)?;
             records.push(SegmentRecord {
@@ -219,7 +237,11 @@ pub fn verify_records<D: BlockDevice>(
 }
 
 pub fn compare_table(plan: &LayoutPlan, table: &GptTable) -> Result<(), GraftError> {
-    let used: Vec<&GptEntry> = table.entries.iter().filter(|entry| entry.is_used()).collect();
+    let used: Vec<&GptEntry> = table
+        .entries
+        .iter()
+        .filter(|entry| entry.is_used())
+        .collect();
     if used.len() != plan.partitions.len() {
         return Err(GraftError::DestinationTableMismatch(format!(
             "expected {} partitions, found {}",
@@ -230,19 +252,29 @@ pub fn compare_table(plan: &LayoutPlan, table: &GptTable) -> Result<(), GraftErr
     for (position, target) in plan.partitions.iter().enumerate() {
         let entry = used[position];
         if entry.type_guid != target.type_guid {
-            return Err(GraftError::DestinationTableMismatch(format!("partition {position} type GUID")));
+            return Err(GraftError::DestinationTableMismatch(format!(
+                "partition {position} type GUID"
+            )));
         }
         if entry.unique_guid != target.new_unique_guid {
-            return Err(GraftError::DestinationTableMismatch(format!("partition {position} unique GUID")));
+            return Err(GraftError::DestinationTableMismatch(format!(
+                "partition {position} unique GUID"
+            )));
         }
         if entry.first_lba != target.first_lba || entry.last_lba != target.last_lba {
-            return Err(GraftError::DestinationTableMismatch(format!("partition {position} bounds")));
+            return Err(GraftError::DestinationTableMismatch(format!(
+                "partition {position} bounds"
+            )));
         }
         if entry.attributes != target.attributes {
-            return Err(GraftError::DestinationTableMismatch(format!("partition {position} attributes")));
+            return Err(GraftError::DestinationTableMismatch(format!(
+                "partition {position} attributes"
+            )));
         }
         if entry.name != target.name {
-            return Err(GraftError::DestinationTableMismatch(format!("partition {position} name")));
+            return Err(GraftError::DestinationTableMismatch(format!(
+                "partition {position} name"
+            )));
         }
     }
     Ok(())
@@ -269,20 +301,37 @@ pub fn check_boot_configuration<D: BlockDevice>(
     let esp_start = esp.first_lba * sector;
     let esp_len = esp.byte_len(plan.sector_size);
     let loader = {
-        let mut window = DeviceWindow { device: destination, base: esp_start, limit: esp_len };
+        let mut window = DeviceWindow {
+            device: destination,
+            base: esp_start,
+            limit: esp_len,
+        };
         graft_core::fat32::find_boot_loader(&mut window)
-    };    match loader {
+    };
+    match loader {
         Ok(Some(found)) => checks.push((
             BootCheck::BootLoaderPresent,
-            format!("bootmgfw.efi {} bytes at cluster {}", found.size_bytes, found.first_cluster),
+            format!(
+                "bootmgfw.efi {} bytes at cluster {}",
+                found.size_bytes, found.first_cluster
+            ),
         )),
-        Ok(None) => checks.push((BootCheck::Failed, "bootmgfw.efi not found on destination ESP".to_string())),
+        Ok(None) => checks.push((
+            BootCheck::Failed,
+            "bootmgfw.efi not found on destination ESP".to_string(),
+        )),
         Err(error) => checks.push((BootCheck::Unverified, format!("ESP unreadable: {error}"))),
     }
 
     let table = read_partition_table(destination, plan.sector_size)?;
-    match table.entries.iter().find(|entry| entry.unique_guid == windows.new_unique_guid) {
-        Some(entry) if entry.first_lba == windows.first_lba && entry.last_lba == windows.last_lba => {
+    match table
+        .entries
+        .iter()
+        .find(|entry| entry.unique_guid == windows.new_unique_guid)
+    {
+        Some(entry)
+            if entry.first_lba == windows.first_lba && entry.last_lba == windows.last_lba =>
+        {
             checks.push((
                 BootCheck::Unverified,
                 format!("BCD store is not parsed by the portable engine; destination partition {} present", entry.unique_guid),
@@ -310,7 +359,10 @@ impl<'a, D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'a, D> {
 
     fn read_into(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), GraftError> {
         if offset.saturating_add(buffer.len() as u64) > self.limit {
-            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 });
+            return Err(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: 0,
+            });
         }
         let alignment = self.device.sector_size() as u64;
         let absolute = self.base + offset;
@@ -341,17 +393,26 @@ pub fn environment_text(
     out.push_str(&format!("destination_index {}\n", destination.index));
     out.push_str(&format!("destination_model {}\n", destination.model));
     out.push_str(&format!("destination_serial {}\n", destination.serial));
-    out.push_str(&format!("destination_capacity {}\n", destination.capacity_bytes));
+    out.push_str(&format!(
+        "destination_capacity {}\n",
+        destination.capacity_bytes
+    ));
     out.push_str(&format!("destination_sector {}\n", destination.sector_size));
     out.push_str(&format!("destination_bus {}\n", destination.bus.as_str()));
     out.push_str(&format!("windows_build {}\n", windows_build));
     out
 }
 
-pub fn classify_resume(journal: &Journal, device_serial: &str, recorded_serial: &str) -> Result<Phase, GraftError> {
+pub fn classify_resume(
+    journal: &Journal,
+    device_serial: &str,
+    recorded_serial: &str,
+) -> Result<Phase, GraftError> {
     let state = journal.state()?;
     if state.complete {
-        return Err(GraftError::Aborted("run already recorded as complete".to_string()));
+        return Err(GraftError::Aborted(
+            "run already recorded as complete".to_string(),
+        ));
     }
     if !device_serial.eq_ignore_ascii_case(recorded_serial) {
         return Err(GraftError::DestinationChanged {
@@ -365,7 +426,9 @@ pub fn classify_resume(journal: &Journal, device_serial: &str, recorded_serial: 
             "phase {} is not resumable; a full re-run is required",
             phase.as_str()
         ))),
-        None => Err(GraftError::Aborted("journal holds no open phase".to_string())),
+        None => Err(GraftError::Aborted(
+            "journal holds no open phase".to_string(),
+        )),
     }
 }
 
@@ -410,7 +473,11 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
     {
         let mut stage = Stage::new(&mut journal, Phase::Plan, "");
-        stage.note(format!("partitions={} bytes={}", plan.partitions.len(), plan.total_copy_bytes()));
+        stage.note(format!(
+            "partitions={} bytes={}",
+            plan.partitions.len(),
+            plan.total_copy_bytes()
+        ));
         stage.close("plan frozen");
     }
 
@@ -441,7 +508,11 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
     if let Some(token) = cancel {
         if token.is_cancelled() {
-            journal.append(Phase::PartitionTable, Event::Failure, "cancelled before table write");
+            journal.append(
+                Phase::PartitionTable,
+                Event::Failure,
+                "cancelled before table write",
+            );
             return finish_aborted(journal, outcome, plan, evidence);
         }
     }
@@ -504,7 +575,11 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                     transfer.advance_verified(segment.len);
                 }
                 outcome.segments_total = report.segments.len() as u64;
-                outcome.segments_verified = report.segments.iter().filter(|segment| segment.matches()).count() as u64;
+                outcome.segments_verified = report
+                    .segments
+                    .iter()
+                    .filter(|segment| segment.matches())
+                    .count() as u64;
                 outcome.bytes_verified = report.bytes_verified;
                 outcome.mismatches = report
                     .mismatches()
@@ -517,10 +592,15 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                         destination_digest: segment.destination_digest.clone(),
                     })
                     .collect();
-                let bad: Vec<(u32, u64)> =
-                    report.mismatches().iter().map(|segment| (segment.partition, segment.offset)).collect();
+                let bad: Vec<(u32, u64)> = report
+                    .mismatches()
+                    .iter()
+                    .map(|segment| (segment.partition, segment.offset))
+                    .collect();
                 for record in &records {
-                    if !bad.iter().any(|(partition, offset)| *partition == record.partition && *offset == record.offset) {
+                    if !bad.iter().any(|(partition, offset)| {
+                        *partition == record.partition && *offset == record.offset
+                    }) {
                         manifest.mark_verified(record.partition, record.offset);
                     }
                 }
@@ -549,7 +629,9 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                 stage.close("boot checks collected");
             }
             Err(error) => {
-                outcome.boot_checks.push((BootCheck::Unverified, error.to_string()));
+                outcome
+                    .boot_checks
+                    .push((BootCheck::Unverified, error.to_string()));
                 stage.close("boot checks unverified");
             }
         }

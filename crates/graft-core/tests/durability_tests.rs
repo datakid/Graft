@@ -25,53 +25,77 @@ fn t_res_01_journal_roundtrip() {
 #[test]
 fn t_res_02_sequence_gap_detected() {
     let text = "0\tPreflight\tenter\t\n2\tPreflight\texit\t\n";
-    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        Journal::parse(text),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_03_duplicate_sequence_detected() {
     let text = "0\tPreflight\tenter\t\n0\tPreflight\texit\t\n";
-    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        Journal::parse(text),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_04_unknown_phase_detected() {
     let text = "0\tTeleport\tenter\t\n";
-    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        Journal::parse(text),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_05_unknown_event_detected() {
     let text = "0\tPreflight\tsneeze\t\n";
-    assert!(matches!(Journal::parse(text), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        Journal::parse(text),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_06_exit_without_enter() {
     let text = "0\tPreflight\texit\t\n";
     let journal = Journal::parse(text).unwrap();
-    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        journal.state(),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_07_nested_enter_detected() {
     let text = "0\tPreflight\tenter\t\n1\tPlan\tenter\t\n";
     let journal = Journal::parse(text).unwrap();
-    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        journal.state(),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_08_mismatched_exit_detected() {
     let text = "0\tPreflight\tenter\t\n1\tPlan\texit\t\n";
     let journal = Journal::parse(text).unwrap();
-    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        journal.state(),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_09_out_of_order_phase_entered() {
     let text = "0\tPreflight\tenter\t\n1\tPreflight\texit\t\n2\tCopy\tenter\t\n";
     let journal = Journal::parse(text).unwrap();
-    assert!(matches!(journal.state(), Err(GraftError::JournalCorrupt(_))));
+    assert!(matches!(
+        journal.state(),
+        Err(GraftError::JournalCorrupt(_))
+    ));
 }
 
 #[test]
@@ -86,7 +110,14 @@ fn t_res_10_complete_run_state() {
 #[test]
 fn t_res_11_interrupted_copy_is_resumable() {
     let mut journal = Journal::new();
-    for phase in [Phase::Preflight, Phase::Plan, Phase::Confirm, Phase::Snapshot, Phase::LockDestination, Phase::PartitionTable] {
+    for phase in [
+        Phase::Preflight,
+        Phase::Plan,
+        Phase::Confirm,
+        Phase::Snapshot,
+        Phase::LockDestination,
+        Phase::PartitionTable,
+    ] {
         journal.append(phase, Event::Enter, "");
         journal.append(phase, Event::Exit, "");
     }
@@ -100,7 +131,13 @@ fn t_res_11_interrupted_copy_is_resumable() {
 #[test]
 fn t_res_12_interrupted_partition_table_not_resumable() {
     let mut journal = Journal::new();
-    for phase in [Phase::Preflight, Phase::Plan, Phase::Confirm, Phase::Snapshot, Phase::LockDestination] {
+    for phase in [
+        Phase::Preflight,
+        Phase::Plan,
+        Phase::Confirm,
+        Phase::Snapshot,
+        Phase::LockDestination,
+    ] {
         journal.append(phase, Event::Enter, "");
         journal.append(phase, Event::Exit, "");
     }
@@ -113,7 +150,10 @@ fn t_res_12_interrupted_partition_table_not_resumable() {
 #[test]
 fn t_res_13_interrupted_bootconfig_not_resumable() {
     let mut journal = Journal::new();
-    for phase in Phase::ORDERED.iter().take_while(|phase| **phase != Phase::BootConfig) {
+    for phase in Phase::ORDERED
+        .iter()
+        .take_while(|phase| **phase != Phase::BootConfig)
+    {
         journal.append(*phase, Event::Enter, "");
         journal.append(*phase, Event::Exit, "");
     }
@@ -125,7 +165,10 @@ fn t_res_13_interrupted_bootconfig_not_resumable() {
 fn t_res_14_every_boundary_classified() {
     for boundary in Phase::ORDERED {
         let mut journal = Journal::new();
-        for phase in Phase::ORDERED.iter().take_while(|phase| **phase != boundary) {
+        for phase in Phase::ORDERED
+            .iter()
+            .take_while(|phase| **phase != boundary)
+        {
             journal.append(*phase, Event::Enter, "");
             journal.append(*phase, Event::Exit, "");
         }
@@ -133,7 +176,12 @@ fn t_res_14_every_boundary_classified() {
         let state = journal.state().unwrap();
         assert_eq!(state.interrupted_phase, Some(boundary));
         let expected = boundary.is_resumable();
-        assert_eq!(state.resume_allowed, expected, "boundary {}", boundary.as_str());
+        assert_eq!(
+            state.resume_allowed,
+            expected,
+            "boundary {}",
+            boundary.as_str()
+        );
     }
 }
 
@@ -142,15 +190,22 @@ fn t_res_15_destroyed_flag_recorded() {
     let mut journal = Journal::new();
     journal.append(Phase::Preflight, Event::Enter, "");
     journal.append(Phase::Preflight, Event::Exit, "");
-    journal.append(Phase::PartitionTable, Event::DestinationDestroyed, "serial=SER001");
+    journal.append(
+        Phase::PartitionTable,
+        Event::DestinationDestroyed,
+        "serial=SER001",
+    );
     let state = journal.state().unwrap();
     assert!(state.destroyed);
 }
 
 #[test]
 fn t_res_16_resume_phases_are_exact_set() {
-    let resumable: Vec<&str> =
-        Phase::ORDERED.iter().filter(|phase| phase.is_resumable()).map(|phase| phase.as_str()).collect();
+    let resumable: Vec<&str> = Phase::ORDERED
+        .iter()
+        .filter(|phase| phase.is_resumable())
+        .map(|phase| phase.as_str())
+        .collect();
     assert_eq!(resumable, vec!["Copy", "Flush", "Verify", "Report"]);
 }
 
@@ -206,27 +261,45 @@ fn t_res_19_manifest_detects_unverified() {
 #[test]
 fn t_res_20_manifest_rejects_bad_digest() {
     let text = "2\t0\t1024\tnotahash\tv\n";
-    assert!(matches!(Manifest::parse(text), Err(GraftError::ManifestCorrupt(_))));
+    assert!(matches!(
+        Manifest::parse(text),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
     let short = "2\t0\t1024\tdeadbeef\tv\n";
-    assert!(matches!(Manifest::parse(short), Err(GraftError::ManifestCorrupt(_))));
+    assert!(matches!(
+        Manifest::parse(short),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_21_manifest_rejects_bad_state() {
     let digest = digest_bytes(b"y");
     let text = format!("2\t0\t1024\t{digest}\tmaybe\n");
-    assert!(matches!(Manifest::parse(&text), Err(GraftError::ManifestCorrupt(_))));
+    assert!(matches!(
+        Manifest::parse(&text),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_22_manifest_rejects_short_line() {
-    assert!(matches!(Manifest::parse("2\t0\n"), Err(GraftError::ManifestCorrupt(_))));
+    assert!(matches!(
+        Manifest::parse("2\t0\n"),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
 }
 
 #[test]
 fn t_res_23_manifest_record_is_idempotent() {
     let mut manifest = Manifest::new();
-    let record = SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"a"), verified: false };
+    let record = SegmentRecord {
+        partition: 1,
+        offset: 0,
+        len: 512,
+        digest: digest_bytes(b"a"),
+        verified: false,
+    };
     manifest.record(record.clone());
     manifest.record(record.clone());
     assert_eq!(manifest.records().len(), 1);
@@ -240,9 +313,21 @@ fn t_res_23_manifest_record_is_idempotent() {
 #[test]
 fn t_res_24_manifest_digest_changes_with_content() {
     let mut first = Manifest::new();
-    first.record(SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"a"), verified: true });
+    first.record(SegmentRecord {
+        partition: 1,
+        offset: 0,
+        len: 512,
+        digest: digest_bytes(b"a"),
+        verified: true,
+    });
     let mut second = Manifest::new();
-    second.record(SegmentRecord { partition: 1, offset: 0, len: 512, digest: digest_bytes(b"b"), verified: true });
+    second.record(SegmentRecord {
+        partition: 1,
+        offset: 0,
+        len: 512,
+        digest: digest_bytes(b"b"),
+        verified: true,
+    });
     assert_ne!(first.digest(), second.digest());
 }
 
@@ -322,14 +407,18 @@ fn t_verdict_05_no_boot_checks_incomplete() {
 #[test]
 fn t_verdict_06_unverified_boot_is_incomplete() {
     let mut outcome = passing_outcome();
-    outcome.boot_checks.push((BootCheck::Unverified, "bcd read denied".to_string()));
+    outcome
+        .boot_checks
+        .push((BootCheck::Unverified, "bcd read denied".to_string()));
     assert_eq!(outcome.verdict(), Verdict::Incomplete);
 }
 
 #[test]
 fn t_verdict_07_failed_boot_is_fail() {
     let mut outcome = passing_outcome();
-    outcome.boot_checks.push((BootCheck::Failed, "no esp".to_string()));
+    outcome
+        .boot_checks
+        .push((BootCheck::Failed, "no esp".to_string()));
     assert_eq!(outcome.verdict(), Verdict::Fail);
 }
 
@@ -355,7 +444,13 @@ fn t_verdict_09_refused_exit_code() {
 fn t_verdict_10_outcome_render_contains_fields() {
     let outcome = passing_outcome();
     let text = outcome.render_text();
-    for token in ["verdict", "segments total", "segments verified", "bytes written", "boot checks"] {
+    for token in [
+        "verdict",
+        "segments total",
+        "segments verified",
+        "bytes written",
+        "boot checks",
+    ] {
         assert!(text.contains(token), "missing {token}");
     }
 }
@@ -396,9 +491,19 @@ fn t_progress_04_bar_width_respected() {
     transfer.advance_written(50);
     let bar = transfer.render_progress_bar(20);
     assert_eq!(bar.chars().count(), 20);
-    assert_eq!(bar.chars().filter(|character| *character == '#').count(), 10);
+    assert_eq!(
+        bar.chars().filter(|character| *character == '#').count(),
+        10
+    );
     transfer.advance_written(100);
-    assert_eq!(transfer.render_progress_bar(20).chars().filter(|c| *c == '#').count(), 20);
+    assert_eq!(
+        transfer
+            .render_progress_bar(20)
+            .chars()
+            .filter(|c| *c == '#')
+            .count(),
+        20
+    );
 }
 
 #[test]
@@ -407,7 +512,14 @@ fn t_progress_05_verify_fraction_preferred() {
     transfer.advance_written(100);
     transfer.advance_verified(40);
     assert!((transfer.verify_fraction() - 0.4).abs() < 1e-9);
-    assert_eq!(transfer.render_progress_bar(10).chars().filter(|c| *c == '#').count(), 4);
+    assert_eq!(
+        transfer
+            .render_progress_bar(10)
+            .chars()
+            .filter(|c| *c == '#')
+            .count(),
+        4
+    );
 }
 
 #[test]

@@ -6,7 +6,10 @@ pub trait ByteSource {
 
     fn read_vec(&mut self, offset: u64, len: u64) -> Result<Vec<u8>, GraftError> {
         if offset.saturating_add(len) > self.total_len() {
-            return Err(GraftError::ShortRead { wanted: len, got: self.total_len().saturating_sub(offset) });
+            return Err(GraftError::ShortRead {
+                wanted: len,
+                got: self.total_len().saturating_sub(offset),
+            });
         }
         let mut buffer = vec![0u8; len as usize];
         self.read_into(offset, &mut buffer)?;
@@ -22,9 +25,17 @@ impl ByteSource for &[u8] {
     fn read_into(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), GraftError> {
         let start = offset as usize;
         let slice: &[u8] = self;
-        let end = start.checked_add(buffer.len()).ok_or(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 })?;
+        let end = start
+            .checked_add(buffer.len())
+            .ok_or(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: 0,
+            })?;
         if end > slice.len() {
-            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: slice.len().saturating_sub(start) });
+            return Err(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: slice.len().saturating_sub(start) as u64,
+            });
         }
         buffer.copy_from_slice(&slice[start..end]);
         Ok(())
@@ -38,9 +49,17 @@ impl ByteSource for Vec<u8> {
 
     fn read_into(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), GraftError> {
         let start = offset as usize;
-        let end = start.checked_add(buffer.len()).ok_or(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 })?;
+        let end = start
+            .checked_add(buffer.len())
+            .ok_or(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: 0,
+            })?;
         if end > self.len() {
-            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: self.len().saturating_sub(start) });
+            return Err(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: self.len().saturating_sub(start) as u64,
+            });
         }
         buffer.copy_from_slice(&self[start..end]);
         Ok(())
@@ -92,7 +111,10 @@ const MAX_CLUSTER_WALK: usize = 8192;
 
 pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftError> {
     if source.total_len() < 512 {
-        return Err(GraftError::TooShort { needed: 512, got: source.total_len() as usize });
+        return Err(GraftError::TooShort {
+            needed: 512,
+            got: source.total_len() as usize,
+        });
     }
     let boot = source.read_vec(0, 512)?;
     if boot[510] != 0x55 || boot[511] != 0xAA {
@@ -124,7 +146,11 @@ pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftErr
     })
 }
 
-fn next_cluster(source: &mut dyn ByteSource, layout: &Fat32Layout, cluster: u32) -> Result<Option<u32>, GraftError> {
+fn next_cluster(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    cluster: u32,
+) -> Result<Option<u32>, GraftError> {
     let entry = source.read_vec(layout.fat_offset(cluster), 4)?;
     let raw = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF;
     if raw >= 0x0FFF_FFF8 || raw < 2 {
@@ -134,7 +160,11 @@ fn next_cluster(source: &mut dyn ByteSource, layout: &Fat32Layout, cluster: u32)
     }
 }
 
-fn cluster_chain(source: &mut dyn ByteSource, layout: &Fat32Layout, start: u32) -> Result<Vec<u32>, GraftError> {
+fn cluster_chain(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    start: u32,
+) -> Result<Vec<u32>, GraftError> {
     let mut chain = Vec::new();
     let mut current = start;
     while chain.len() < MAX_CLUSTER_WALK {
@@ -148,8 +178,16 @@ fn cluster_chain(source: &mut dyn ByteSource, layout: &Fat32Layout, start: u32) 
 }
 
 fn short_name(entry: &[u8]) -> String {
-    let base: Vec<u8> = entry[0..8].iter().copied().filter(|byte| *byte != b' ').collect();
-    let extension: Vec<u8> = entry[8..11].iter().copied().filter(|byte| *byte != b' ').collect();
+    let base: Vec<u8> = entry[0..8]
+        .iter()
+        .copied()
+        .filter(|byte| *byte != b' ')
+        .collect();
+    let extension: Vec<u8> = entry[8..11]
+        .iter()
+        .copied()
+        .filter(|byte| *byte != b' ')
+        .collect();
     let base = String::from_utf8_lossy(&base).to_string();
     let extension = String::from_utf8_lossy(&extension).to_string();
     if extension.is_empty() {
@@ -226,7 +264,13 @@ fn read_directory(
             } else {
                 String::from_utf16_lossy(&long_units)
             };
-            entries.push(DirEntry { long_name, short_name: short_name(entry), attributes, first_cluster, size_bytes });
+            entries.push(DirEntry {
+                long_name,
+                short_name: short_name(entry),
+                attributes,
+                first_cluster,
+                size_bytes,
+            });
             long_units.clear();
             cursor += 32;
         }
@@ -234,9 +278,16 @@ fn read_directory(
     Ok(entries)
 }
 
-pub fn find_path(source: &mut dyn ByteSource, layout: &Fat32Layout, path: &str) -> Result<Option<FoundFile>, GraftError> {
-    let components: Vec<&str> =
-        path.split(['\\', '/']).map(|part| part.trim()).filter(|part| !part.is_empty()).collect();
+pub fn find_path(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    path: &str,
+) -> Result<Option<FoundFile>, GraftError> {
+    let components: Vec<&str> = path
+        .split(['\\', '/'])
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect();
     if components.is_empty() {
         return Ok(None);
     }
@@ -248,7 +299,8 @@ pub fn find_path(source: &mut dyn ByteSource, layout: &Fat32Layout, path: &str) 
         let entries = read_directory(source, layout, current_cluster)?;
         let mut matched: Option<DirEntry> = None;
         for entry in entries {
-            let long_match = !entry.long_name.is_empty() && entry.long_name.eq_ignore_ascii_case(component);
+            let long_match =
+                !entry.long_name.is_empty() && entry.long_name.eq_ignore_ascii_case(component);
             let short_match = entry.short_name.eq_ignore_ascii_case(component);
             if long_match || short_match {
                 matched = Some(entry);
@@ -261,7 +313,11 @@ pub fn find_path(source: &mut dyn ByteSource, layout: &Fat32Layout, path: &str) 
         };
         if is_last {
             return Ok(Some(FoundFile {
-                long_name: if entry.long_name.is_empty() { entry.short_name.clone() } else { entry.long_name },
+                long_name: if entry.long_name.is_empty() {
+                    entry.short_name.clone()
+                } else {
+                    entry.long_name
+                },
                 short_name: entry.short_name,
                 first_cluster: entry.first_cluster,
                 size_bytes: entry.size_bytes,

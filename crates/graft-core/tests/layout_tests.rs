@@ -1,5 +1,6 @@
 use graft_core::facts::{
-    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition, VolumeFacts,
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+    VolumeFacts,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, validate_source, LayoutPlan, PlanError};
@@ -27,7 +28,14 @@ fn disk(index: u32, capacity_gb: u64, sector_size: u32) -> DiskFacts {
     }
 }
 
-fn partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64, name: &str, fs: &str) -> SourcePartition {
+fn partition(
+    index: u32,
+    kind: PartitionKind,
+    first_lba: u64,
+    last_lba: u64,
+    name: &str,
+    fs: &str,
+) -> SourcePartition {
     let type_guid = match kind {
         PartitionKind::Esp => ESP_TYPE,
         PartitionKind::Msr => MSR_TYPE,
@@ -38,10 +46,15 @@ fn partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64, nam
         index,
         kind,
         type_guid,
-        unique_guid: Guid::parse(&format!("AAAAAAAA-000{index}-4000-8000-00000000000{index}")).unwrap(),
+        unique_guid: Guid::parse(&format!("AAAAAAAA-000{index}-4000-8000-00000000000{index}"))
+            .unwrap(),
         first_lba,
         last_lba,
-        attributes: if kind == PartitionKind::Msr || kind == PartitionKind::WinRe { 1 } else { 0 },
+        attributes: if kind == PartitionKind::Msr || kind == PartitionKind::WinRe {
+            1
+        } else {
+            0
+        },
         name: name.to_string(),
         fs: fs.to_string(),
         used_bytes: (last_lba - first_lba) * 512u64,
@@ -56,10 +69,38 @@ fn win11_source() -> SourceFacts {
         secure_boot: true,
         elevated: true,
         partitions: vec![
-            partition(0, PartitionKind::Esp, 2048, 206847, "EFI System Partition", "FAT32"),
-            partition(1, PartitionKind::Msr, 206848, 239615, "Microsoft reserved partition", ""),
-            partition(2, PartitionKind::Windows, 239616, 974_000_000, "Basic data partition", "NTFS"),
-            partition(3, PartitionKind::WinRe, 974_000_001, 975_048_704, "Recovery", "NTFS"),
+            partition(
+                0,
+                PartitionKind::Esp,
+                2048,
+                206847,
+                "EFI System Partition",
+                "FAT32",
+            ),
+            partition(
+                1,
+                PartitionKind::Msr,
+                206848,
+                239615,
+                "Microsoft reserved partition",
+                "",
+            ),
+            partition(
+                2,
+                PartitionKind::Windows,
+                239616,
+                974_000_000,
+                "Basic data partition",
+                "NTFS",
+            ),
+            partition(
+                3,
+                PartitionKind::WinRe,
+                974_000_001,
+                975_048_704,
+                "Recovery",
+                "NTFS",
+            ),
         ],
         multi_disk: false,
         windows_partition_index: 2,
@@ -74,10 +115,27 @@ fn t_plan_01_preserves_type_guid_attributes_and_name() {
     let plan = build_plan(&source, &destination, &SEED).unwrap();
     assert_eq!(plan.partitions.len(), 4);
     for (target, origin) in plan.partitions.iter().zip(source.partitions.iter()) {
-        assert_eq!(target.type_guid, origin.type_guid, "type GUID for partition {}", origin.index);
-        assert_eq!(target.attributes, origin.attributes, "attributes for partition {}", origin.index);
-        assert_eq!(target.name, origin.name, "name for partition {}", origin.index);
-        assert_eq!(target.sector_len(), origin.sector_len(), "length for partition {}", origin.index);
+        assert_eq!(
+            target.type_guid, origin.type_guid,
+            "type GUID for partition {}",
+            origin.index
+        );
+        assert_eq!(
+            target.attributes, origin.attributes,
+            "attributes for partition {}",
+            origin.index
+        );
+        assert_eq!(
+            target.name, origin.name,
+            "name for partition {}",
+            origin.index
+        );
+        assert_eq!(
+            target.sector_len(),
+            origin.sector_len(),
+            "length for partition {}",
+            origin.index
+        );
         assert_eq!(target.kind, origin.kind);
     }
     assert_eq!(plan.partitions[0].type_guid, ESP_TYPE);
@@ -107,7 +165,10 @@ fn t_plan_03_overlapping_partitions() {
     let destination = disk(1, 1000, 512);
     assert_eq!(
         build_plan(&source, &destination, &SEED),
-        Err(PlanError::PartitionsOverlap { first: 1, second: 2 })
+        Err(PlanError::PartitionsOverlap {
+            first: 1,
+            second: 2
+        })
     );
 }
 
@@ -143,7 +204,10 @@ fn t_plan_05_text_and_json_agree() {
         assert!(json.contains(&format!("\"first_lba\":{}", partition.first_lba)));
     }
     assert!(json.contains(&format!("\"disk_guid\":\"{}\"", plan.disk_guid)));
-    let text_rows = text.lines().filter(|line| line.trim_start().starts_with(char::is_numeric)).count();
+    let text_rows = text
+        .lines()
+        .filter(|line| line.trim_start().starts_with(char::is_numeric))
+        .count();
     assert_eq!(text_rows, plan.partitions.len());
 }
 
@@ -154,7 +218,9 @@ fn t_plan_06_new_uuids_are_unique() {
     let plan = build_plan(&source, &destination, &SEED).unwrap();
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for (position, partition) in plan.partitions.iter().enumerate() {
-        assert!(seen.insert(partition.new_unique_guid.to_string(), position).is_none());
+        assert!(seen
+            .insert(partition.new_unique_guid.to_string(), position)
+            .is_none());
         for origin in &source.partitions {
             assert_ne!(partition.new_unique_guid, origin.unique_guid);
         }
@@ -170,7 +236,10 @@ fn t_plan_07_out_of_bounds_on_exact_fit() {
     let mut destination = disk(1, 1, 512);
     destination.capacity_bytes = needed - 512;
     let result = build_plan(&source, &destination, &SEED);
-    assert!(matches!(result, Err(PlanError::InsufficientCapacity { .. })));
+    assert!(matches!(
+        result,
+        Err(PlanError::InsufficientCapacity { .. })
+    ));
 }
 
 #[test]
@@ -178,11 +247,17 @@ fn t_plan_08_required_and_trailing() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
-    assert_eq!(plan.required_extent_bytes, (source.last_used_lba() + 1) * 512);
+    assert_eq!(
+        plan.required_extent_bytes,
+        (source.last_used_lba() + 1) * 512
+    );
     assert!(plan.trailing_free_bytes > 0);
     assert_eq!(plan.source_last_used_lba, source.last_used_lba());
     let end = plan.partitions.last().unwrap().last_lba;
-    assert_eq!(plan.trailing_free_bytes, destination.capacity_bytes - (end + 1) * 512);
+    assert_eq!(
+        plan.trailing_free_bytes,
+        destination.capacity_bytes - (end + 1) * 512
+    );
 }
 
 #[test]
@@ -191,7 +266,10 @@ fn t_plan_09_sector_size_mismatch() {
     let destination = disk(1, 1000, 4096);
     assert_eq!(
         build_plan(&source, &destination, &SEED),
-        Err(PlanError::SectorSizeMismatch { source: 512, destination: 4096 })
+        Err(PlanError::SectorSizeMismatch {
+            source: 512,
+            destination: 4096
+        })
     );
 }
 
@@ -201,7 +279,10 @@ fn t_plan_10_sector_size_unsupported() {
     source.disk.sector_size = 2048;
     let mut destination = disk(1, 1000, 2048);
     destination.sector_size = 2048;
-    assert_eq!(build_plan(&source, &destination, &SEED), Err(PlanError::SectorSizeUnsupported(2048)));
+    assert_eq!(
+        build_plan(&source, &destination, &SEED),
+        Err(PlanError::SectorSizeUnsupported(2048))
+    );
 }
 
 #[test]
@@ -213,8 +294,16 @@ fn t_plan_11_unsorted_partitions_produce_same_geometry() {
     shuffled.partitions.reverse();
     let shuffled_plan = build_plan(&shuffled, &destination, &SEED).unwrap();
     assert_eq!(sorted_plan.partitions.len(), shuffled_plan.partitions.len());
-    let mut left: Vec<(u64, u64)> = sorted_plan.partitions.iter().map(|p| (p.first_lba, p.last_lba)).collect();
-    let mut right: Vec<(u64, u64)> = shuffled_plan.partitions.iter().map(|p| (p.first_lba, p.last_lba)).collect();
+    let mut left: Vec<(u64, u64)> = sorted_plan
+        .partitions
+        .iter()
+        .map(|p| (p.first_lba, p.last_lba))
+        .collect();
+    let mut right: Vec<(u64, u64)> = shuffled_plan
+        .partitions
+        .iter()
+        .map(|p| (p.first_lba, p.last_lba))
+        .collect();
     left.sort();
     right.sort();
     assert_eq!(left, right);
@@ -225,10 +314,18 @@ fn t_plan_12_mbr_partitions_are_copied() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
-    let msr = plan.partitions.iter().find(|p| p.kind == PartitionKind::Msr).unwrap();
+    let msr = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Msr)
+        .unwrap();
     assert_eq!(msr.copy_bytes, 0);
     assert_eq!(msr.action, graft_core::layout::TargetAction::CreateEmpty);
-    let esp = plan.partitions.iter().find(|p| p.kind == PartitionKind::Esp).unwrap();
+    let esp = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Esp)
+        .unwrap();
     assert_eq!(esp.action, graft_core::layout::TargetAction::Copy);
     assert!(esp.copy_bytes > 0);
 }
@@ -239,7 +336,12 @@ fn t_plan_13_alignment() {
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
     for partition in &plan.partitions {
-        assert_eq!(partition.first_lba % 2048, 0, "partition {} not 1 MiB aligned", partition.source_index);
+        assert_eq!(
+            partition.first_lba % 2048,
+            0,
+            "partition {} not 1 MiB aligned",
+            partition.source_index
+        );
     }
 }
 
@@ -248,13 +350,18 @@ fn t_plan_14_empty_partition_rejected() {
     let mut source = win11_source();
     source.partitions[3].last_lba = source.partitions[3].first_lba - 1;
     let destination = disk(1, 1000, 512);
-    assert_eq!(build_plan(&source, &destination, &SEED), Err(PlanError::EmptyPartition { index: 3 }));
+    assert_eq!(
+        build_plan(&source, &destination, &SEED),
+        Err(PlanError::EmptyPartition { index: 3 })
+    );
 }
 
 #[test]
 fn t_plan_15_validate_source_no_esp_is_separate() {
     let mut source = win11_source();
-    source.partitions.retain(|partition| partition.kind != PartitionKind::Esp);
+    source
+        .partitions
+        .retain(|partition| partition.kind != PartitionKind::Esp);
     assert!(validate_source(&source).is_ok());
 }
 
@@ -263,7 +370,11 @@ fn t_plan_16_segments_cover_exactly() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
-    let windows = plan.partitions.iter().find(|p| p.kind == PartitionKind::Windows).unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
     let chunk = 1024 * 1024;
     let segments = plan.segments_for(windows, chunk);
     let total: u64 = segments.iter().map(|(_, len)| len).sum();
@@ -275,7 +386,10 @@ fn t_plan_16_segments_cover_exactly() {
         assert!(*len <= chunk);
         cursor += len;
     }
-    assert_eq!(segments.last().unwrap().0 + segments.last().unwrap().1, windows.copy_bytes);
+    assert_eq!(
+        segments.last().unwrap().0 + segments.last().unwrap().1,
+        windows.copy_bytes
+    );
 }
 
 #[test]
@@ -302,7 +416,11 @@ fn t_plan_18_writable_ranges_cover_all_partitions() {
         let covered = ranges.iter().any(|(range_start, range_len)| {
             *range_start <= start && range_start + range_len >= end
         });
-        assert!(covered, "partition {} not covered by writable ranges", partition.source_index);
+        assert!(
+            covered,
+            "partition {} not covered by writable ranges",
+            partition.source_index
+        );
     }
 }
 

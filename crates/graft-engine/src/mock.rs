@@ -74,7 +74,12 @@ impl MockDevice {
     }
 
     pub fn stats(&self) -> (u64, u64, u64, u64) {
-        (self.writes_performed, self.reads_performed, self.flushes, self.bytes_written)
+        (
+            self.writes_performed,
+            self.reads_performed,
+            self.flushes,
+            self.bytes_written,
+        )
     }
 
     pub fn resident_bytes(&self) -> u64 {
@@ -92,7 +97,8 @@ impl MockDevice {
             if let Some(page) = self.pages.get(&page_index) {
                 let end = (within + take).min(page.len());
                 let available = end.saturating_sub(within);
-                buffer[cursor as usize..cursor as usize + available].copy_from_slice(&page[within..end]);
+                buffer[cursor as usize..cursor as usize + available]
+                    .copy_from_slice(&page[within..end]);
             }
             cursor += take as u64;
         }
@@ -102,7 +108,10 @@ impl MockDevice {
     pub fn corrupt(&mut self, offset: u64) {
         let page_index = offset / PAGE;
         let within = (offset % PAGE) as usize;
-        let page = self.pages.entry(page_index).or_insert_with(|| vec![0u8; PAGE as usize]);
+        let page = self
+            .pages
+            .entry(page_index)
+            .or_insert_with(|| vec![0u8; PAGE as usize]);
         if within < page.len() {
             page[within] ^= 0x01;
         }
@@ -115,7 +124,10 @@ impl MockDevice {
             let page_index = absolute / PAGE;
             let within = (absolute % PAGE) as usize;
             let take = (data.len() - cursor).min((PAGE as usize) - within);
-            let page = self.pages.entry(page_index).or_insert_with(|| vec![0u8; PAGE as usize]);
+            let page = self
+                .pages
+                .entry(page_index)
+                .or_insert_with(|| vec![0u8; PAGE as usize]);
             if page.len() < within + take {
                 page.resize(within + take, 0);
             }
@@ -158,7 +170,10 @@ impl BlockDevice for MockDevice {
             if offset >= limit && buffer.len() > 512 {
                 let partial = (buffer.len() / 2 / 512) * 512;
                 self.load(offset, &mut buffer[..partial]);
-                return Err(DeviceError::ShortRead { wanted: buffer.len() as u64, got: partial as u64 });
+                return Err(DeviceError::ShortRead {
+                    wanted: buffer.len() as u64,
+                    got: partial as u64,
+                });
             }
         }
         if let MockFault::ReadErrorAt(point) = self.fault {
@@ -193,7 +208,10 @@ impl BlockDevice for MockDevice {
                 self.store(offset, &data[..partial]);
                 self.bytes_written += partial as u64;
                 self.writes_performed += 1;
-                return Err(DeviceError::ShortWrite { wanted: data.len() as u64, wrote: partial as u64 });
+                return Err(DeviceError::ShortWrite {
+                    wanted: data.len() as u64,
+                    wrote: partial as u64,
+                });
             }
         }
         self.store(offset, data);

@@ -1,5 +1,6 @@
 use graft_core::facts::{
-    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition, VolumeFacts,
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+    VolumeFacts,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::build_plan;
@@ -27,7 +28,12 @@ fn base_disk(index: u32, capacity_gb: u64) -> DiskFacts {
     }
 }
 
-fn base_partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64) -> SourcePartition {
+fn base_partition(
+    index: u32,
+    kind: PartitionKind,
+    first_lba: u64,
+    last_lba: u64,
+) -> SourcePartition {
     let type_guid = match kind {
         PartitionKind::Esp => ESP_TYPE,
         PartitionKind::Msr => MSR_TYPE,
@@ -43,7 +49,11 @@ fn base_partition(index: u32, kind: PartitionKind, first_lba: u64, last_lba: u64
         last_lba,
         attributes: 0,
         name: String::new(),
-        fs: if kind == PartitionKind::Esp { "FAT32".to_string() } else { "NTFS".to_string() },
+        fs: if kind == PartitionKind::Esp {
+            "FAT32".to_string()
+        } else {
+            "NTFS".to_string()
+        },
         used_bytes: 0,
     }
 }
@@ -83,7 +93,12 @@ fn decision_for(source: &SourceFacts, destination: &DiskFacts) -> Decision {
 }
 
 fn only_code(decision: &Decision) -> Code {
-    assert_eq!(decision.findings.len(), 1, "expected exactly one finding, got {:?}", decision.codes());
+    assert_eq!(
+        decision.findings.len(),
+        1,
+        "expected exactly one finding, got {:?}",
+        decision.codes()
+    );
     decision.findings[0].code
 }
 
@@ -92,7 +107,11 @@ fn t_pol_01_baseline_passes() {
     let source = base_source();
     let destination = base_disk(1, 1000);
     let decision = decision_for(&source, &destination);
-    assert!(decision.allowed, "baseline should pass but got {:?}", decision.codes());
+    assert!(
+        decision.allowed,
+        "baseline should pass but got {:?}",
+        decision.codes()
+    );
     assert!(decision.refusals().is_empty());
     assert!(!decision.has(Code::W03));
 }
@@ -190,7 +209,9 @@ fn t_pol_07_destination_too_small() {
 #[test]
 fn t_pol_08_no_esp() {
     let mut source = base_source();
-    source.partitions.retain(|partition| partition.kind != PartitionKind::Esp);
+    source
+        .partitions
+        .retain(|partition| partition.kind != PartitionKind::Esp);
     let destination = base_disk(1, 1000);
     let decision = decision_for(&source, &destination);
     assert!(decision.has(Code::R06));
@@ -371,10 +392,28 @@ fn t_pol_24_everything_invalid_reports_all() {
     request.evidence_on_source_or_destination = true;
     let decision = evaluate(&source, &destination, &request, None);
     for code in [
-        Code::R04, Code::R07, Code::R08, Code::R09, Code::R10, Code::R11, Code::R12, Code::R13, Code::R14, Code::R15,
-        Code::R16, Code::R17, Code::R18, Code::R19, Code::R20,
+        Code::R04,
+        Code::R07,
+        Code::R08,
+        Code::R09,
+        Code::R10,
+        Code::R11,
+        Code::R12,
+        Code::R13,
+        Code::R14,
+        Code::R15,
+        Code::R16,
+        Code::R17,
+        Code::R18,
+        Code::R19,
+        Code::R20,
     ] {
-        assert!(decision.has(code), "missing {} in {:?}", code.as_str(), decision.codes());
+        assert!(
+            decision.has(code),
+            "missing {} in {:?}",
+            code.as_str(),
+            decision.codes()
+        );
     }
     assert!(!decision.allowed);
 }
@@ -438,7 +477,11 @@ fn t_pol_29_removable_warning_only() {
     destination.removable = true;
     destination.bus = BusType::Usb;
     let decision = decision_for(&source, &destination);
-    assert!(decision.allowed, "removable must not refuse: {:?}", decision.codes());
+    assert!(
+        decision.allowed,
+        "removable must not refuse: {:?}",
+        decision.codes()
+    );
     assert!(decision.has(Code::W01));
     assert!(decision.has(Code::W08));
     for finding in decision.refusals() {
@@ -483,7 +526,16 @@ fn t_pol_32_many_warnings_allowed() {
     assert!(decision.allowed, "got {:?}", decision.codes());
     let warnings = decision.warnings().len();
     assert_eq!(warnings, 8, "got {:?}", decision.codes());
-    for code in [Code::W02, Code::W03, Code::W04, Code::W05, Code::W06, Code::W07, Code::W08, Code::W09] {
+    for code in [
+        Code::W02,
+        Code::W03,
+        Code::W04,
+        Code::W05,
+        Code::W06,
+        Code::W07,
+        Code::W08,
+        Code::W09,
+    ] {
         assert!(decision.has(code), "missing {}", code.as_str());
     }
 }
@@ -533,8 +585,14 @@ fn t_pol_37_newer_build_warning() {
 
 #[test]
 fn t_pol_38_severity_partition() {
-    let refusals = Code::ALL.iter().filter(|code| code.severity() == Severity::Refusal).count();
-    let warnings = Code::ALL.iter().filter(|code| code.severity() == Severity::Warning).count();
+    let refusals = Code::ALL
+        .iter()
+        .filter(|code| code.severity() == Severity::Refusal)
+        .count();
+    let warnings = Code::ALL
+        .iter()
+        .filter(|code| code.severity() == Severity::Warning)
+        .count();
     assert_eq!(refusals, 20);
     assert_eq!(warnings, 9);
 }

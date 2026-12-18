@@ -23,11 +23,17 @@ impl Transfer {
     }
 
     pub fn advance_written(&mut self, bytes: u64) {
-        self.written_bytes = self.written_bytes.saturating_add(bytes).min(self.total_bytes);
+        self.written_bytes = self
+            .written_bytes
+            .saturating_add(bytes)
+            .min(self.total_bytes);
     }
 
     pub fn advance_verified(&mut self, bytes: u64) {
-        self.verified_bytes = self.verified_bytes.saturating_add(bytes).min(self.total_bytes);
+        self.verified_bytes = self
+            .verified_bytes
+            .saturating_add(bytes)
+            .min(self.total_bytes);
     }
 
     pub fn write_fraction(&self) -> f64 {
@@ -69,7 +75,11 @@ impl Transfer {
     }
 
     pub fn render_progress_bar(&self, width: usize) -> String {
-        let fraction = if self.verified_bytes > 0 { self.verify_fraction() } else { self.write_fraction() };
+        let fraction = if self.verified_bytes > 0 {
+            self.verify_fraction()
+        } else {
+            self.write_fraction()
+        };
         let filled = ((fraction * width as f64).round() as usize).min(width);
         let mut out = String::with_capacity(width + 2);
         for index in 0..width {

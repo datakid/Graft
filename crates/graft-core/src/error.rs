@@ -1,33 +1,89 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GraftError {
-    TooShort { needed: usize, got: usize },
+    TooShort {
+        needed: usize,
+        got: usize,
+    },
     BadSignature,
     UnsupportedRevision(u32),
     InvalidHeaderSize(u32),
-    HeaderCrc { stored: u32, computed: u32 },
-    EntriesCrc { stored: u32, computed: u32 },
-    InvalidBounds { first_usable: u64, last_usable: u64 },
-    BackupMismatch { expected: u64, found: u64 },
+    HeaderCrc {
+        stored: u32,
+        computed: u32,
+    },
+    EntriesCrc {
+        stored: u32,
+        computed: u32,
+    },
+    InvalidBounds {
+        first_usable: u64,
+        last_usable: u64,
+    },
+    BackupMismatch {
+        expected: u64,
+        found: u64,
+    },
     NameTooLong(usize),
     EntrySizeUnsupported(u32),
     EntryCountUnsupported(u32),
-    Unaligned { requested: u64, alignment: u32 },
-    OutOfPlan { offset: u64, len: u64 },
-    SourceExtent { offset: u64, len: u64 },
-    ShortWrite { wanted: u64, wrote: u64 },
-    ShortRead { wanted: u64, got: u64 },
-    EmptyPartition { index: u32 },
-    PartitionsOverlap { first: u32, second: u32 },
-    PartitionsUnordered { previous: u32, current: u32 },
-    InsufficientCapacity { required: u64, available: u64 },
-    OutOfBounds { partition: u32, last_lba: u64, last_usable: u64 },
-    SectorSizeMismatch { source: u32, destination: u32 },
+    Unaligned {
+        requested: u64,
+        alignment: u32,
+    },
+    OutOfPlan {
+        offset: u64,
+        len: u64,
+    },
+    SourceExtent {
+        offset: u64,
+        len: u64,
+    },
+    ShortWrite {
+        wanted: u64,
+        wrote: u64,
+    },
+    ShortRead {
+        wanted: u64,
+        got: u64,
+    },
+    EmptyPartition {
+        index: u32,
+    },
+    PartitionsOverlap {
+        first: u32,
+        second: u32,
+    },
+    PartitionsUnordered {
+        previous: u32,
+        current: u32,
+    },
+    InsufficientCapacity {
+        required: u64,
+        available: u64,
+    },
+    OutOfBounds {
+        partition: u32,
+        last_lba: u64,
+        last_usable: u64,
+    },
+    SectorSizeMismatch {
+        source: u32,
+        destination: u32,
+    },
     SectorSizeUnsupported(u32),
     JournalCorrupt(String),
     ManifestCorrupt(String),
-    DestinationChanged { expected: String, found: String },
+    DestinationChanged {
+        expected: String,
+        found: String,
+    },
     DestinationTableMismatch(String),
-    SegmentMismatch { offset: u64, len: u64, source_digest: String, destination_digest: String },
+    SegmentMismatch {
+        offset: u64,
+        len: u64,
+        source_digest: String,
+        destination_digest: String,
+    },
     Io(String),
     Refused(Vec<String>),
     Aborted(String),
