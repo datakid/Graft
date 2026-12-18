@@ -175,7 +175,10 @@ fn t_res_14_every_boundary_classified() {
         journal.append(boundary, Event::Enter, "");
         let state = journal.state().unwrap();
         assert_eq!(state.interrupted_phase, Some(boundary));
-        let expected = boundary.is_resumable();
+        let expected = matches!(
+            boundary,
+            Phase::Copy | Phase::Flush | Phase::Verify | Phase::Report
+        );
         assert_eq!(
             state.resume_allowed,
             expected,
@@ -197,6 +200,7 @@ fn t_res_15_destroyed_flag_recorded() {
     );
     let state = journal.state().unwrap();
     assert!(state.destroyed);
+    assert!(!full_run().state().unwrap().destroyed);
 }
 
 #[test]
@@ -212,12 +216,28 @@ fn t_res_16_resume_phases_are_exact_set() {
 #[test]
 fn t_res_17_phase_next_chain() {
     let mut phase = Phase::Preflight;
-    let mut visited = 1;
+    let mut visited = vec![phase.as_str()];
     while let Some(next) = phase.next() {
         phase = next;
-        visited += 1;
+        visited.push(phase.as_str());
     }
-    assert_eq!(visited, Phase::ORDERED.len());
+    assert_eq!(
+        visited,
+        vec![
+            "Preflight",
+            "Plan",
+            "Confirm",
+            "Snapshot",
+            "LockDestination",
+            "PartitionTable",
+            "Copy",
+            "Flush",
+            "Verify",
+            "BootConfig",
+            "Report",
+            "Done"
+        ]
+    );
     assert_eq!(phase, Phase::Done);
 }
 
@@ -377,7 +397,7 @@ fn t_verdict_02_one_mismatch_defeats_success() {
     let text = outcome.render_text();
     assert!(text.contains("FAIL"));
     assert!(text.contains("first mismatch"));
-    assert!(!text.contains("verdict                PASS"));
+    assert!(!text.contains("PASS"));
 }
 
 #[test]
