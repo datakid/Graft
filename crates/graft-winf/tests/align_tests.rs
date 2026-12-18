@@ -14,8 +14,9 @@ fn u_align_every_buffer_address_is_4096_aligned() {
             }
         }
     }
+    assert_eq!(BUFFER_ALIGNMENT, 4096);
     for (len, buf) in &held {
-        assert_eq!(buf.as_slice().as_ptr() as usize % BUFFER_ALIGNMENT, 0);
+        assert_eq!(buf.as_slice().as_ptr() as usize % 4096, 0);
         assert_eq!(buf.len(), *len);
         assert_eq!(buf.as_slice().len(), *len);
     }
