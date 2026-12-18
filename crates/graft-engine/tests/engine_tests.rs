@@ -287,7 +287,7 @@ fn t_verify_02_corruption_after_write_is_caught() {
 #[test]
 fn t_verify_03_mismatch_has_offset_and_digests() {
     let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
-        .with_fault(MockFault::BitFlipAt(64 * 1024 * 1024 + 512));
+        .with_fault(MockFault::BitFlipAt(62 * 1024 * 1024 + 512));
     let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
     source.fill(0x66);
     let facts = source_facts();
