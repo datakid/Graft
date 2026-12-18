@@ -375,7 +375,7 @@ pub fn build_plan(
             available: destination_sectors,
         });
     }
-    let last_usable_lba = destination_sectors - GPT_RESERVED_SECTORS - 1;
+    let last_usable_lba = destination_sectors - GPT_RESERVED_SECTORS;
     let required_extent_bytes = (source.last_used_lba() + 1) * sector_size;
     if required_extent_bytes > destination.capacity_bytes {
         return Err(PlanError::InsufficientCapacity {
