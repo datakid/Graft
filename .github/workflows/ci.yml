@@ -1,0 +1,186 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  fmt:
+    name: fmt (pinned)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: clippy (${{ matrix.channel }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [pinned, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          if [ "${{ matrix.channel }}" = "pinned" ]; then
+            TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          else
+            TOOLCHAIN=stable
+          fi
+          rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }}, ${{ matrix.channel }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        channel: [pinned, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          if [ "${{ matrix.channel }}" = "pinned" ]; then
+            TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          else
+            TOOLCHAIN=stable
+          fi
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - run: cargo build --workspace --all-targets --locked
+      - name: tests
+        run: cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete
+
+  audit:
+    name: audit (style, parity, gates)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - run: cargo test -p graft-core --locked --test suite_audit
+
+  vectors-gate:
+    name: vectors-gate (expected red until G1 captures exist)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: reference vectors
+        shell: bash
+        run: |
+          set +e
+          cargo test -p graft-core --locked --test reference_vectors 2>&1 | tee vectors.log
+          STATUS=${PIPESTATUS[0]}
+          PENDING=$(grep -c 'PENDING' fixtures/reference-vectors.tsv || true)
+          {
+            echo "### reference vectors"
+            echo "exit status: $STATUS"
+            echo "rows still PENDING: $PENDING"
+            echo "gate G1 stays open until this job is green with zero PENDING rows"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" -ne 0 ]; then echo "::warning title=reference vectors::gate open, $PENDING rows PENDING"; fi
+          exit $STATUS
+
+  honesty:
+    name: honesty (selfcheck, no false PASS)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - run: cargo build -p graft-cli --locked
+      - name: selfcheck reports zero failures
+        shell: bash
+        run: |
+          OUT=$(cargo run -q -p graft-cli --locked -- selfcheck)
+          echo "$OUT"
+          echo "$OUT" | grep -q '0 failure(s)'
+      - name: synthetic run ends INCOMPLETE, never PASS
+        shell: bash
+        run: |
+          set +e
+          OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001)
+          STATUS=$?
+          echo "$OUT"
+          test "$STATUS" -eq 3
+          echo "$OUT" | grep -q 'INCOMPLETE'
+          ! echo "$OUT" | grep -qE '^verdict +PASS'
+
+  msrv:
+    name: msrv (declared rust-version)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          MSRV=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          rustup toolchain install "$MSRV" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$MSRV" >> "$GITHUB_ENV"
+      - run: cargo build --workspace --locked
+
+  licenses:
+    name: licenses and bans
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources advisories
+
+  ownership:
+    name: ownership (lane diff stays inside its files)
+    runs-on: ubuntu-24.04
+    if: ${{ startsWith(github.head_ref || github.ref_name, 'core/') || startsWith(github.head_ref || github.ref_name, 'engine/') || startsWith(github.head_ref || github.ref_name, 'winf/') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: lane diff
+        shell: bash
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          git fetch origin main
+          bash scripts/check-ownership.sh "${BRANCH%%/*}" origin/main

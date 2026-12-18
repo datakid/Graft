@@ -1,0 +1,14 @@
+core	crates/graft-core/src/*
+core	crates/graft-core/Cargo.toml
+core	crates/graft-core/tests/durability_tests.rs
+core	crates/graft-core/tests/fat32_tests.rs
+core	crates/graft-core/tests/gpt_tests.rs
+core	crates/graft-core/tests/layout_tests.rs
+core	crates/graft-core/tests/policy_tests.rs
+core	docs/swarm/core.md
+engine	crates/graft-engine/*
+engine	crates/graft-cli/*
+engine	docs/swarm/engine.md
+winf	crates/graft-winf/*
+winf	docs/swarm/winf.md
+winf	docs/SAFETY.md
