@@ -594,7 +594,7 @@ fn t_pol_32_many_warnings_allowed() {
 }
 
 #[test]
-fn t_pol_33_source_nearly_full_warning() {
+fn u_pol_source_nearly_full_warning() {
     let mut source = base_source();
     source.partitions[2].used_bytes = source.partitions[2].byte_len(512) * 85 / 100;
     let decision = decision_for(&source, &base_disk(1, 1000));
@@ -604,7 +604,7 @@ fn t_pol_33_source_nearly_full_warning() {
 }
 
 #[test]
-fn t_pol_34_smart_flag_warning() {
+fn u_pol_smart_flag_warning() {
     let mut source = base_source();
     source.disk.smart_flagged = true;
     let decision = decision_for(&source, &base_disk(1, 1000));
@@ -614,7 +614,7 @@ fn t_pol_34_smart_flag_warning() {
 }
 
 #[test]
-fn t_pol_35_virtual_machine_warning() {
+fn u_pol_virtual_machine_warning() {
     let mut source = base_source();
     source.virtual_machine = true;
     let decision = decision_for(&source, &base_disk(1, 1000));
@@ -623,7 +623,7 @@ fn t_pol_35_virtual_machine_warning() {
 }
 
 #[test]
-fn t_pol_36_bus_type_differs() {
+fn u_pol_bus_type_differs() {
     let mut source = base_source();
     source.disk.bus = BusType::Sata;
     let decision = decision_for(&source, &base_disk(1, 1000));
@@ -633,7 +633,7 @@ fn t_pol_36_bus_type_differs() {
 }
 
 #[test]
-fn t_pol_37_newer_build_warning() {
+fn u_pol_newer_build_warning() {
     let mut source = base_source();
     source.windows_build = 27000;
     let decision = decision_for(&source, &base_disk(1, 1000));
@@ -643,7 +643,7 @@ fn t_pol_37_newer_build_warning() {
 }
 
 #[test]
-fn t_pol_38_severity_partition() {
+fn u_pol_severity_partition() {
     let refusals = Code::ALL
         .iter()
         .filter(|code| code.severity() == Severity::Refusal)
@@ -657,7 +657,7 @@ fn t_pol_38_severity_partition() {
 }
 
 #[test]
-fn t_pol_39_empty_expected_serial_allows_discovery() {
+fn u_pol_empty_expected_serial_allows_discovery() {
     let source = base_source();
     let destination = base_disk(1, 1000);
     let plan = build_plan(&source, &destination, &SEED).ok();
@@ -669,7 +669,7 @@ fn t_pol_39_empty_expected_serial_allows_discovery() {
 }
 
 #[test]
-fn t_pol_40_serial_case_insensitive() {
+fn u_pol_serial_case_insensitive() {
     let source = base_source();
     let destination = base_disk(1, 1000);
     let plan = build_plan(&source, &destination, &SEED).ok();
@@ -681,7 +681,7 @@ fn t_pol_40_serial_case_insensitive() {
 }
 
 #[test]
-fn t_pol_41_render_text_lists_every_finding() {
+fn u_pol_render_text_lists_every_finding() {
     let mut source = base_source();
     source.elevated = false;
     source.firmware = Firmware::Bios;
@@ -694,7 +694,7 @@ fn t_pol_41_render_text_lists_every_finding() {
 }
 
 #[test]
-fn t_pol_42_single_code_helper_is_exact() {
+fn u_pol_single_code_helper_is_exact() {
     let mut source = base_source();
     source.elevated = false;
     let mut destination = base_disk(1, 1);

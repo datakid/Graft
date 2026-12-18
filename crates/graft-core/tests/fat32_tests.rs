@@ -124,7 +124,7 @@ fn image_with_loader() -> Vec<u8> {
 }
 
 #[test]
-fn t_fat_01_layout_parsed() {
+fn u_fat_layout_parsed() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -141,7 +141,7 @@ fn t_fat_01_layout_parsed() {
 }
 
 #[test]
-fn t_fat_02_boot_loader_found() {
+fn u_fat_boot_loader_found() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let found = find_boot_loader(&mut source)
@@ -153,7 +153,7 @@ fn t_fat_02_boot_loader_found() {
 }
 
 #[test]
-fn t_fat_03_missing_loader_returns_none() {
+fn u_fat_missing_loader_returns_none() {
     let mut image = image_with_loader();
     write_dir_entry(&mut image, 5, 0, b"OTHER   BIN", 0x20, 6, 40);
     let mut source: &[u8] = &image;
@@ -161,7 +161,7 @@ fn t_fat_03_missing_loader_returns_none() {
 }
 
 #[test]
-fn t_fat_04_bad_signature_rejected() {
+fn u_fat_bad_signature_rejected() {
     let mut image = image_with_loader();
     image[510] = 0x00;
     let mut source: &[u8] = &image;
@@ -169,7 +169,7 @@ fn t_fat_04_bad_signature_rejected() {
 }
 
 #[test]
-fn t_fat_05_truncated_image_rejected() {
+fn u_fat_truncated_image_rejected() {
     let image = vec![0u8; 100];
     let mut source: &[u8] = &image;
     assert!(matches!(
@@ -179,7 +179,7 @@ fn t_fat_05_truncated_image_rejected() {
 }
 
 #[test]
-fn t_fat_06_zero_geometry_rejected() {
+fn u_fat_zero_geometry_rejected() {
     let mut image = image_with_loader();
     image[13] = 0;
     let mut source: &[u8] = &image;
@@ -197,7 +197,7 @@ fn t_fat_06_zero_geometry_rejected() {
 }
 
 #[test]
-fn t_fat_07_unsupported_sector_size_rejected() {
+fn u_fat_unsupported_sector_size_rejected() {
     let mut image = image_with_loader();
     image[11..13].copy_from_slice(&777u16.to_le_bytes());
     let mut source: &[u8] = &image;
@@ -208,7 +208,7 @@ fn t_fat_07_unsupported_sector_size_rejected() {
 }
 
 #[test]
-fn t_fat_08_reads_past_end_are_errors() {
+fn u_fat_reads_past_end_are_errors() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let mut buffer = vec![0u8; 32];
@@ -226,7 +226,7 @@ fn t_fat_08_reads_past_end_are_errors() {
 }
 
 #[test]
-fn t_fat_09_cache_of_paths_is_exact() {
+fn u_fat_cache_of_paths_is_exact() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -254,7 +254,7 @@ fn t_fat_09_cache_of_paths_is_exact() {
 }
 
 #[test]
-fn t_fat_10_file_is_not_a_directory() {
+fn u_fat_file_is_not_a_directory() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -267,7 +267,7 @@ fn t_fat_10_file_is_not_a_directory() {
 }
 
 #[test]
-fn t_fat_11_cluster_chain_followed() {
+fn u_fat_cluster_chain_followed() {
     let mut image = image_with_loader();
     write_dir_entry(&mut image, 5, 0, b"NOTIT   EFI", 0x20, 6, 40);
     for slot in 1..CLUSTER / 32 {
@@ -285,7 +285,7 @@ fn t_fat_11_cluster_chain_followed() {
 }
 
 #[test]
-fn t_fat_12_vec_byte_source_matches_slice() {
+fn u_fat_vec_byte_source_matches_slice() {
     let image = image_with_loader();
     let mut owned = image.clone();
     let mut borrowed: &[u8] = &image;

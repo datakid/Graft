@@ -342,7 +342,7 @@ fn t_gpt_15_protective_mbr() {
 }
 
 #[test]
-fn t_gpt_16_mbr_parse_rejects_no_signature() {
+fn u_gpt_mbr_parse_rejects_no_signature() {
     let buffer = vec![0u8; 512];
     assert_eq!(Mbr::parse(&buffer), Err(GraftError::BadSignature));
     assert!(matches!(
@@ -352,7 +352,7 @@ fn t_gpt_16_mbr_parse_rejects_no_signature() {
 }
 
 #[test]
-fn t_gpt_17_crc32_reference_vectors() {
+fn u_gpt_crc32_reference_vectors() {
     assert_eq!(crc32(b""), 0x0000_0000);
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     assert_eq!(
@@ -362,7 +362,7 @@ fn t_gpt_17_crc32_reference_vectors() {
 }
 
 #[test]
-fn t_gpt_18_guid_derive_stability() {
+fn u_gpt_guid_derive_stability() {
     let seed = [7u8; 32];
     let first: Vec<Guid> = (0..10_000u32)
         .map(|counter| Guid::derive(&seed, counter))

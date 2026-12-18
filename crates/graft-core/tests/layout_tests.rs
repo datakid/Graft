@@ -333,7 +333,7 @@ fn t_plan_11_unsorted_partitions_produce_same_geometry() {
 }
 
 #[test]
-fn t_plan_12_mbr_partitions_are_copied() {
+fn u_plan_mbr_partitions_are_copied() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
@@ -354,7 +354,7 @@ fn t_plan_12_mbr_partitions_are_copied() {
 }
 
 #[test]
-fn t_plan_13_alignment() {
+fn u_plan_alignment() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
@@ -369,7 +369,7 @@ fn t_plan_13_alignment() {
 }
 
 #[test]
-fn t_plan_14_empty_partition_rejected() {
+fn u_plan_empty_partition_rejected() {
     let mut source = win11_source();
     source.partitions[3].last_lba = source.partitions[3].first_lba - 1;
     let destination = disk(1, 1000, 512);
@@ -380,7 +380,7 @@ fn t_plan_14_empty_partition_rejected() {
 }
 
 #[test]
-fn t_plan_15_validate_source_no_esp_is_separate() {
+fn u_plan_validate_source_no_esp_is_separate() {
     let mut source = win11_source();
     source
         .partitions
@@ -389,7 +389,7 @@ fn t_plan_15_validate_source_no_esp_is_separate() {
 }
 
 #[test]
-fn t_plan_16_segments_cover_exactly() {
+fn u_plan_segments_cover_exactly() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
@@ -416,7 +416,7 @@ fn t_plan_16_segments_cover_exactly() {
 }
 
 #[test]
-fn t_plan_17_two_plans_same_seed_identical() {
+fn u_plan_two_plans_same_seed_identical() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let first = build_plan(&source, &destination, &SEED).unwrap();
@@ -428,7 +428,7 @@ fn t_plan_17_two_plans_same_seed_identical() {
 }
 
 #[test]
-fn t_plan_18_writable_ranges_cover_all_partitions() {
+fn u_plan_writable_ranges_cover_all_partitions() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan: LayoutPlan = build_plan(&source, &destination, &SEED).unwrap();
@@ -448,7 +448,7 @@ fn t_plan_18_writable_ranges_cover_all_partitions() {
 }
 
 #[test]
-fn t_plan_19_volume_helpers() {
+fn u_plan_volume_helpers() {
     let mut facts = disk(1, 1000, 512);
     assert!(!facts.has_mounted_volume());
     assert!(!facts.hosts_page_file());
@@ -470,7 +470,7 @@ fn t_plan_19_volume_helpers() {
 }
 
 #[test]
-fn t_plan_20_windows_used_ratio() {
+fn u_plan_windows_used_ratio() {
     let mut source = win11_source();
     source.partitions[2].used_bytes = 0;
     assert!(source.windows_used_ratio_percent().is_none());
