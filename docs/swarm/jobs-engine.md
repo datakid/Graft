@@ -7,7 +7,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-This order replaces the plan's numeric order. E5 is READY and under review, do not touch it until lead.md answers. E4 waits for `K4 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+This order replaces the plan's numeric order. E4 waits for `K4 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
 NOW: E6
 
@@ -35,3 +35,4 @@ NOW: E6
 2026-12-18 initial queue.
 2026-12-18 E1 and E2 DONE and merged to main, see lead.md R1.
 2026-12-18 E3 DONE and merged to main, see lead.md R4. E5 READY, under review. Next: E6.
+2026-12-18 E5 DONE and merged, see lead.md R5. Base E6 on origin/main. Never rebase a READY branch.

@@ -22,6 +22,15 @@ Baseline before every row: audit 14 of 14 pass.
 |---|---|---|---|
 | M1 | `SegmentDigest::matches` returns true | `crates/graft-engine` | `t_verify_01`, `t_verify_02`, `t_verify_03`, `t_verify_06` |
 | M2 | resume serial check disabled with `if false && ...` | `crates/graft-engine/src/runner.rs` | `t_res_03` |
+| B1 | missing store maps to `Unverified` instead of `Failed` | `crates/graft-engine/src/boot.rs` | `m_boot_05_unverifiable_means_not_pass` |
+| B2 | entry count test `!= 1` becomes `== 0` | same | `m_boot_03_bcd_content` |
+| B3 | disk GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B4 | partition GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B5 | source BCD digest change ignored | same | `m_boot_04_source_bcd_untouched` |
+| B6 | loader always reported present | same | `m_boot_02_boot_loader_present` |
+| B7 | unreadable store maps to `BcdReferencesDestination` | same | `m_boot_05_unverifiable_means_not_pass` |
+| B8 | mock ignores the loader flag | `crates/graft-engine/src/mock.rs` | `m_boot_02_boot_loader_present` |
+| B9 | mock digest flag constant true | same | `m_boot_04_source_bcd_untouched` |
 
 ## Open
 
