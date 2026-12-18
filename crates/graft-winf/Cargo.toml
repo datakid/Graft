@@ -11,7 +11,7 @@ graft-core = { workspace = true }
 graft-engine = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
 
 [features]
 default = []
