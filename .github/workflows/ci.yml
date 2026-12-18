@@ -51,7 +51,9 @@ jobs:
           fi
           rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
           echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-      - run: cargo clippy -p ${{ matrix.crate }} --no-deps --all-targets --locked -- -D warnings
+      - name: clippy
+        shell: bash
+        run: bash scripts/ci-run.sh "clippy ${{ matrix.channel }} ${{ matrix.crate }}" cargo clippy -p ${{ matrix.crate }} --no-deps --all-targets --locked -- -D warnings
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.channel }})
@@ -73,9 +75,51 @@ jobs:
           fi
           rustup toolchain install "$TOOLCHAIN" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-      - run: cargo build --workspace --all-targets --locked
+      - name: build
+        shell: bash
+        run: bash scripts/ci-run.sh "build ${{ matrix.os }} ${{ matrix.channel }}" cargo build --workspace --all-targets --locked
       - name: tests
-        run: cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
+        shell: bash
+        run: bash scripts/ci-run.sh "tests ${{ matrix.os }} ${{ matrix.channel }}" cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
+
+  winf:
+    name: winf (windows-2022, ${{ matrix.channel }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [pinned, stable]
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          if [ "${{ matrix.channel }}" = "pinned" ]; then
+            TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          else
+            TOOLCHAIN=stable
+          fi
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: graft-winf tests
+        shell: bash
+        run: bash scripts/ci-run.sh "winf tests ${{ matrix.channel }}" cargo test -p graft-winf --locked --no-fail-fast
+
+  clippy-windows:
+    name: clippy-windows (non-blocking until W2 is DONE)
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal --component clippy
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: clippy graft-winf
+        shell: bash
+        run: bash scripts/ci-run.sh "clippy windows graft-winf" cargo clippy -p graft-winf --no-deps --all-targets --locked -- -D warnings
 
   audit:
     name: audit (style, parity, gates)
