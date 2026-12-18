@@ -1,0 +1,18 @@
+[package]
+name = "graft-winf"
+description = "Windows device layer for GRAFT: the only crate permitted to open a physical disk."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+graft-core = { workspace = true }
+graft-engine = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation"] }
+
+[features]
+default = []
+live-vhd = []

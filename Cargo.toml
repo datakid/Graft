@@ -4,6 +4,7 @@ members = [
     "crates/graft-core",
     "crates/graft-engine",
     "crates/graft-cli",
+    "crates/graft-winf",
 ]
 
 [workspace.package]
@@ -15,9 +16,10 @@ repository = "https://example.invalid/graft"
 authors = ["GRAFT contributors"]
 
 [workspace.dependencies]
-graft-core = { path = "crates/graft-core" }
-graft-engine = { path = "crates/graft-engine" }
+graft-core = { path = "crates/graft-core", version = "0.1.0" }
+graft-engine = { path = "crates/graft-engine", version = "0.1.0" }
 blake3 = "1.5.4"
+windows-sys = { version = "0.59", default-features = false }
 
 [profile.release]
 opt-level = 3
