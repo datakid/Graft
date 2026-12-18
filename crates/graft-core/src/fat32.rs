@@ -153,7 +153,7 @@ fn next_cluster(
 ) -> Result<Option<u32>, GraftError> {
     let entry = source.read_vec(layout.fat_offset(cluster), 4)?;
     let raw = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF;
-    if raw >= 0x0FFF_FFF8 || raw < 2 {
+    if !(2..0x0FFF_FFF8).contains(&raw) {
         Ok(None)
     } else {
         Ok(Some(raw))
