@@ -51,7 +51,7 @@ jobs:
           fi
           rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
           echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-      - run: cargo clippy -p ${{ matrix.crate }} --all-targets --locked -- -D warnings
+      - run: cargo clippy -p ${{ matrix.crate }} --no-deps --all-targets --locked -- -D warnings
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.channel }})

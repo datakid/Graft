@@ -104,7 +104,7 @@ Frozen cross-lane API during Waves 1 and 2: `BlockDevice`, `DeviceInfo`, `Device
 
 ```
 cargo fmt --all --check
-cargo clippy -p <your crate> --all-targets --locked -- -D warnings
+cargo clippy -p <your crate> --no-deps --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
 bash scripts/check-ownership.sh <core|engine|winf>
 ```

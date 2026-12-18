@@ -9,10 +9,11 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle.
 
-NOW: K1
+NOW: P0
 
 | Job | Start here | Done when |
 |---|---|---|
+| P0 | `origin/core/compile-fixes` was started before Wave 0 and must not be rebased. Create `core/k1-k5` from `origin/main` and port by hand. Port as is: `t_gpt_11` fix (K1), `t_plan_20` fix (K3), `t_pol_29` never-loop fix, the FAT32 fixture fixes (K4, class B accepted, `fat32.rs` reader unchanged), `fat32.rs:156` range contains and `RunOutcome` derive Default (K5). Do K2 properly: `layout.rs:378` becomes `N - GPT_RESERVED_SECTORS`, the three assertions in `t_plan_04` use `N - 34` for last usable and `N - 33` for `backup_start`, plus the equal-size acceptance test. Finish K5: `policy.rs:484`. Do not port the compile fixes (already on main) or any edit to `suite_audit.rs` (LEAD file, fixed on main). | `core/k1-k5` READY, core clippy `--no-deps` green, `gpt_tests` `layout_tests` `fat32_tests` `policy_tests` green |
 | K1 | `tests/gpt_tests.rs:230`. Code output `F8 1F 11 D2` is the canonical order of `C12A7328-F81F-11D2-...`. The expected array has `D2 11` at indices 6 and 7. Fix the expected array only. Class B. | `t_gpt_11` green, `src/guid.rs` untouched |
 | K2 | D-01. `src/layout.rs:378` computes `N - 34 - 1`; correct is `N - GPT_RESERVED_SECTORS`. The backup range at `layout.rs:190` already starts at `N - 33`. In `tests/layout_tests.rs:174-190` replace the three `N - 35` with `N - 34` for last usable and `N - 33` for `backup_start`. Add one test: equal-size destination accepts a source whose last partition ends at `N - 34`. Keep T-PLAN-07 green. | `layout_tests` green except `t_plan_20` |
 | K3 | `tests/layout_tests.rs:450`. `win11_source()` already has non-zero `used_bytes`, so `is_none()` is wrong. Set the partition's `used_bytes` to 0 first, then assert `None`; keep the 50 percent assertion. Class B. | `t_plan_20` green |
@@ -21,7 +22,7 @@ NOW: K1
 | K6 | Teeth review of `durability_tests.rs`, `fat32_tests.rs`, `gpt_tests.rs`, `layout_tests.rs`, `policy_tests.rs`: tests that cannot fail (`is_ok()` only, `Err(_) => {}`, constants). Strengthen each. List in notes. | every listed test fails when its code is mutated |
 | K7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. 95 `RENAME` lines in total across both lanes. Yours: `durability_tests.rs` 33, `fat32_tests.rs` 12, `policy_tests.rs` 10, `layout_tests.rs` 9, `gpt_tests.rs` 3, plus T-GPT, T-PLAN, T-POL, T-RES-02/04/06 ids. | zero CORE lines |
 | K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
-| K9 | Feature `live-fat` per SWARM-PLAN. | `REQUEST` to LEAD sent |
+| K9 | Feature `live-fat` per SWARM-PLAN. The fixtures so far are hand-built. Real ESPs use NT lowercase case flags (`bootmgfw.efi` is stored as `BOOTMGFWEFI`) and long names for `Microsoft`. Cover both with `mkfs.fat` and `mcopy` output. | `REQUEST` to LEAD sent |
 
 ## STANDBY
 
@@ -34,3 +35,4 @@ NOW: K1
 ## Log
 
 2026-12-18 initial queue.
+2026-12-18 P0 added after review of core/compile-fixes, see lead.md R2.
