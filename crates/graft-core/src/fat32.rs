@@ -24,7 +24,7 @@ impl ByteSource for &[u8] {
         let slice: &[u8] = self;
         let end = start.checked_add(buffer.len()).ok_or(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 })?;
         if end > slice.len() {
-            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: slice.len().saturating_sub(start) });
+            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: slice.len().saturating_sub(start) as u64 });
         }
         buffer.copy_from_slice(&slice[start..end]);
         Ok(())
@@ -40,7 +40,7 @@ impl ByteSource for Vec<u8> {
         let start = offset as usize;
         let end = start.checked_add(buffer.len()).ok_or(GraftError::ShortRead { wanted: buffer.len() as u64, got: 0 })?;
         if end > self.len() {
-            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: self.len().saturating_sub(start) });
+            return Err(GraftError::ShortRead { wanted: buffer.len() as u64, got: self.len().saturating_sub(start) as u64 });
         }
         buffer.copy_from_slice(&self[start..end]);
         Ok(())
@@ -127,7 +127,7 @@ pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftErr
 fn next_cluster(source: &mut dyn ByteSource, layout: &Fat32Layout, cluster: u32) -> Result<Option<u32>, GraftError> {
     let entry = source.read_vec(layout.fat_offset(cluster), 4)?;
     let raw = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF;
-    if raw >= 0x0FFF_FFF8 || raw < 2 {
+    if !(2..0x0FFF_FFF8).contains(&raw) {
         Ok(None)
     } else {
         Ok(Some(raw))
