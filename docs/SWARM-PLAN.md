@@ -104,7 +104,7 @@ Frozen cross-lane API during Waves 1 and 2: `BlockDevice`, `DeviceInfo`, `Device
 
 ```
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p <your crate> --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
 bash scripts/check-ownership.sh <core|engine|winf>
 ```
@@ -201,7 +201,7 @@ No gate closes in any wave. G3-G13 need physical hardware and a human signature.
 | Job | Proves |
 |---|---|
 | `fmt` | formatting on the pinned toolchain |
-| `clippy` | `-D warnings`, pinned and stable |
+| `clippy` | `-D warnings` per crate, so each lane has its own signal, pinned and stable |
 | `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable, `vector_gate_complete` and `trace_gate_complete` skipped |
 | `audit` | `suite_audit`: no comments, no ignores, parity, no override flags, no network crates, unsafe inventory |
 | `vectors-gate` | `reference_vectors`, non-blocking, summary lists PENDING rows. Gate G1 stays open until zero PENDING |

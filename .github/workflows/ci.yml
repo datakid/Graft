@@ -32,12 +32,13 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
-    name: clippy (${{ matrix.channel }})
+    name: clippy (${{ matrix.channel }}, ${{ matrix.crate }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         channel: [pinned, stable]
+        crate: [graft-core, graft-engine, graft-cli, graft-winf]
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
@@ -50,7 +51,7 @@ jobs:
           fi
           rustup toolchain install "$TOOLCHAIN" --profile minimal --component clippy
           echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo clippy -p ${{ matrix.crate }} --all-targets --locked -- -D warnings
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.channel }})
