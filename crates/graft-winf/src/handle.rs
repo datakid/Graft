@@ -16,6 +16,10 @@ impl Handle {
         Ok(Handle { raw })
     }
 
+    pub(crate) fn raw(&self) -> HANDLE {
+        self.raw
+    }
+
     pub fn close(mut self) -> Result<(), WinError> {
         self.close_once()
     }

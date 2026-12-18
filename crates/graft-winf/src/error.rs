@@ -6,6 +6,7 @@ pub const ERROR_WRITE_PROTECT: u32 = 19;
 pub const ERROR_DEV_NOT_EXIST: u32 = 55;
 pub const ERROR_NO_SUCH_DEVICE: u32 = 433;
 pub const ERROR_DEVICE_NOT_CONNECTED: u32 = 1167;
+pub const ERROR_NOT_ALL_ASSIGNED: u32 = 1300;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WinError {
@@ -63,5 +64,64 @@ impl From<WinError> for DeviceError {
 impl From<AlignError> for DeviceError {
     fn from(error: AlignError) -> DeviceError {
         DeviceError::Io(error.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrivilegeError {
+    NotElevated,
+    PrivilegeNotHeld { privilege: &'static str },
+    Call(WinError),
+}
+
+impl PrivilegeError {
+    pub fn require_elevated(elevated: bool) -> Result<(), PrivilegeError> {
+        if elevated {
+            Ok(())
+        } else {
+            Err(PrivilegeError::NotElevated)
+        }
+    }
+
+    pub fn check_adjust_status(
+        last_error: u32,
+        privilege: &'static str,
+    ) -> Result<(), PrivilegeError> {
+        match last_error {
+            0 => Ok(()),
+            ERROR_NOT_ALL_ASSIGNED => Err(PrivilegeError::PrivilegeNotHeld { privilege }),
+            code => Err(PrivilegeError::Call(WinError::new(
+                "AdjustTokenPrivileges",
+                code,
+                privilege,
+            ))),
+        }
+    }
+}
+
+impl fmt::Display for PrivilegeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PrivilegeError::NotElevated => write!(f, "process is not elevated"),
+            PrivilegeError::PrivilegeNotHeld { privilege } => {
+                write!(f, "privilege {privilege} is not held by the process token")
+            }
+            PrivilegeError::Call(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for PrivilegeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            PrivilegeError::Call(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<WinError> for PrivilegeError {
+    fn from(error: WinError) -> PrivilegeError {
+        PrivilegeError::Call(error)
     }
 }
