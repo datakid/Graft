@@ -56,6 +56,40 @@ fn write_dir_entry(
     image[base + 28..base + 32].copy_from_slice(&size.to_le_bytes());
 }
 
+fn short_name_checksum(name: &[u8; 11]) -> u8 {
+    let mut sum = 0u8;
+    for byte in name {
+        sum = ((sum & 1) << 7).wrapping_add(sum >> 1).wrapping_add(*byte);
+    }
+    sum
+}
+
+fn write_long_name_entry(
+    image: &mut [u8],
+    cluster: u32,
+    slot: usize,
+    text: &str,
+    short: &[u8; 11],
+) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    assert!(units.len() <= 13);
+    let mut padded = [0xFFFFu16; 13];
+    padded[..units.len()].copy_from_slice(&units);
+    if units.len() < 13 {
+        padded[units.len()] = 0;
+    }
+    let base = cluster_offset(cluster) + slot * 32;
+    image[base] = 0x41;
+    image[base + 11] = 0x0F;
+    image[base + 12] = 0;
+    image[base + 13] = short_name_checksum(short);
+    image[base + 26..base + 28].copy_from_slice(&0u16.to_le_bytes());
+    let positions: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+    for (unit, position) in padded.iter().zip(positions) {
+        image[base + position..base + position + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+}
+
 fn image_with_loader() -> Vec<u8> {
     let mut image = vec![0u8; DATA_START + 16 * CLUSTER];
     put_boot_sector(&mut image, 1);
@@ -70,10 +104,11 @@ fn image_with_loader() -> Vec<u8> {
     write_dir_entry(&mut image, 2, 1, b"README  TXT", 0x20, 9, 4);
     image[cluster_offset(2) + 64] = 0x00;
 
-    write_dir_entry(&mut image, 3, 0, b"MICROSO~1  ", 0x10, 4, 0);
-    write_dir_entry(&mut image, 3, 1, b".          ", 0x10, 3, 0);
-    write_dir_entry(&mut image, 3, 2, b"..         ", 0x10, 2, 0);
-    image[cluster_offset(3) + 96] = 0x00;
+    write_long_name_entry(&mut image, 3, 0, "Microsoft", b"MICROS~1   ");
+    write_dir_entry(&mut image, 3, 1, b"MICROS~1   ", 0x10, 4, 0);
+    write_dir_entry(&mut image, 3, 2, b".          ", 0x10, 3, 0);
+    write_dir_entry(&mut image, 3, 3, b"..         ", 0x10, 2, 0);
+    image[cluster_offset(3) + 128] = 0x00;
 
     write_dir_entry(&mut image, 4, 0, b"BOOT       ", 0x10, 5, 0);
     image[cluster_offset(4) + 32] = 0x00;
@@ -228,6 +263,9 @@ fn t_fat_10_file_is_not_a_directory() {
 fn t_fat_11_cluster_chain_followed() {
     let mut image = image_with_loader();
     write_dir_entry(&mut image, 5, 0, b"NOTIT   EFI", 0x20, 6, 40);
+    for slot in 1..CLUSTER / 32 {
+        write_dir_entry(&mut image, 5, slot, b"FILLER  BIN", 0x20, 8, 1);
+    }
     write_fat_entry(&mut image, 5, 7);
     write_fat_entry(&mut image, 7, 0x0FFF_FFFF);
     write_dir_entry(&mut image, 7, 0, b"BOOTMGFWEFI", 0x20, 6, 88);
