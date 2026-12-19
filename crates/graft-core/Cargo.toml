@@ -11,3 +11,4 @@ blake3 = { workspace = true }
 
 [features]
 default = []
+live-fat = []

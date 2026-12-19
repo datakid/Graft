@@ -426,3 +426,128 @@ fn u_fat_long_name_checksum_mismatch_ignored() {
         .unwrap()
         .is_some());
 }
+
+#[cfg(feature = "live-fat")]
+mod live_fat {
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    fn run(program: &str, args: &[&str]) {
+        let status = Command::new(program)
+            .args(args)
+            .env("MTOOLS_SKIP_CHECK", "1")
+            .status()
+            .unwrap_or_else(|error| panic!("{program} did not start: {error}"));
+        assert!(status.success(), "{program} {args:?} failed");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("graft-live-fat-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn path_str(path: &Path) -> &str {
+        path.to_str().unwrap()
+    }
+
+    fn payload() -> Vec<u8> {
+        (0..3000u32).map(|index| (index % 251) as u8).collect()
+    }
+
+    fn build_esp(dir: &Path, filler_files: usize) -> PathBuf {
+        let image = dir.join("esp.img");
+        run(
+            "mkfs.fat",
+            &[
+                "-F",
+                "32",
+                "-s",
+                "1",
+                "-n",
+                "ESP",
+                "-C",
+                path_str(&image),
+                "65536",
+            ],
+        );
+        let target = path_str(&image).to_string();
+        for directory in ["::/EFI", "::/EFI/Microsoft", "::/EFI/Microsoft/Boot"] {
+            run("mmd", &["-i", &target, directory]);
+        }
+        for index in 0..filler_files {
+            let name = format!("filler_number_{index:04}.dat");
+            let file = dir.join(&name);
+            fs::write(&file, b"x").unwrap();
+            run(
+                "mcopy",
+                &[
+                    "-i",
+                    &target,
+                    path_str(&file),
+                    &format!("::/EFI/Microsoft/Boot/{name}"),
+                ],
+            );
+        }
+        let loader = dir.join("bootmgfw.efi");
+        fs::write(&loader, payload()).unwrap();
+        run(
+            "mcopy",
+            &[
+                "-i",
+                &target,
+                path_str(&loader),
+                "::/EFI/Microsoft/Boot/bootmgfw.efi",
+            ],
+        );
+        image
+    }
+
+    #[test]
+    fn u_fat_live_mcopy_esp_reads_loader() {
+        let dir = scratch("plain");
+        let image = build_esp(&dir, 0);
+        let data = fs::read(&image).unwrap();
+        let mut source: &[u8] = &data;
+        let found = find_boot_loader(&mut source).unwrap().expect("loader");
+        assert_eq!(found.size_bytes, 3000);
+        assert!(found.short_name.eq_ignore_ascii_case("BOOTMGFW.EFI"));
+        let layout = parse_layout(&mut source).unwrap();
+        let content = source
+            .read_vec(layout.cluster_offset(found.first_cluster), 3000)
+            .unwrap();
+        assert_eq!(content, payload());
+        assert!(find_path(&mut source, &layout, "efi\\microsoft\\boot")
+            .unwrap()
+            .is_some());
+        assert!(
+            find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\missing.efi")
+                .unwrap()
+                .is_none()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn u_fat_live_mcopy_esp_directory_spans_clusters() {
+        let dir = scratch("chain");
+        let image = build_esp(&dir, 60);
+        let data = fs::read(&image).unwrap();
+        let mut source: &[u8] = &data;
+        let found = find_boot_loader(&mut source).unwrap().expect("loader");
+        assert_eq!(found.size_bytes, 3000);
+        let layout = parse_layout(&mut source).unwrap();
+        assert!(find_path(
+            &mut source,
+            &layout,
+            "EFI\\Microsoft\\Boot\\filler_number_0059.dat"
+        )
+        .unwrap()
+        .is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
