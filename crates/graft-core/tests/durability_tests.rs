@@ -690,3 +690,60 @@ fn t_res_04_untrusted_segment_records() {
     assert_eq!(to_copy, vec![(1, 4096, 4096), (1, 8192, 4096)]);
     assert!(manifest.recorded_but_unverified(1, 4096));
 }
+
+#[test]
+fn u_res_manifest_decode_rejects_each_class() {
+    let digest = "a".repeat(64);
+    let cases = [
+        (format!("1\t0\t4096\t{digest}\n"), "malformed line"),
+        (
+            format!("1\t0\t4096\t{digest}\tv\textra\n"),
+            "malformed line",
+        ),
+        (
+            format!("4294967296\t0\t4096\t{digest}\tv\n"),
+            "bad partition",
+        ),
+        (format!("1\t-1\t4096\t{digest}\tv\n"), "bad offset"),
+        (
+            format!("1\t18446744073709551616\t4096\t{digest}\tv\n"),
+            "bad offset",
+        ),
+        (format!("1\t0\tx\t{digest}\tv\n"), "bad length"),
+        (format!("1\t0\t4096\t{}\tv\n", "a".repeat(63)), "bad digest"),
+        (format!("1\t0\t4096\t{}\tv\n", "a".repeat(65)), "bad digest"),
+        (format!("1\t0\t4096\t{}\tv\n", "g".repeat(64)), "bad digest"),
+        (format!("1\t0\t4096\t{digest}\tx\n"), "bad state"),
+        (
+            format!("1\t18446744073709551615\t1\t{digest}\tv\n"),
+            "segment end overflows",
+        ),
+    ];
+    for (text, needle) in cases {
+        match Manifest::parse(&text) {
+            Err(GraftError::ManifestCorrupt(message)) => {
+                assert!(message.contains(needle), "{message} for {text:?}")
+            }
+            other => panic!("accepted {text:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn u_res_journal_decode_rejects_each_class() {
+    let cases = [
+        ("0\tPreflight\tenter\n", "malformed line"),
+        ("x\tPreflight\tenter\t\n", "bad sequence"),
+        ("-1\tPreflight\tenter\t\n", "bad sequence"),
+        ("18446744073709551616\tPreflight\tenter\t\n", "bad sequence"),
+        ("1\tPreflight\tenter\t\n", "sequence gap"),
+    ];
+    for (text, needle) in cases {
+        match Journal::parse(text) {
+            Err(GraftError::JournalCorrupt(message)) => {
+                assert!(message.contains(needle), "{message} for {text:?}")
+            }
+            other => panic!("accepted {text:?}: {other:?}"),
+        }
+    }
+}
