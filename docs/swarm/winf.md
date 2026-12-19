@@ -13,3 +13,10 @@ READY: winf/w8-safety 39c8f14 STACKED winf/w2-privilege
 REQUEST: lead: job winf-live for tests/volume_live_tests.rs: create and format a VHD with diskpart, assign a drive letter, export GRAFT_LIVE_VHD_LETTER=<letter>, run cargo test -p graft-winf --locked --features live-vhd; the tests fail when the variable is missing
 DONE: W5
 READY: winf/w5-volume 21aba53 STACKED winf/w8-safety
+REQUEST: lead: winf-live also exports GRAFT_LIVE_VHD_DISK=<disk index of the attached VHD> and GRAFT_LIVE_VHD_BYTES=<its size in bytes> for tests/disk_live_tests.rs; the tests fail when they are missing
+BLOCKED: W3b page_file and hibernation_file — WINF-CONTRACT names GetSystemFileCacheSize, which is not a page file API, and EnumPageFilesW needs the Win32_System_ProcessStatus feature, which is not in the section 8 list — need decision: add that feature, or detect pagefile.sys and swapfile.sys at the volume root
+BLOCKED: W3b encrypted — WINF-CONTRACT names FSCTL_GET_ENCRYPTION or BitLocker WMI, neither reports BitLocker without COM — need decision: read the volume boot sector and test for the -FVE-FS- signature at byte 3, or approve the windows crate
+BLOCKED: W3b storage_spaces member detection — only the BusTypeSpaces virtual disk is detected, no Storage Spaces partition type GUID could be confirmed from Microsoft documentation — need the GUID or a method
+REQUEST: lead: confirm three W3 choices: an absent serial becomes the empty string, which guarded.rs already refuses; only ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED from IOCTL_STORAGE_PREDICT_FAILURE mean not flagged; BusTypeAta and BusTypeAtapi map to Sata
+DONE: W3
+READY: winf/w3-disk 7a7dc6a STACKED winf/w5-volume
