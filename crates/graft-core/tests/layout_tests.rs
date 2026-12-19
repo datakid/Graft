@@ -2,8 +2,12 @@ use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
     VolumeFacts,
 };
+use graft_core::gpt::GptHeader;
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
-use graft_core::layout::{build_plan, validate_source, LayoutPlan, PlanError};
+use graft_core::layout::{
+    backup_entries_lba, build_plan, gpt_entry_sectors, gpt_reserved_sectors, validate_source,
+    LayoutPlan, PlanError,
+};
 use graft_core::policy::{evaluate, Code, Request};
 use std::collections::BTreeMap;
 
@@ -544,4 +548,73 @@ fn u_plan_windows_used_ratio() {
     assert_eq!(source.windows_used_ratio_percent(), Some(50));
     source.partitions[2].used_bytes = source.partitions[2].byte_len(512);
     assert_eq!(source.windows_used_ratio_percent(), Some(100));
+}
+
+fn read_vector(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/vectors")
+        .join(name);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn u_plan_gpt_geometry_by_sector_size() {
+    assert_eq!(gpt_entry_sectors(512), 32);
+    assert_eq!(gpt_entry_sectors(4096), 4);
+    assert_eq!(gpt_reserved_sectors(512), 34);
+    assert_eq!(gpt_reserved_sectors(4096), 6);
+    assert_eq!(backup_entries_lba(262144, 512), 262111);
+    assert_eq!(backup_entries_lba(32768, 4096), 32763);
+}
+
+#[test]
+fn u_plan_4096_geometry_matches_sgdisk_vector() {
+    let vector = GptHeader::parse(&read_vector("gpt_header_4096.hex")).unwrap();
+    let mut source = win11_source();
+    source.disk = disk(0, 1, 4096);
+    source.disk.capacity_bytes = 32768 * 4096;
+    source.partitions = vec![
+        partition(
+            0,
+            PartitionKind::Esp,
+            256,
+            511,
+            "EFI System Partition",
+            "FAT32",
+        ),
+        partition(
+            1,
+            PartitionKind::Msr,
+            512,
+            767,
+            "Microsoft reserved partition",
+            "",
+        ),
+        partition(
+            2,
+            PartitionKind::Windows,
+            768,
+            2047,
+            "Basic data partition",
+            "NTFS",
+        ),
+    ];
+    source.windows_partition_index = 2;
+    let mut destination = disk(1, 1, 4096);
+    destination.capacity_bytes = 32768 * 4096;
+    let plan = build_plan(&source, &destination, &SEED).unwrap();
+    assert_eq!(plan.destination_sectors, 32768);
+    assert_eq!(plan.first_usable_lba, vector.first_usable_lba);
+    assert_eq!(plan.first_usable_lba, 6);
+    assert_eq!(plan.last_usable_lba, vector.last_usable_lba);
+    assert_eq!(plan.last_usable_lba, 32762);
+    assert_eq!(backup_entries_lba(32768, 4096), 32763);
+    assert_eq!(vector.backup_lba, 32767);
+    let ranges = plan.writable_ranges();
+    assert!(ranges.contains(&(4096, 5 * 4096)));
+    assert!(ranges.contains(&(32763 * 4096, 5 * 4096)));
 }
