@@ -102,14 +102,6 @@ fn only_code(decision: &Decision) -> Code {
     decision.findings[0].code
 }
 
-fn refusals_of(decision: &Decision) -> Vec<Code> {
-    decision
-        .refusals()
-        .iter()
-        .map(|finding| finding.code)
-        .collect()
-}
-
 fn warnings_of(decision: &Decision) -> Vec<Code> {
     decision
         .warnings()
