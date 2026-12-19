@@ -32,3 +32,7 @@ REQUEST: engine: t_boot_01 passes on any check list without BootLoaderPresent pl
 REQUEST: engine: t_res_01 tests phase names with contains, order and Snapshot are not checked; assert the exact ordered enter and exit sequence
 REQUEST: engine: t_res_02 asserts destroyed true after a full run only; assert it is false in the journal prefix before PartitionTable
 REQUEST: engine: t_res_07 passes when segments_verified and segments_total are both zero; assert segments_total is above zero and every manifest record is verified
+DONE: S1 (eight requests above)
+DONE: S2 boundary triples for R05, R12, W04, W06, W09
+DONE: S3 sweeps, found and fixed protective MBR size (minus one)
+READY: core/s3-sweeps afb1a98 STACKED core/s2-boundaries STACKED core/s1-review STACKED core/k9-live-fat
