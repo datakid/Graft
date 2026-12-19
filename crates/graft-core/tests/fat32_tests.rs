@@ -323,9 +323,11 @@ fn u_fat_cluster_outside_fat_rejected() {
     );
 }
 
+type GeometryCase = (&'static str, Box<dyn Fn(&mut Vec<u8>)>, GraftError);
+
 #[test]
 fn u_fat_geometry_classes_rejected() {
-    let cases: [(&str, Box<dyn Fn(&mut Vec<u8>)>, GraftError); 8] = [
+    let cases: [GeometryCase; 8] = [
         (
             "zero sectors per cluster",
             Box::new(|image| image[13] = 0),
