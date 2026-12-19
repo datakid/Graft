@@ -258,7 +258,11 @@ fn u_vec_every_captured_row_matches_its_recorded_sha256() {
         if vector.provenance == "PENDING" {
             continue;
         }
-        let bytes = vector_bytes(&vector.kind);
+        let bytes = if vector.kind == "guid_pairs" {
+            fs::read(fixture("vectors").join("guid_pairs.txt")).expect("guid_pairs.txt")
+        } else {
+            vector_bytes(&vector.kind)
+        };
         assert_eq!(
             sha256_hex(&bytes),
             vector.sha256,
@@ -267,7 +271,7 @@ fn u_vec_every_captured_row_matches_its_recorded_sha256() {
         );
         captured += 1;
     }
-    assert_eq!(captured, 7);
+    assert_eq!(captured, 8);
 }
 
 #[test]
@@ -431,4 +435,23 @@ fn u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes() {
             *unique_text
         );
     }
+}
+
+#[test]
+fn u_vec_fifty_diskpart_disk_guids_match_graft_text_for_the_same_bytes() {
+    let text = fs::read_to_string(fixture("vectors").join("guid_pairs.txt")).expect("pairs file");
+    let mut seen = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let (wire_hex, printed) = line.split_once('\t').expect("tab separated pair");
+        assert_eq!(wire_hex.len(), 32);
+        let mut wire = [0u8; 16];
+        for (index, byte) in wire.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&wire_hex[index * 2..index * 2 + 2], 16).expect("hex");
+        }
+        let parsed = Guid::from_bytes(wire);
+        assert_eq!(parsed.to_braced_string(), printed);
+        assert_eq!(Guid::parse(printed).expect("diskpart text parses"), parsed);
+        seen.insert(printed.to_string());
+    }
+    assert_eq!(seen.len(), 50);
 }
