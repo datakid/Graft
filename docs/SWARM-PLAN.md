@@ -86,6 +86,8 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-03 | CI proves two toolchains: the pinned one in `rust-toolchain.toml` and `stable`, plus the declared MSRV. If your sandbox cannot install the pinned one, use `RUSTUP_TOOLCHAIN=stable` locally. A CI failure on the pinned one is yours to fix. |
 | D-04 | Formatting is default rustfmt, no `rustfmt.toml`. Run `cargo fmt -p <your crate>` only. |
 | D-05 | Windows dependencies allowed: `windows-sys` 0.59 only, features limited to the list in section 8. A `windows` crate for VSS is requested at Wave 3. |
+| D-06 | The protective MBR Graft writes matches what Windows writes for a GPT disk: type `EE`, start LBA 1, `SizeInLBA` is `0xFFFFFFFF` at every disk size, start CHS `00 02 00`, end CHS `FF FF FF`, boot code and disk signature zero. Evidence: `fixtures/vectors/protective_mbr.hex` from diskpart, size field `FFFFFFFF` on a 262144 sector disk. Today `Mbr::build_protective` writes `N` below 2^32 sectors, which matches neither Windows nor the UEFI value `N - 1`. |
+| D-07 | GPT geometry follows the sector size. Entry sectors `E = 16384 / sector_size` (32 for 512, 4 for 4096). First usable LBA `2 + E`, last usable LBA `N - (2 + E)`, backup entry array at `N - 1 - E`, backup region the last `1 + E` sectors. For 512 this is D-01 unchanged. Evidence: `gpt_header_512` from Windows (34 and `N - 34`) and `gpt_header_4096` from sgdisk (6 and `N - 6`). Today the planner and `runner.rs:124` use 34 and 33 at every sector size. |
 
 ## 5. Ownership
 
