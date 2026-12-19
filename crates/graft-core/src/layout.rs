@@ -3,7 +3,18 @@ use crate::facts::{DiskFacts, SourceFacts, SourcePartition};
 use crate::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 
 pub const ALIGNMENT_BYTES: u64 = 1024 * 1024;
-pub const GPT_RESERVED_SECTORS: u64 = 34;
+
+pub fn gpt_entry_sectors(sector_size: u32) -> u64 {
+    16384u64.checked_div(sector_size as u64).unwrap_or(0)
+}
+
+pub fn gpt_reserved_sectors(sector_size: u32) -> u64 {
+    2 + gpt_entry_sectors(sector_size)
+}
+
+pub fn backup_entries_lba(total_sectors: u64, sector_size: u32) -> u64 {
+    total_sectors.saturating_sub(1 + gpt_entry_sectors(sector_size))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanError {
@@ -180,15 +191,16 @@ impl LayoutPlan {
         let sector = self.sector_size as u64;
         let mut ranges = Vec::with_capacity(self.partitions.len() + 4);
         ranges.push((0, sector));
-        ranges.push((sector, 33 * sector));
+        let table_sectors = 1 + gpt_entry_sectors(self.sector_size as u32);
+        ranges.push((sector, table_sectors * sector));
         for partition in &self.partitions {
             ranges.push((
                 partition.first_lba * sector,
                 partition.byte_len(self.sector_size),
             ));
         }
-        let backup_start = self.destination_sectors.saturating_sub(33);
-        ranges.push((backup_start * sector, 33 * sector));
+        let backup_start = backup_entries_lba(self.destination_sectors, self.sector_size as u32);
+        ranges.push((backup_start * sector, table_sectors * sector));
         ranges.sort_by_key(|range| range.0);
         ranges
     }
@@ -369,13 +381,14 @@ pub fn build_plan(
     }
     let sector_size = destination.sector_size as u64;
     let destination_sectors = destination.capacity_bytes / sector_size;
-    if destination_sectors <= GPT_RESERVED_SECTORS * 2 {
+    let reserved_sectors = gpt_reserved_sectors(destination.sector_size);
+    if destination_sectors <= reserved_sectors * 2 {
         return Err(PlanError::InsufficientCapacity {
-            required: GPT_RESERVED_SECTORS * 2,
+            required: reserved_sectors * 2,
             available: destination_sectors,
         });
     }
-    let last_usable_lba = destination_sectors - GPT_RESERVED_SECTORS;
+    let last_usable_lba = destination_sectors - reserved_sectors;
     let required_extent_bytes = (source.last_used_lba() + 1) * sector_size;
     if required_extent_bytes > destination.capacity_bytes {
         return Err(PlanError::InsufficientCapacity {
@@ -384,7 +397,7 @@ pub fn build_plan(
         });
     }
     let alignment_sectors = ALIGNMENT_BYTES / sector_size;
-    let first_usable_lba = GPT_RESERVED_SECTORS;
+    let first_usable_lba = reserved_sectors;
     let disk_guid = Guid::derive(seed, 0);
     let mut partitions = Vec::with_capacity(source.partitions.len());
     let mut cursor = align_up(first_usable_lba, alignment_sectors.max(1));
