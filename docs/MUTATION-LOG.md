@@ -41,6 +41,10 @@ Baseline before every row: audit 14 of 14 pass.
 | C3 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `t_gpt_11_guid_wire_order`, `t_gpt_12_guid_text_parity`, `t_gpt_18_guid_derive_stability` |
 | C4 | zero used bytes no longer gives `None` | `crates/graft-core/src/facts.rs` | `t_plan_20_windows_used_ratio` |
 | C5 | long name entries no longer parsed | `crates/graft-core/src/fat32.rs` | `t_fat_02_boot_loader_found`, `t_fat_09_cache_of_paths_is_exact`, `t_fat_11_cluster_chain_followed` |
+| F1 | Verify removed from the resumable phases | `crates/graft-core/src/journal.rs` | `t_res_14_every_boundary_classified`, `t_res_16_resume_phases_are_exact_set` |
+| F2 | destroyed flag starts true | same | `t_res_15_destroyed_flag_recorded` |
+| F3 | `Phase::next` skips a phase | same | `t_res_17_phase_next_chain` |
+| F4 | R03 raised together with R02 | `crates/graft-core/src/policy.rs` | `t_pol_03_mounted_volume` |
 
 ## Winf tests
 
@@ -55,6 +59,27 @@ Baseline before every row: audit 14 of 14 pass.
 | D7 | mutable view one byte short | `crates/graft-winf/src/align.rs` | `u_align_writes_are_visible_through_the_shared_view_and_stay_in_bounds` |
 | D8 | allocation not zeroed | same | same |
 | D9 | zero length accepted | same | `u_align_buffer_is_never_empty`, `u_align_whole_sector_check_returns_the_sector_count` |
+
+## Engine snapshot
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| S1 | drop no longer releases the snapshot | `crates/graft-engine/src/snapshot.rs` | `m_snap_04_snapshot_release_on_every_path` |
+| S2 | extent read from the raw disk | same | `u_snap_reads_route_by_extent`, `u_snap_snapshot_read_error_never_falls_back` |
+| S3 | extent read one byte too far | same | `u_snap_reads_route_by_extent` |
+| S4 | write succeeds | same | `u_snap_source_is_read_only` |
+| S5 | source reports writable | same | `u_snap_source_is_read_only` |
+| S6 | undersized snapshot accepted | same | `u_snap_undersized_snapshot_device_released_and_refused` |
+| S7 | read straddling the extent start goes to the raw disk | same | `u_snap_reads_route_by_extent` |
+| S8 | explicit release then drop releases twice | same | `m_snap_04_snapshot_release_on_every_path` |
+| S9 | timeout message loses VSS | same | `m_snap_03_snapshot_timeout` |
+
+## Vectors
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| V1 | FAT32 reserved sector count read from the wrong offset | `crates/graft-core/src/fat32.rs` | `u_vec_windows_fat32_boot_sector_parses_to_the_recorded_layout` |
+| V2 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes` |
 
 ## Open
 
