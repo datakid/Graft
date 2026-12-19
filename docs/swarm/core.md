@@ -21,3 +21,6 @@ READY: core/k7-trace cb8e2f3
 BLOCKED: GPT entry names and FAT long names with unpaired UTF-16 surrogates decode lossily, so a name is not copied verbatim — need decision: reject with a new error, or keep lossy
 DONE: K8 (stacked on core/k7-trace) negative tests for truncated, oversize, overflow, bad CRC, bad geometry, loops in gpt, mbr, fat32, manifest, journal; Fat32Corrupt added to GraftError
 READY: core/k8-harden b749c51
+REQUEST: lead: CI job for feature live-fat on ubuntu, needs apt packages dosfstools and mtools, command cargo test -p graft-core --features live-fat --test fat32_tests live
+DONE: K9 (stacked on core/k8-harden) live-fat feature, two tests on real mkfs.fat and mcopy output cover NT lowercase flags, the long name for Microsoft and a directory chain
+READY: core/k9-live-fat f7a2eba
