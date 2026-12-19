@@ -21,3 +21,5 @@ DONE: E6 snapshot.rs SnapshotProvider, SnapshotError, SnapshotBackedSource, Mock
 READY: engine/e6-snapshot 42a66ba
 DONE: E7 part 2: journal persisted per record (class A, was written once at the end); RunConfig.failpoint, classify_journal, resume_gate, recorded_verdict, lock.rs RunLock; t_res_01, 03, 05 x2, 07 (10 phases x Enter and Exit), 08 x3, 09, 10; 14 mutations each fail a named test; cli resume_command is not wired to resume_gate yet, that is E8
 READY: engine/e7-trace dd52966 STACKED on engine/e4-esp
+DONE: E8 part 1 cli resume_command uses resume_gate and recorded_verdict_text; u_cli_resume_* x11; eight mutations each fail a named test; part 2 waits for W6 and W7
+READY: engine/e8-resume d38e853 STACKED on engine/e7-trace
