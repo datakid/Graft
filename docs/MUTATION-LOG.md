@@ -79,7 +79,7 @@ Baseline before every row: audit 14 of 14 pass.
 | Id | Mutation | Where | Failed |
 |---|---|---|---|
 | V1 | FAT32 reserved sector count read from the wrong offset | `crates/graft-core/src/fat32.rs` | `u_vec_windows_fat32_boot_sector_parses_to_the_recorded_layout` |
-| V2 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes` |
+| V2 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes`, `u_vec_fifty_diskpart_disk_guids_match_graft_text_for_the_same_bytes` |
 
 ## Open
 
