@@ -1,6 +1,7 @@
 use graft_core::fat32::parse_layout;
 use graft_core::mbr::Mbr;
 use graft_core::{GptEntry, GptHeader, GptTable, Guid};
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -201,7 +202,10 @@ fn sha256_hex(data: &[u8]) -> String {
             state[index] = state[index].wrapping_add(v[index]);
         }
     }
-    state.iter().map(|word| format!("{word:08x}")).collect()
+    state.iter().fold(String::new(), |mut text, word| {
+        write!(text, "{word:08x}").expect("write to a string");
+        text
+    })
 }
 
 fn vector_bytes(kind: &str) -> Vec<u8> {
