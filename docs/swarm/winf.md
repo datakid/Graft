@@ -20,3 +20,8 @@ BLOCKED: W3b storage_spaces member detection — only the BusTypeSpaces virtual 
 REQUEST: lead: confirm three W3 choices: an absent serial becomes the empty string, which guarded.rs already refuses; only ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED from IOCTL_STORAGE_PREDICT_FAILURE mean not flagged; BusTypeAta and BusTypeAtapi map to Sata
 DONE: W3
 READY: winf/w3-disk 7a7dc6a STACKED winf/w5-volume
+BLOCKED: W4b w_io_01 on a 4096 byte sector device — diskpart creates 512 byte sector VHDs only and the live tests cover 512 — need decision: winf-live creates a 4096 sector VHD and exports GRAFT_LIVE_VHD4K_DISK, or the case is dropped
+BLOCKED: W4b w_io_05 device removal mid write — needs a disposable VHD that the test detaches with diskpart, without breaking the shared test VHD — need decision: winf-live exports GRAFT_LIVE_VHD_DISPOSABLE_FILE=<vhd path> and GRAFT_LIVE_VHD_DISPOSABLE_DISK=<disk index>
+REQUEST: lead: open_destination refuses an empty serial; if a diskpart VHD reports no serial, every live destination test fails with EmptySerial — confirm the VHD serial from the first winf-live run, or tell me how a test disk should be identified
+DONE: W4
+READY: winf/w4-device 1526646 STACKED winf/w3-disk
