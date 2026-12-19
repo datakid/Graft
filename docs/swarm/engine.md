@@ -8,3 +8,4 @@ DONE: E3 all class B, each fails under mutation: t_verify_01 (flip was overwritt
 READY: engine/e3-teeth 9953d35
 DONE: E5 stacked on engine/e3-teeth, merge that first; boot.rs BootWriter, BootReadBack, BootError, boot_checks_from_read_back, MockBootWriter; m_boot_01..05; eight mutations of the mapping and mock each fail a named test
 READY: engine/e5-boot e6a9c66
+DONE: E2b runner.rs DeviceWindow impl elides the lifetime (class A, lint); fmt, clippy graft-engine and graft-cli, tests, ownership all exit 0 on stable
