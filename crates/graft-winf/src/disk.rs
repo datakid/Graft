@@ -44,7 +44,7 @@ pub struct DiskIdentity {
     pub smart_flagged: bool,
 }
 
-fn physical_drive_path(index: u32) -> String {
+pub(crate) fn physical_drive_path(index: u32) -> String {
     format!(r"\\.\PhysicalDrive{index}")
 }
 
@@ -107,7 +107,10 @@ fn parsed<T>(context: &'static str, outcome: Result<T, ParseError>) -> Result<T,
 
 pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
+    identity_from_handle(index, &handle)
+}
 
+pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskIdentity, WinError> {
     let property = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceProperty,
         QueryType: PropertyStandardQuery,
@@ -116,7 +119,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let descriptor = parsed(
         "IOCTL_STORAGE_QUERY_PROPERTY",
         parse_device_descriptor(&query(
-            &handle,
+            handle,
             IOCTL_STORAGE_QUERY_PROPERTY,
             Some(&property),
             SMALL_BUFFER,
@@ -134,7 +137,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let geometry = parsed(
         "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
         parse_geometry(&query::<()>(
-            &handle,
+            handle,
             IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
             None,
             SMALL_BUFFER,
@@ -144,7 +147,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let capacity_bytes = parsed(
         "IOCTL_DISK_GET_LENGTH_INFO",
         parse_length_info(&query::<()>(
-            &handle,
+            handle,
             IOCTL_DISK_GET_LENGTH_INFO,
             None,
             size_of::<i64>(),
@@ -154,7 +157,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let partition_style = parsed(
         "IOCTL_DISK_GET_PARTITION_INFO_EX",
         parse_disk_partition_style(&query::<()>(
-            &handle,
+            handle,
             IOCTL_DISK_GET_PARTITION_INFO_EX,
             None,
             SMALL_BUFFER,
@@ -168,7 +171,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
         let layout = parsed(
             "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
             parse_drive_layout(&query_growing(
-                &handle,
+                handle,
                 IOCTL_DISK_GET_DRIVE_LAYOUT_EX,
                 "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
             )?),
@@ -177,7 +180,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     };
 
     let read_only = match query::<()>(
-        &handle,
+        handle,
         IOCTL_DISK_IS_WRITABLE,
         None,
         0,
@@ -189,7 +192,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     };
 
     let smart_flagged = match query::<()>(
-        &handle,
+        handle,
         IOCTL_STORAGE_PREDICT_FAILURE,
         None,
         SMALL_BUFFER,

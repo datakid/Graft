@@ -125,3 +125,55 @@ impl From<WinError> for PrivilegeError {
         PrivilegeError::Call(error)
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenError {
+    Win(WinError),
+    EmptySerial,
+    SerialMismatch { expected: String, actual: String },
+}
+
+pub fn check_serial(expected: &str, actual: &str) -> Result<(), OpenError> {
+    let expected = expected.trim();
+    let actual = actual.trim();
+    if expected.is_empty() || actual.is_empty() {
+        return Err(OpenError::EmptySerial);
+    }
+    if expected != actual {
+        return Err(OpenError::SerialMismatch {
+            expected: expected.to_string(),
+            actual: actual.to_string(),
+        });
+    }
+    Ok(())
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OpenError::Win(error) => write!(f, "{error}"),
+            OpenError::EmptySerial => write!(f, "a disk without a serial cannot be identified"),
+            OpenError::SerialMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "serial mismatch: expected {expected}, disk reports {actual}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for OpenError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            OpenError::Win(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<WinError> for OpenError {
+    fn from(error: WinError) -> OpenError {
+        OpenError::Win(error)
+    }
+}

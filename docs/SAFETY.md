@@ -112,6 +112,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/privilege.rs` | Token query and adjustment | Privilege not restored, wrong token access mask | 6 |
 | `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control | Locking or dismounting the wrong volume, automount left disabled, find handle leak | 6 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
+| `graft-winf/src/device.rs` | Positioned reads, writes and flush on the physical handle, 1 of the 4 blocks is in a live test | Transfer length passed to the driver larger than the aligned scratch buffer, write through a source handle | 4 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 

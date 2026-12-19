@@ -2,6 +2,8 @@
 
 pub mod align;
 #[cfg(windows)]
+pub mod device;
+#[cfg(windows)]
 pub mod disk;
 pub mod error;
 #[cfg(windows)]
@@ -18,8 +20,10 @@ pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
 #[cfg(windows)]
+pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
+#[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
-pub use error::{PrivilegeError, WinError};
+pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
 #[cfg(windows)]
