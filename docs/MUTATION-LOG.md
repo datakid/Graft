@@ -1,0 +1,88 @@
+# Mutation log
+
+Owner: LEAD. Each row is a change made to a scratch copy of main, the test run, and what failed. The copy was restored and compared to main after every row. A row with no failing test is a hole and gets a job.
+
+Toolchain: stable, separate `CARGO_TARGET_DIR` per scratch copy so no stale test binary is reused.
+
+## Gate scanners
+
+| Id | Mutation | Where | Run | Failed |
+|---|---|---|---|---|
+| A1 | trailing `// note` appended | `crates/graft-core/src/guid.rs` | `cargo test -p graft-core --test suite_audit` | `audit_01_no_code_comments_in_sources` |
+| A2 | `[dependencies.surf]` table added | `crates/graft-cli/Cargo.toml` | same, without `--locked` because the lockfile changes | `audit_13_no_network_crates_in_manifest` |
+| A3 | `Code::W01` added to the refusal arm | `crates/graft-core/src/policy.rs:141` | same | `audit_08_refusal_severity_partition_is_exact` |
+| A4 | `const PROBE: &str = "--force";` appended | `crates/graft-cli/src/lib.rs` | same | `audit_07_no_override_flags_exist` |
+| A5 | `fn t_pol_99_bogus` added | `crates/graft-core/tests/policy_tests.rs` | `cargo test -p graft-core --test traceability` | `trace_gate_complete`, rename count 95 to 96 |
+
+Baseline before every row: audit 14 of 14 pass.
+
+## Engine tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| M1 | `SegmentDigest::matches` returns true | `crates/graft-engine` | `t_verify_01`, `t_verify_02`, `t_verify_03`, `t_verify_06` |
+| M2 | resume serial check disabled with `if false && ...` | `crates/graft-engine/src/runner.rs` | `t_res_03` |
+| B1 | missing store maps to `Unverified` instead of `Failed` | `crates/graft-engine/src/boot.rs` | `m_boot_05_unverifiable_means_not_pass` |
+| B2 | entry count test `!= 1` becomes `== 0` | same | `m_boot_03_bcd_content` |
+| B3 | disk GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B4 | partition GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B5 | source BCD digest change ignored | same | `m_boot_04_source_bcd_untouched` |
+| B6 | loader always reported present | same | `m_boot_02_boot_loader_present` |
+| B7 | unreadable store maps to `BcdReferencesDestination` | same | `m_boot_05_unverifiable_means_not_pass` |
+| B8 | mock ignores the loader flag | `crates/graft-engine/src/mock.rs` | `m_boot_02_boot_loader_present` |
+| B9 | mock digest flag constant true | same | `m_boot_04_source_bcd_untouched` |
+
+## Core tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| C1 | last usable LBA back to `N - 35` | `crates/graft-core/src/layout.rs` | `t_plan_04_gpt_reservations`, `u_plan_equal_size_destination_accepts_end_at_last_usable` |
+| C2 | last usable LBA `N - 33` | same | same two |
+| C3 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `t_gpt_11_guid_wire_order`, `t_gpt_12_guid_text_parity`, `t_gpt_18_guid_derive_stability` |
+| C4 | zero used bytes no longer gives `None` | `crates/graft-core/src/facts.rs` | `t_plan_20_windows_used_ratio` |
+| C5 | long name entries no longer parsed | `crates/graft-core/src/fat32.rs` | `t_fat_02_boot_loader_found`, `t_fat_09_cache_of_paths_is_exact`, `t_fat_11_cluster_chain_followed` |
+| F1 | Verify removed from the resumable phases | `crates/graft-core/src/journal.rs` | `t_res_14_every_boundary_classified`, `t_res_16_resume_phases_are_exact_set` |
+| F2 | destroyed flag starts true | same | `t_res_15_destroyed_flag_recorded` |
+| F3 | `Phase::next` skips a phase | same | `t_res_17_phase_next_chain` |
+| F4 | R03 raised together with R02 | `crates/graft-core/src/policy.rs` | `t_pol_03_mounted_volume` |
+
+## Winf tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| D1 | maximum sector size 8192 | `crates/graft-winf/src/align.rs` | `u_align_unsupported_sector_sizes_are_refused` |
+| D2 | partial sector length accepted | same | `u_align_partial_sector_lengths_are_refused`, `u_align_whole_sector_check_returns_the_sector_count` |
+| D3 | round up adds a whole sector | same | `u_align_round_up_overflow_edges`, `u_align_round_up_reaches_the_next_whole_sector` |
+| D4 | buffer alignment 512 | same | `u_align_every_buffer_address_is_4096_aligned` |
+| D5 | write protect code 20 | `crates/graft-winf/src/error.rs` | `u_error_win32_codes_are_the_published_values`, `u_error_write_protect_becomes_read_only`, `u_error_codes_adjacent_to_the_mapped_ones_are_not_mapped` |
+| D6 | no such device code unmapped | same | `u_error_vanished_device_codes_become_disconnected_with_the_full_message` |
+| D7 | mutable view one byte short | `crates/graft-winf/src/align.rs` | `u_align_writes_are_visible_through_the_shared_view_and_stay_in_bounds` |
+| D8 | allocation not zeroed | same | same |
+| D9 | zero length accepted | same | `u_align_buffer_is_never_empty`, `u_align_whole_sector_check_returns_the_sector_count` |
+
+## Engine snapshot
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| S1 | drop no longer releases the snapshot | `crates/graft-engine/src/snapshot.rs` | `m_snap_04_snapshot_release_on_every_path` |
+| S2 | extent read from the raw disk | same | `u_snap_reads_route_by_extent`, `u_snap_snapshot_read_error_never_falls_back` |
+| S3 | extent read one byte too far | same | `u_snap_reads_route_by_extent` |
+| S4 | write succeeds | same | `u_snap_source_is_read_only` |
+| S5 | source reports writable | same | `u_snap_source_is_read_only` |
+| S6 | undersized snapshot accepted | same | `u_snap_undersized_snapshot_device_released_and_refused` |
+| S7 | read straddling the extent start goes to the raw disk | same | `u_snap_reads_route_by_extent` |
+| S8 | explicit release then drop releases twice | same | `m_snap_04_snapshot_release_on_every_path` |
+| S9 | timeout message loses VSS | same | `m_snap_03_snapshot_timeout` |
+
+## Vectors
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| V1 | FAT32 reserved sector count read from the wrong offset | `crates/graft-core/src/fat32.rs` | `u_vec_windows_fat32_boot_sector_parses_to_the_recorded_layout` |
+| V2 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes` |
+
+## Open
+
+| Id | Gap | Owner |
+|---|---|---|
+| none | | |

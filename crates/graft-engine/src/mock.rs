@@ -1,5 +1,11 @@
+use crate::boot::{BootError, BootReadBack, BootWriter};
 use crate::device::{BlockDevice, DeviceError, DeviceInfo};
+use crate::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
+use graft_core::facts::PartitionKind;
+use graft_core::guid::Guid;
+use graft_core::layout::LayoutPlan;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 const PAGE: u64 = 4096;
 const MAX_FILL_BYTES: u64 = 8 * 1024 * 1024;
@@ -228,5 +234,222 @@ impl BlockDevice for MockDevice {
     fn flush(&mut self) -> Result<(), DeviceError> {
         self.flushes += 1;
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MockBootStore {
+    Readable,
+    Unreadable,
+    Missing,
+}
+
+#[derive(Debug)]
+pub struct MockBootWriter {
+    store: MockBootStore,
+    files_installed: bool,
+    loader_installed: bool,
+    entries: Vec<(Guid, Guid)>,
+    entry_target: Option<(Guid, Guid)>,
+    source_bcd: Vec<u8>,
+    source_bcd_baseline: Vec<u8>,
+}
+
+impl MockBootWriter {
+    pub fn new() -> MockBootWriter {
+        MockBootWriter {
+            store: MockBootStore::Readable,
+            files_installed: false,
+            loader_installed: true,
+            entries: Vec::new(),
+            entry_target: None,
+            source_bcd: b"source-bcd".to_vec(),
+            source_bcd_baseline: b"source-bcd".to_vec(),
+        }
+    }
+
+    pub fn with_store(mut self, store: MockBootStore) -> MockBootWriter {
+        self.store = store;
+        self
+    }
+
+    pub fn without_loader(mut self) -> MockBootWriter {
+        self.loader_installed = false;
+        self
+    }
+
+    pub fn with_entry_target(mut self, disk: Guid, partition: Guid) -> MockBootWriter {
+        self.entry_target = Some((disk, partition));
+        self
+    }
+
+    pub fn tamper_source_bcd(&mut self) {
+        self.source_bcd.push(0x01);
+    }
+
+    pub fn windows_entry_count(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+impl Default for MockBootWriter {
+    fn default() -> MockBootWriter {
+        MockBootWriter::new()
+    }
+}
+
+impl BootWriter for MockBootWriter {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let has_esp = plan
+            .partitions
+            .iter()
+            .any(|partition| partition.kind == PartitionKind::Esp);
+        if !has_esp {
+            return Err(BootError::Install("plan has no ESP".to_string()));
+        }
+        self.files_installed = true;
+        Ok(())
+    }
+
+    fn register_firmware_entry(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        if !self.files_installed {
+            return Err(BootError::Install("boot files not installed".to_string()));
+        }
+        let windows = plan
+            .partitions
+            .iter()
+            .find(|partition| partition.kind == PartitionKind::Windows)
+            .ok_or_else(|| BootError::Install("plan has no Windows partition".to_string()))?;
+        let target = self
+            .entry_target
+            .unwrap_or((plan.disk_guid, windows.new_unique_guid));
+        self.entries.push(target);
+        Ok(())
+    }
+
+    fn read_back(&mut self) -> Result<BootReadBack, BootError> {
+        match self.store {
+            MockBootStore::Missing => Err(BootError::StoreMissing(
+                "destination BCD store absent".to_string(),
+            )),
+            MockBootStore::Unreadable => Err(BootError::StoreUnreadable(
+                "destination BCD store access denied".to_string(),
+            )),
+            MockBootStore::Readable => {
+                let (disk, partition) = self
+                    .entries
+                    .first()
+                    .copied()
+                    .unwrap_or((Guid::ZERO, Guid::ZERO));
+                Ok(BootReadBack {
+                    windows_entry_count: self.entries.len(),
+                    device_disk_guid: disk,
+                    device_partition_guid: partition,
+                    loader_present: self.files_installed && self.loader_installed,
+                    source_bcd_digest_unchanged: self.source_bcd == self.source_bcd_baseline,
+                })
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MockSnapshotFault {
+    None,
+    CreateFails(String),
+    WriterFails(String),
+    CreationDelay(Duration),
+}
+
+#[derive(Debug)]
+pub struct MockSnapshotProvider {
+    fault: MockSnapshotFault,
+    device_fault: MockFault,
+    extent_len: u64,
+    sector_size: u32,
+    fill: u8,
+    created: u64,
+    live: Vec<String>,
+    release_calls: u64,
+}
+
+impl MockSnapshotProvider {
+    pub fn new(extent_len: u64, sector_size: u32, fill: u8) -> MockSnapshotProvider {
+        MockSnapshotProvider {
+            fault: MockSnapshotFault::None,
+            device_fault: MockFault::None,
+            extent_len,
+            sector_size,
+            fill,
+            created: 0,
+            live: Vec::new(),
+            release_calls: 0,
+        }
+    }
+
+    pub fn with_fault(mut self, fault: MockSnapshotFault) -> MockSnapshotProvider {
+        self.fault = fault;
+        self
+    }
+
+    pub fn with_device_fault(mut self, fault: MockFault) -> MockSnapshotProvider {
+        self.device_fault = fault;
+        self
+    }
+
+    pub fn created_count(&self) -> u64 {
+        self.created
+    }
+
+    pub fn live_count(&self) -> usize {
+        self.live.len()
+    }
+
+    pub fn release_calls(&self) -> u64 {
+        self.release_calls
+    }
+}
+
+impl SnapshotProvider for MockSnapshotProvider {
+    type Device = MockDevice;
+
+    fn create(&mut self, timeout: Duration) -> Result<SnapshotSet<MockDevice>, SnapshotError> {
+        match &self.fault {
+            MockSnapshotFault::None => {}
+            MockSnapshotFault::CreateFails(message) => {
+                return Err(SnapshotError::CreateFailed(message.clone()));
+            }
+            MockSnapshotFault::WriterFails(writer) => {
+                return Err(SnapshotError::WriterFailed {
+                    writer: writer.clone(),
+                    message: "writer reported a failed state".to_string(),
+                });
+            }
+            MockSnapshotFault::CreationDelay(delay) => {
+                if *delay > timeout {
+                    return Err(SnapshotError::Timeout(timeout));
+                }
+            }
+        }
+        self.created += 1;
+        let id = format!("snapshot-{}", self.created);
+        let mut device = MockDevice::new("snapshot", &id, self.extent_len, self.sector_size)
+            .with_fault(self.device_fault);
+        device.fill(self.fill);
+        self.live.push(id.clone());
+        Ok(SnapshotSet { id, device })
+    }
+
+    fn release(&mut self, id: &str) -> Result<(), SnapshotError> {
+        self.release_calls += 1;
+        match self.live.iter().position(|live| live == id) {
+            Some(position) => {
+                self.live.remove(position);
+                Ok(())
+            }
+            None => Err(SnapshotError::ReleaseFailed(format!(
+                "snapshot {id} is not live"
+            ))),
+        }
     }
 }

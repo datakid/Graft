@@ -1,18 +1,25 @@
+use graft_core::error::GraftError;
 use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
-use graft_core::layout::build_plan;
-use graft_core::verdict::Verdict;
-use graft_engine::device::{BlockDevice, DeviceInfo};
+use graft_core::layout::{build_plan, LayoutPlan, PlanError};
+use graft_core::verdict::{BootCheck, RunOutcome, Verdict};
+use graft_engine::boot::{boot_checks_from_read_back, BootError, BootWriter};
+use graft_engine::device::{BlockDevice, DeviceError, DeviceInfo};
 use graft_engine::guarded::GuardedWriter;
-use graft_engine::mock::{MockDevice, MockFault};
+use graft_engine::mock::{
+    MockBootStore, MockBootWriter, MockDevice, MockFault, MockSnapshotFault, MockSnapshotProvider,
+};
 use graft_engine::run;
 use graft_engine::runner::{
     check_boot_configuration, classify_resume, compare_table, environment_text,
-    read_partition_table, write_partition_table, RunConfig,
+    read_partition_table, write_partition_table, RunConfig, RunReport,
 };
+use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::verify::DigestAccumulator;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::Duration;
 
 const SEED: [u8; 32] = [0x77u8; 32];
 
@@ -119,6 +126,16 @@ fn devices() -> (MockDevice, MockDevice, graft_core::layout::LayoutPlan) {
     (source, destination, plan)
 }
 
+fn io_message(result: Result<RunReport, GraftError>) -> String {
+    match result {
+        Err(GraftError::Io(message)) => message,
+        other => panic!(
+            "expected GraftError::Io, got {:?}",
+            other.map(|report| report.verdict)
+        ),
+    }
+}
+
 fn config() -> RunConfig {
     RunConfig {
         run_id: "test".to_string(),
@@ -175,12 +192,8 @@ fn t_copy_03_unaligned_chunk_rejected() {
     let mut settings = config();
     settings.chunk_bytes = 513;
     let result = run(&plan, &mut source, &mut destination, &settings, None, None);
-    assert!(result.is_err());
-    let error = result.unwrap_err().to_string();
-    assert!(
-        error.contains("unaligned") || error.contains("Unsupported"),
-        "got {error}"
-    );
+    let message = io_message(result);
+    assert!(message.contains("unaligned access"), "got {message}");
 }
 
 #[test]
@@ -192,7 +205,8 @@ fn t_copy_04_short_write_detected() {
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let result = run(&plan, &mut source, &mut destination, &config(), None, None);
-    assert!(result.is_err(), "short write must not be swallowed");
+    let message = io_message(result);
+    assert!(message.contains("short write"), "got {message}");
 }
 
 #[test]
@@ -204,7 +218,8 @@ fn t_copy_05_write_failure_aborts() {
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let result = run(&plan, &mut source, &mut destination, &config(), None, None);
-    assert!(result.is_err());
+    let message = io_message(result);
+    assert!(message.contains("mock write failure"), "got {message}");
 }
 
 #[test]
@@ -245,25 +260,31 @@ fn t_copy_07_memory_chunk_bound() {
 fn t_copy_08_zero_length_partition_rejected_before_copy() {
     let mut facts = source_facts();
     facts.partitions[3].last_lba = facts.partitions[3].first_lba - 1;
-    assert!(build_plan(&facts, &destination_disk(), &SEED).is_err());
+    assert_eq!(
+        build_plan(&facts, &destination_disk(), &SEED).err(),
+        Some(PlanError::EmptyPartition { index: 3 })
+    );
 }
 
 #[test]
 fn t_verify_01_single_bit_corruption_detected() {
-    let (mut source, mut destination, plan) = devices();
-    let token = None;
-    let mut settings = config();
-    settings.typed_serial = "DST0001".to_string();
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let windows = plan
         .partitions
         .iter()
         .find(|p| p.kind == PartitionKind::Windows)
         .unwrap();
-    destination.corrupt(windows.first_lba * 512 + 2048);
-    let report = run(&plan, &mut source, &mut destination, &settings, token, None);
-    if let Ok(report) = report {
-        assert_ne!(report.verdict, Verdict::Pass);
-    }
+    let flipped = windows.first_lba * 512 + 2048;
+    let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+        .with_fault(MockFault::BitFlipAt(flipped));
+    let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    source.fill(0x41);
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert_eq!(report.outcome.mismatches.len(), 1);
+    let mismatch = &report.outcome.mismatches[0];
+    assert_eq!(mismatch.partition, windows.source_index);
 }
 
 #[test]
@@ -309,7 +330,10 @@ fn t_verify_04_table_crc_checked_on_destination() {
         plan.partitions.len()
     );
     destination.corrupt(1024);
-    assert!(read_partition_table(&mut destination, plan.sector_size).is_err());
+    assert!(matches!(
+        read_partition_table(&mut destination, plan.sector_size),
+        Err(GraftError::EntriesCrc { .. })
+    ));
     let _ = source;
 }
 
@@ -320,13 +344,23 @@ fn t_verify_05_table_equality_field_by_field() {
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
     let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
-    assert!(compare_table(&plan, &table).is_ok());
+    assert_eq!(compare_table(&plan, &table), Ok(()));
     let mut tampered = table.clone();
     tampered.entries[0].attributes ^= 1;
-    assert!(compare_table(&plan, &tampered).is_err());
+    assert_eq!(
+        compare_table(&plan, &tampered),
+        Err(GraftError::DestinationTableMismatch(
+            "partition 0 attributes".to_string()
+        ))
+    );
     let mut fewer = table.clone();
     fewer.entries[2] = graft_core::gpt::GptEntry::unused();
-    assert!(compare_table(&plan, &fewer).is_err());
+    assert_eq!(
+        compare_table(&plan, &fewer),
+        Err(GraftError::DestinationTableMismatch(
+            "expected 4 partitions, found 3".to_string()
+        ))
+    );
     let _ = source;
 }
 
@@ -352,7 +386,8 @@ fn t_verify_07_read_error_is_not_success() {
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let result = run(&plan, &mut source, &mut destination, &config(), None, None);
-    assert!(result.is_err() || result.unwrap().verdict != Verdict::Pass);
+    let message = io_message(result);
+    assert!(message.contains("mock read error"), "got {message}");
 }
 
 #[test]
@@ -389,7 +424,10 @@ fn t_write_04_guarded_writer_rejects_unarmed() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     let result = writer.write(&mut destination, 0, &[0u8; 512]);
-    assert!(result.is_err());
+    assert_eq!(
+        result,
+        Err(GraftError::Refused(vec!["writer not armed".to_string()]))
+    );
     assert_eq!(destination.stats().0, 0);
     let _ = source;
 }
@@ -401,8 +439,12 @@ fn t_write_05_out_of_plan_rejected() {
     writer.arm("DST0001").unwrap();
     let gap = plan.partitions.last().unwrap().last_lba * 512 + 512 * 4096;
     let result = writer.write(&mut destination, gap, &vec![0u8; 512]);
-    assert!(
-        result.is_err(),
+    assert_eq!(
+        result,
+        Err(GraftError::OutOfPlan {
+            offset: gap,
+            len: 512
+        }),
         "unallocated destination area must be refused"
     );
     assert_eq!(destination.stats().0, 0);
@@ -416,7 +458,13 @@ fn t_write_06_source_serial_equals_destination_refused() {
     let mut writer = GuardedWriter::new(&plan, "SRC0001", "SRC0001");
     writer.arm("SRC0001").unwrap();
     let result = writer.write(&mut destination, 0, &[0u8; 512]);
-    assert!(result.is_err(), "R01 must block writes at the writer");
+    assert_eq!(
+        result,
+        Err(GraftError::Refused(vec![
+            "R01 destination resolves to source disk".to_string()
+        ])),
+        "R01 must block writes at the writer"
+    );
     assert_eq!(destination.stats().0, 0);
 }
 
@@ -426,7 +474,13 @@ fn t_write_07_unaligned_write_refused() {
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     let result = writer.write(&mut destination, 0, &[0u8; 100]);
-    assert!(result.is_err());
+    assert_eq!(
+        result,
+        Err(GraftError::Unaligned {
+            requested: 0,
+            alignment: 512
+        })
+    );
     assert_eq!(destination.stats().0, 0);
     let _ = source;
 }
@@ -651,16 +705,26 @@ fn t_res_02_destroyed_event_present() {
 
 #[test]
 fn t_res_03_resume_refused_on_serial_change() {
-    let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    let mut journal = report.journal.clone();
+    let mut journal = graft_core::journal::Journal::new();
+    for phase in graft_core::journal::Phase::ORDERED
+        .iter()
+        .take_while(|p| **p != graft_core::journal::Phase::Copy)
+    {
+        journal.append(*phase, graft_core::journal::Event::Enter, "");
+        journal.append(*phase, graft_core::journal::Event::Exit, "");
+    }
     journal.append(
         graft_core::journal::Phase::Copy,
         graft_core::journal::Event::Enter,
         "",
     );
-    let result = classify_resume(&journal, "OTHER", "DST0001");
-    assert!(result.is_err());
+    assert_eq!(
+        classify_resume(&journal, "OTHER", "DST0001"),
+        Err(GraftError::DestinationChanged {
+            expected: "DST0001".to_string(),
+            found: "OTHER".to_string()
+        })
+    );
 }
 
 #[test]
@@ -681,7 +745,12 @@ fn t_res_04_resume_requires_resumable_phase() {
         "",
     );
     let result = classify_resume(&journal, "DST0001", "DST0001");
-    assert!(result.is_err());
+    assert_eq!(
+        result,
+        Err(GraftError::Aborted(
+            "phase PartitionTable is not resumable; a full re-run is required".to_string()
+        ))
+    );
     let _ = report;
 }
 
@@ -714,7 +783,12 @@ fn t_res_06_resume_after_completion_refused() {
         journal.append(phase, graft_core::journal::Event::Exit, "");
     }
     let result = classify_resume(&journal, "DST0001", "DST0001");
-    assert!(result.is_err());
+    assert_eq!(
+        result,
+        Err(GraftError::Aborted(
+            "run already recorded as complete".to_string()
+        ))
+    );
     let _ = report;
 }
 
@@ -740,25 +814,60 @@ fn t_env_01_environment_text_contains_serials() {
 #[test]
 fn t_device_01_alignment_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
-    assert!(device.check_alignment(0, 512).is_ok());
-    assert!(device.check_alignment(1, 512).is_err());
-    assert!(device.check_alignment(0, 100).is_err());
-    assert!(device.check_alignment(512, 1024).is_ok());
+    assert_eq!(device.check_alignment(0, 512), Ok(()));
+    assert_eq!(
+        device.check_alignment(1, 512),
+        Err(DeviceError::Unaligned {
+            offset: 1,
+            len: 512,
+            alignment: 512
+        })
+    );
+    assert_eq!(
+        device.check_alignment(0, 100),
+        Err(DeviceError::Unaligned {
+            offset: 0,
+            len: 100,
+            alignment: 512
+        })
+    );
+    assert_eq!(device.check_alignment(512, 1024), Ok(()));
 }
 
 #[test]
 fn t_device_02_bounds_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
-    assert!(device.check_bounds(0, 4096).is_ok());
-    assert!(device.check_bounds(0, 4608).is_err());
-    assert!(device.check_bounds(4096, 512).is_err());
-    assert!(device.check_bounds(u64::MAX, 512).is_err());
+    assert_eq!(device.check_bounds(0, 4096), Ok(()));
+    assert_eq!(
+        device.check_bounds(0, 4608),
+        Err(DeviceError::OutOfRange {
+            offset: 0,
+            len: 4608,
+            capacity: 4096
+        })
+    );
+    assert_eq!(
+        device.check_bounds(4096, 512),
+        Err(DeviceError::OutOfRange {
+            offset: 4096,
+            len: 512,
+            capacity: 4096
+        })
+    );
+    assert_eq!(
+        device.check_bounds(u64::MAX, 512),
+        Err(DeviceError::OutOfRange {
+            offset: u64::MAX,
+            len: 512,
+            capacity: 4096
+        })
+    );
 }
 
 #[test]
 fn t_device_03_read_only_refuses_write() {
     let mut device = MockDevice::new("x", "S", 4096, 512).read_only();
-    assert!(device.write_at(0, &[0u8; 512]).is_err());
+    assert_eq!(device.write_at(0, &[0u8; 512]), Err(DeviceError::ReadOnly));
 }
 
 #[test]
@@ -767,7 +876,10 @@ fn t_device_04_disconnect_mid_write() {
         MockDevice::new("x", "S", 64 * 1024, 512).with_fault(MockFault::DisconnectAfter(4096));
     device.write_at(0, &vec![0u8; 8192]).unwrap();
     let result = device.write_at(8192, &vec![0u8; 512]);
-    assert!(result.is_err());
+    assert_eq!(
+        result,
+        Err(DeviceError::Disconnected("mock device removed".to_string()))
+    );
     let info: &DeviceInfo = device.info();
     assert_eq!(info.sector_size, 512);
 }
@@ -778,4 +890,453 @@ fn t_device_05_flush_counted() {
     device.flush().unwrap();
     device.flush().unwrap();
     assert_eq!(device.stats().2, 2);
+}
+
+fn windows_guid(plan: &LayoutPlan) -> Guid {
+    plan.partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap()
+        .new_unique_guid
+}
+
+fn configured_writer(writer: MockBootWriter, plan: &LayoutPlan, entries: usize) -> MockBootWriter {
+    let mut writer = writer;
+    writer.install_boot_files(plan).unwrap();
+    for _ in 0..entries {
+        writer.register_firmware_entry(plan).unwrap();
+    }
+    writer
+}
+
+fn check_kinds(checks: &[(BootCheck, String)]) -> Vec<BootCheck> {
+    checks.iter().map(|(check, _)| *check).collect()
+}
+
+fn verdict_of(checks: Vec<(BootCheck, String)>) -> Verdict {
+    RunOutcome {
+        segments_total: 1,
+        segments_verified: 1,
+        boot_checks: checks,
+        ..RunOutcome::default()
+    }
+    .verdict()
+}
+
+#[test]
+fn m_boot_01_boot_entry() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = MockBootWriter::new();
+    assert_eq!(
+        writer.register_firmware_entry(&plan),
+        Err(BootError::Install("boot files not installed".to_string()))
+    );
+    assert_eq!(writer.windows_entry_count(), 0);
+    writer.install_boot_files(&plan).unwrap();
+    writer.register_firmware_entry(&plan).unwrap();
+    assert_eq!(writer.windows_entry_count(), 1);
+    let read_back = writer.read_back().unwrap();
+    assert_eq!(read_back.windows_entry_count, 1);
+    assert_eq!(read_back.device_disk_guid, plan.disk_guid);
+    assert_eq!(read_back.device_partition_guid, windows_guid(&plan));
+}
+
+#[test]
+fn m_boot_02_boot_loader_present() {
+    let (_source, _destination, plan) = devices();
+    let mut present = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, present.read_back());
+    assert!(check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+    let mut absent = configured_writer(MockBootWriter::new().without_loader(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, absent.read_back());
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+    assert!(checks.contains(&(
+        BootCheck::Failed,
+        "bootmgfw.efi absent from destination ESP".to_string()
+    )));
+    assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+#[test]
+fn m_boot_03_bcd_content() {
+    let (_source, _destination, plan) = devices();
+    let mut exact = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, exact.read_back());
+    assert_eq!(
+        check_kinds(&checks),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination
+        ]
+    );
+    assert_eq!(verdict_of(checks), Verdict::Pass);
+
+    let other_disk = Guid::derive(&SEED, 900);
+    let other_partition = Guid::derive(&SEED, 901);
+    let cases = [
+        (
+            configured_writer(
+                MockBootWriter::new().with_entry_target(other_disk, windows_guid(&plan)),
+                &plan,
+                1,
+            ),
+            "is not destination disk",
+        ),
+        (
+            configured_writer(
+                MockBootWriter::new().with_entry_target(plan.disk_guid, other_partition),
+                &plan,
+                1,
+            ),
+            "is not destination partition",
+        ),
+        (
+            configured_writer(MockBootWriter::new(), &plan, 2),
+            "expected exactly 1 Windows entry, found 2",
+        ),
+        (
+            configured_writer(MockBootWriter::new(), &plan, 0),
+            "expected exactly 1 Windows entry, found 0",
+        ),
+    ];
+    for (mut writer, reason) in cases {
+        let checks = boot_checks_from_read_back(&plan, writer.read_back());
+        assert_eq!(
+            check_kinds(&checks),
+            vec![BootCheck::BootLoaderPresent, BootCheck::Failed],
+            "{reason}"
+        );
+        assert!(checks[1].1.contains(reason), "{}", checks[1].1);
+        assert_eq!(verdict_of(checks), Verdict::Fail);
+    }
+}
+
+#[test]
+fn m_boot_04_source_bcd_untouched() {
+    let (_source, _destination, plan) = devices();
+    let mut untouched = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, untouched.read_back());
+    assert!(!check_kinds(&checks).contains(&BootCheck::Failed));
+    let mut tampered = configured_writer(MockBootWriter::new(), &plan, 1);
+    tampered.tamper_source_bcd();
+    let checks = boot_checks_from_read_back(&plan, tampered.read_back());
+    assert_eq!(
+        check_kinds(&checks),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination,
+            BootCheck::Failed
+        ]
+    );
+    assert_eq!(checks[2].1, "source BCD digest changed");
+    assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+#[test]
+fn m_boot_05_unverifiable_means_not_pass() {
+    let (_source, _destination, plan) = devices();
+    let mut unreadable = configured_writer(
+        MockBootWriter::new().with_store(MockBootStore::Unreadable),
+        &plan,
+        1,
+    );
+    let checks = boot_checks_from_read_back(&plan, unreadable.read_back());
+    assert_eq!(check_kinds(&checks), vec![BootCheck::Unverified]);
+    assert_eq!(
+        checks[0].1,
+        "boot store unreadable: destination BCD store access denied"
+    );
+    let verdict = verdict_of(checks);
+    assert_eq!(verdict, Verdict::Incomplete);
+    assert_eq!(verdict.exit_code(), 3);
+
+    let mut missing = configured_writer(
+        MockBootWriter::new().with_store(MockBootStore::Missing),
+        &plan,
+        1,
+    );
+    let checks = boot_checks_from_read_back(&plan, missing.read_back());
+    assert_eq!(check_kinds(&checks), vec![BootCheck::Failed]);
+    assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+const RAW_FILL: u8 = 0x41;
+const SNAPSHOT_FILL: u8 = 0x53;
+
+fn windows_extent() -> (u64, u64) {
+    let facts = source_facts();
+    let windows = facts
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    (windows.first_lba * 512, windows.sector_len() * 512)
+}
+
+fn snapshot_provider() -> MockSnapshotProvider {
+    let (_, length) = windows_extent();
+    MockSnapshotProvider::new(length, 512, SNAPSHOT_FILL)
+}
+
+fn open_source<'a>(
+    provider: &'a mut MockSnapshotProvider,
+    raw: &'a mut MockDevice,
+) -> Result<SnapshotBackedSource<'a, MockSnapshotProvider, MockDevice>, GraftError> {
+    let (start, length) = windows_extent();
+    SnapshotBackedSource::open(provider, raw, start, length, Duration::from_secs(30))
+}
+
+fn refused(message: &str) -> GraftError {
+    GraftError::Refused(vec![message.to_string()])
+}
+
+#[test]
+fn m_snap_02_snapshot_failure_is_fatal() {
+    let (mut raw, destination, _plan) = devices();
+    let mut provider = snapshot_provider().with_fault(MockSnapshotFault::CreateFails(
+        "VSS service is not running".to_string(),
+    ));
+    let result = open_source(&mut provider, &mut raw);
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "VSS snapshot creation failed: VSS service is not running"
+        ))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a snapshot failure");
+    assert_eq!(destination.stats().0, 0);
+    assert_eq!(provider.created_count(), 0);
+    assert_eq!(provider.live_count(), 0);
+}
+
+#[test]
+fn m_snap_03_snapshot_timeout() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(5)));
+    let (start, length) = windows_extent();
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        start,
+        length,
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        result.err(),
+        Some(refused("VSS snapshot creation exceeded timeout of 1 s"))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a snapshot timeout");
+    assert_eq!(provider.live_count(), 0);
+
+    let mut within =
+        snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(1)));
+    let opened =
+        SnapshotBackedSource::open(&mut within, &mut raw, start, length, Duration::from_secs(1));
+    assert!(opened.is_ok());
+}
+
+#[test]
+fn m_snap_04_snapshot_release_on_every_path() {
+    let (mut raw, _destination, plan) = devices();
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
+        let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+        assert_ne!(report.verdict, Verdict::Pass);
+        source.release().unwrap();
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let source = open_source(&mut provider, &mut raw).unwrap();
+        assert_eq!(source.snapshot_id(), "snapshot-1");
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut failing = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+            .with_fault(MockFault::FailAllWritesAfter(3 * 1024 * 1024));
+        let result = run(&plan, &mut source, &mut failing, &config(), None, None);
+        assert!(result.is_err());
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
+        let token = graft_engine::device::CancelToken::new();
+        token.cancel();
+        let report = run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            Some(&token),
+            None,
+        )
+        .unwrap();
+        assert_eq!(report.verdict, Verdict::Aborted);
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let _source = open_source(&mut provider, &mut raw).unwrap();
+        panic!("induced panic while the snapshot is live");
+    }));
+    assert!(outcome.is_err());
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+}
+
+#[test]
+fn m_snap_05_writer_failure() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::WriterFails("NTFS Writer".to_string()));
+    let result = open_source(&mut provider, &mut raw);
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "VSS writer NTFS Writer failed: writer reported a failed state"
+        ))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a writer failure");
+    assert_eq!(provider.live_count(), 0);
+}
+
+fn probe(offset: u64, length: usize) -> (Vec<u8>, u64) {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut buffer = vec![0u8; length];
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        source.read_at(offset, &mut buffer).unwrap();
+    }
+    (buffer, raw.stats().1)
+}
+
+fn expected_raw(offset: u64, length: usize) -> Vec<u8> {
+    let mut reference = MockDevice::new("reference", "REF0001", 64 * 1024 * 1024, 512);
+    reference.fill(RAW_FILL);
+    let mut buffer = vec![0u8; length];
+    reference.read_at(offset, &mut buffer).unwrap();
+    buffer
+}
+
+fn expected_snapshot(offset: u64, length: usize) -> Vec<u8> {
+    let (_, extent) = windows_extent();
+    let mut reference = MockDevice::new("reference", "REF0002", extent, 512);
+    reference.fill(SNAPSHOT_FILL);
+    let mut buffer = vec![0u8; length];
+    reference.read_at(offset, &mut buffer).unwrap();
+    buffer
+}
+
+#[test]
+fn u_snap_reads_route_by_extent() {
+    let (start, length) = windows_extent();
+    assert_ne!(expected_raw(start, 512), expected_snapshot(0, 512));
+    assert_ne!(expected_raw(start - 512, 512), expected_snapshot(0, 512));
+
+    let (inside, raw_reads) = probe(start, 512);
+    assert_eq!(inside, expected_snapshot(0, 512));
+    assert_eq!(raw_reads, 0);
+
+    let (last_inside, raw_reads) = probe(start + length - 512, 512);
+    assert_eq!(last_inside, expected_snapshot(length - 512, 512));
+    assert_eq!(raw_reads, 0);
+
+    let (before, raw_reads) = probe(start - 512, 512);
+    assert_eq!(before, expected_raw(start - 512, 512));
+    assert_eq!(raw_reads, 1);
+
+    let (after, raw_reads) = probe(start + length, 512);
+    assert_eq!(after, expected_raw(start + length, 512));
+    assert_eq!(raw_reads, 1);
+
+    let (straddle, raw_reads) = probe(start - 512, 1024);
+    assert_eq!(straddle[..512], expected_raw(start - 512, 512)[..]);
+    assert_eq!(straddle[512..], expected_snapshot(0, 512)[..]);
+    assert_eq!(raw_reads, 1);
+
+    let (straddle_end, raw_reads) = probe(start + length - 512, 1024);
+    assert_eq!(
+        straddle_end[..512],
+        expected_snapshot(length - 512, 512)[..]
+    );
+    assert_eq!(straddle_end[512..], expected_raw(start + length, 512)[..]);
+    assert_eq!(raw_reads, 1);
+}
+
+#[test]
+fn u_snap_snapshot_read_error_never_falls_back() {
+    let (start, _length) = windows_extent();
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider().with_device_fault(MockFault::ReadErrorAt(0));
+    let mut buffer = vec![0u8; 512];
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let result = source.read_at(start, &mut buffer);
+        assert_eq!(result, Err(DeviceError::Io("mock read error".to_string())));
+    }
+    assert_eq!(raw.stats().1, 0);
+    assert_eq!(buffer, vec![0u8; 512]);
+}
+
+#[test]
+fn u_snap_source_is_read_only() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut source = open_source(&mut provider, &mut raw).unwrap();
+    assert_eq!(source.write_at(0, &[0u8; 512]), Err(DeviceError::ReadOnly));
+    assert!(!source.info().writable);
+    assert_eq!(source.info().serial, "SRC0001");
+    assert_eq!(source.info().capacity_bytes, 64 * 1024 * 1024);
+}
+
+#[test]
+fn u_snap_extent_outside_disk_refused_before_create() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        60 * 1024 * 1024,
+        10 * 1024 * 1024,
+        Duration::from_secs(30),
+    );
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "Windows extent 62914560+10485760 lies outside the source disk"
+        ))
+    );
+    assert_eq!(provider.created_count(), 0);
+}
+
+#[test]
+fn u_snap_undersized_snapshot_device_released_and_refused() {
+    let (mut raw, _destination, _plan) = devices();
+    let (start, length) = windows_extent();
+    let mut provider = MockSnapshotProvider::new(length - 512, 512, SNAPSHOT_FILL);
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        start,
+        length,
+        Duration::from_secs(30),
+    );
+    let message = format!(
+        "snapshot device holds {} bytes, Windows extent needs {length}",
+        length - 512
+    );
+    assert_eq!(result.err(), Some(refused(&message)));
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
 }

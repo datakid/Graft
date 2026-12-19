@@ -107,6 +107,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | Location | Purpose | Risk |
 |---|---|---|
 | `graft-winf/src/ffi.rs` | Win32 imports | Signature drift against the SDK |
+| `graft-winf/src/align.rs` | Aligned allocation and slice views | Layout mismatch on free, view longer than the allocation |
 | `graft-winf/src/handle.rs` | Raw handle close | Double close, use after close |
 | `graft-winf/src/disk.rs` | `DeviceIoControl` layout queries | Buffer sizing errors |
 | `graft-winf/src/io.rs` | Overlapped sector I/O | Buffer alignment, length errors |

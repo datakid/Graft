@@ -1,0 +1,66 @@
+Captured by .github/workflows/vectors-capture.yml run 50449576935. Bytes are stored as hexadecimal text in this directory, one file per kind in reference-vectors.tsv.
+
+windows
+os Microsoft Windows Server 2022 Datacenter 10.0.20348 build 20348
+image win22 20261213.394.1
+disk number 2 sector size 512 sectors 262144
+tool diskpart 10.0.20348.1 (WinBuild.160101.0800)
+
+diskpart detail disk
+Disk ID: {7EF2DBAE-F306-4234-964F-D9F3F8012991}
+
+Get-Partition, GptType and Guid per partition
+1 {c12a7328-f81f-11d2-ba4b-00a0c93ec93b} {7695e065-7181-46a5-b221-1869e2704817}
+2 {e3c9e316-0b5c-4db8-817d-f92df00215ae} {95d6f3b2-73d0-46ed-8d1f-0d7e2ea9d506}
+3 {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} {196827ac-1f81-459c-b20d-a378981efcb1}
+
+diskpart list partition
+Partition ###  Type              Size     Offset
+  -------------  ----------------  -------  -------
+  Partition 1    System             100 MB    64 KB
+  Partition 2    Reserved            16 MB   100 MB
+* Partition 3    Primary             11 MB   116 MB
+
+linux
+tool GPT fdisk (sgdisk) version 1.0.10
+os Ubuntu 24.04.5 LTS kernel 7.0.0-1020-azure
+image ubuntu24 20261129.29.1
+loop sector size 4096, image 128 MiB; plain file 512 byte sectors, image 64 MiB
+utf16 name expected: Données Ünïcode 数据
+
+sgdisk 4096 byte sector disk
+Creating new GPT entries in memory.
+Warning: The kernel is still using the old partition table.
+The new table will be used at the next reboot or after you
+run partprobe(8) or kpartx(8)
+The operation has completed successfully.
+Disk /dev/loop0: 32768 sectors, 128.0 MiB
+Sector size (logical/physical): 4096/4096 bytes
+Disk identifier (GUID): FD52BC7F-F0EC-4587-833C-26D90011E129
+Partition table holds up to 128 entries
+Main partition table begins at sector 2 and ends at sector 5
+First usable sector is 6, last usable sector is 32762
+Partitions will be aligned on 256-sector boundaries
+Total free space is 250 sectors (1000.0 KiB)
+
+Number  Start (sector)    End (sector)  Size       Code  Name
+   1             256            8447   32.0 MiB    EF00  EFI System
+   2            8448           32762   95.0 MiB    8300  Data
+
+sgdisk utf-16 name disk
+Creating new GPT entries in memory.
+Warning: The kernel is still using the old partition table.
+The new table will be used at the next reboot or after you
+run partprobe(8) or kpartx(8)
+The operation has completed successfully.
+Disk disk512.img 131072 sectors, 64.0 MiB
+Sector size (logical): 512 bytes
+Disk identifier (GUID): 29B53081-6AC3-4DC4-B61C-C77C9A8EE6C9
+Partition table holds up to 128 entries
+Main partition table begins at sector 2 and ends at sector 33
+First usable sector is 34, last usable sector is 131038
+Partitions will be aligned on 2048-sector boundaries
+Total free space is 98237 sectors (48.0 MiB)
+
+Number  Start (sector)    End (sector)  Size       Code  Name
+   1            2048           34815   16.0 MiB    8300  Données Ünïcode 数据
