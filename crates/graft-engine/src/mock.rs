@@ -1,4 +1,8 @@
+use crate::boot::{BootError, BootReadBack, BootWriter};
 use crate::device::{BlockDevice, DeviceError, DeviceInfo};
+use graft_core::facts::PartitionKind;
+use graft_core::guid::Guid;
+use graft_core::layout::LayoutPlan;
 use std::collections::BTreeMap;
 
 const PAGE: u64 = 4096;
@@ -228,5 +232,121 @@ impl BlockDevice for MockDevice {
     fn flush(&mut self) -> Result<(), DeviceError> {
         self.flushes += 1;
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MockBootStore {
+    Readable,
+    Unreadable,
+    Missing,
+}
+
+#[derive(Debug)]
+pub struct MockBootWriter {
+    store: MockBootStore,
+    files_installed: bool,
+    loader_installed: bool,
+    entries: Vec<(Guid, Guid)>,
+    entry_target: Option<(Guid, Guid)>,
+    source_bcd: Vec<u8>,
+    source_bcd_baseline: Vec<u8>,
+}
+
+impl MockBootWriter {
+    pub fn new() -> MockBootWriter {
+        MockBootWriter {
+            store: MockBootStore::Readable,
+            files_installed: false,
+            loader_installed: true,
+            entries: Vec::new(),
+            entry_target: None,
+            source_bcd: b"source-bcd".to_vec(),
+            source_bcd_baseline: b"source-bcd".to_vec(),
+        }
+    }
+
+    pub fn with_store(mut self, store: MockBootStore) -> MockBootWriter {
+        self.store = store;
+        self
+    }
+
+    pub fn without_loader(mut self) -> MockBootWriter {
+        self.loader_installed = false;
+        self
+    }
+
+    pub fn with_entry_target(mut self, disk: Guid, partition: Guid) -> MockBootWriter {
+        self.entry_target = Some((disk, partition));
+        self
+    }
+
+    pub fn tamper_source_bcd(&mut self) {
+        self.source_bcd.push(0x01);
+    }
+
+    pub fn windows_entry_count(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+impl Default for MockBootWriter {
+    fn default() -> MockBootWriter {
+        MockBootWriter::new()
+    }
+}
+
+impl BootWriter for MockBootWriter {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let has_esp = plan
+            .partitions
+            .iter()
+            .any(|partition| partition.kind == PartitionKind::Esp);
+        if !has_esp {
+            return Err(BootError::Install("plan has no ESP".to_string()));
+        }
+        self.files_installed = true;
+        Ok(())
+    }
+
+    fn register_firmware_entry(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        if !self.files_installed {
+            return Err(BootError::Install("boot files not installed".to_string()));
+        }
+        let windows = plan
+            .partitions
+            .iter()
+            .find(|partition| partition.kind == PartitionKind::Windows)
+            .ok_or_else(|| BootError::Install("plan has no Windows partition".to_string()))?;
+        let target = self
+            .entry_target
+            .unwrap_or((plan.disk_guid, windows.new_unique_guid));
+        self.entries.push(target);
+        Ok(())
+    }
+
+    fn read_back(&mut self) -> Result<BootReadBack, BootError> {
+        match self.store {
+            MockBootStore::Missing => Err(BootError::StoreMissing(
+                "destination BCD store absent".to_string(),
+            )),
+            MockBootStore::Unreadable => Err(BootError::StoreUnreadable(
+                "destination BCD store access denied".to_string(),
+            )),
+            MockBootStore::Readable => {
+                let (disk, partition) = self
+                    .entries
+                    .first()
+                    .copied()
+                    .unwrap_or((Guid::ZERO, Guid::ZERO));
+                Ok(BootReadBack {
+                    windows_entry_count: self.entries.len(),
+                    device_disk_guid: disk,
+                    device_partition_guid: partition,
+                    loader_present: self.files_installed && self.loader_installed,
+                    source_bcd_digest_unchanged: self.source_bcd == self.source_bcd_baseline,
+                })
+            }
+        }
     }
 }

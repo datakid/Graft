@@ -80,7 +80,7 @@ pub struct Mismatch {
     pub destination_digest: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RunOutcome {
     pub segments_total: u64,
     pub segments_verified: u64,
@@ -90,21 +90,6 @@ pub struct RunOutcome {
     pub verify_millis: u64,
     pub bytes_written: u64,
     pub bytes_verified: u64,
-}
-
-impl Default for RunOutcome {
-    fn default() -> RunOutcome {
-        RunOutcome {
-            segments_total: 0,
-            segments_verified: 0,
-            mismatches: Vec::new(),
-            boot_checks: Vec::new(),
-            copy_millis: 0,
-            verify_millis: 0,
-            bytes_written: 0,
-            bytes_verified: 0,
-        }
-    }
 }
 
 impl RunOutcome {

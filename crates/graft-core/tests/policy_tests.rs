@@ -484,9 +484,15 @@ fn t_pol_29_removable_warning_only() {
     );
     assert!(decision.has(Code::W01));
     assert!(decision.has(Code::W08));
-    for finding in decision.refusals() {
-        panic!("unexpected refusal {}", finding.code.as_str());
-    }
+    let refusals = decision.refusals();
+    assert!(
+        refusals.is_empty(),
+        "unexpected refusals {:?}",
+        refusals
+            .iter()
+            .map(|finding| finding.code.as_str())
+            .collect::<Vec<_>>()
+    );
 }
 
 #[test]

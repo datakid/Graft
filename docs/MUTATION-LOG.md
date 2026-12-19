@@ -22,6 +22,39 @@ Baseline before every row: audit 14 of 14 pass.
 |---|---|---|---|
 | M1 | `SegmentDigest::matches` returns true | `crates/graft-engine` | `t_verify_01`, `t_verify_02`, `t_verify_03`, `t_verify_06` |
 | M2 | resume serial check disabled with `if false && ...` | `crates/graft-engine/src/runner.rs` | `t_res_03` |
+| B1 | missing store maps to `Unverified` instead of `Failed` | `crates/graft-engine/src/boot.rs` | `m_boot_05_unverifiable_means_not_pass` |
+| B2 | entry count test `!= 1` becomes `== 0` | same | `m_boot_03_bcd_content` |
+| B3 | disk GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B4 | partition GUID comparison removed | same | `m_boot_03_bcd_content` |
+| B5 | source BCD digest change ignored | same | `m_boot_04_source_bcd_untouched` |
+| B6 | loader always reported present | same | `m_boot_02_boot_loader_present` |
+| B7 | unreadable store maps to `BcdReferencesDestination` | same | `m_boot_05_unverifiable_means_not_pass` |
+| B8 | mock ignores the loader flag | `crates/graft-engine/src/mock.rs` | `m_boot_02_boot_loader_present` |
+| B9 | mock digest flag constant true | same | `m_boot_04_source_bcd_untouched` |
+
+## Core tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| C1 | last usable LBA back to `N - 35` | `crates/graft-core/src/layout.rs` | `t_plan_04_gpt_reservations`, `u_plan_equal_size_destination_accepts_end_at_last_usable` |
+| C2 | last usable LBA `N - 33` | same | same two |
+| C3 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `t_gpt_11_guid_wire_order`, `t_gpt_12_guid_text_parity`, `t_gpt_18_guid_derive_stability` |
+| C4 | zero used bytes no longer gives `None` | `crates/graft-core/src/facts.rs` | `t_plan_20_windows_used_ratio` |
+| C5 | long name entries no longer parsed | `crates/graft-core/src/fat32.rs` | `t_fat_02_boot_loader_found`, `t_fat_09_cache_of_paths_is_exact`, `t_fat_11_cluster_chain_followed` |
+
+## Winf tests
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| D1 | maximum sector size 8192 | `crates/graft-winf/src/align.rs` | `u_align_unsupported_sector_sizes_are_refused` |
+| D2 | partial sector length accepted | same | `u_align_partial_sector_lengths_are_refused`, `u_align_whole_sector_check_returns_the_sector_count` |
+| D3 | round up adds a whole sector | same | `u_align_round_up_overflow_edges`, `u_align_round_up_reaches_the_next_whole_sector` |
+| D4 | buffer alignment 512 | same | `u_align_every_buffer_address_is_4096_aligned` |
+| D5 | write protect code 20 | `crates/graft-winf/src/error.rs` | `u_error_win32_codes_are_the_published_values`, `u_error_write_protect_becomes_read_only`, `u_error_codes_adjacent_to_the_mapped_ones_are_not_mapped` |
+| D6 | no such device code unmapped | same | `u_error_vanished_device_codes_become_disconnected_with_the_full_message` |
+| D7 | mutable view one byte short | `crates/graft-winf/src/align.rs` | `u_align_writes_are_visible_through_the_shared_view_and_stay_in_bounds` |
+| D8 | allocation not zeroed | same | same |
+| D9 | zero length accepted | same | `u_align_buffer_is_never_empty`, `u_align_whole_sector_check_returns_the_sector_count` |
 
 ## Open
 

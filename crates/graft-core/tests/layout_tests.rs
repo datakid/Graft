@@ -178,14 +178,14 @@ fn t_plan_04_gpt_reservations() {
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
     assert_eq!(plan.first_usable_lba, 34);
-    assert_eq!(plan.last_usable_lba, plan.destination_sectors - 35);
+    assert_eq!(plan.last_usable_lba, plan.destination_sectors - 34);
     for partition in &plan.partitions {
         assert!(partition.first_lba >= 34);
-        assert!(partition.last_lba <= plan.destination_sectors - 35);
+        assert!(partition.last_lba <= plan.destination_sectors - 34);
     }
     let ranges = plan.writable_ranges();
     assert_eq!(ranges[0], (0, 512));
-    let backup_start = plan.destination_sectors - 35;
+    let backup_start = plan.destination_sectors - 33;
     assert!(ranges.iter().any(|range| range.0 == backup_start * 512));
 }
 
@@ -239,6 +239,26 @@ fn t_plan_07_out_of_bounds_on_exact_fit() {
     assert!(matches!(
         result,
         Err(PlanError::InsufficientCapacity { .. })
+    ));
+}
+
+#[test]
+fn u_plan_equal_size_destination_accepts_end_at_last_usable() {
+    let mut source = win11_source();
+    source.disk = disk(0, 1000, 512);
+    let destination = disk(1, 1000, 512);
+    let sectors = destination.capacity_bytes / 512;
+    let recovery = source.partitions.last_mut().unwrap();
+    recovery.first_lba = 974_000_128;
+    recovery.last_lba = sectors - 34;
+    let plan = build_plan(&source, &destination, &SEED).unwrap();
+    assert_eq!(plan.destination_sectors, sectors);
+    assert_eq!(plan.last_usable_lba, sectors - 34);
+    assert_eq!(plan.partitions.last().unwrap().last_lba, sectors - 34);
+    source.partitions.last_mut().unwrap().last_lba = sectors - 33;
+    assert!(matches!(
+        build_plan(&source, &destination, &SEED),
+        Err(PlanError::OutOfBounds { .. })
     ));
 }
 
@@ -449,6 +469,7 @@ fn t_plan_19_volume_helpers() {
 #[test]
 fn t_plan_20_windows_used_ratio() {
     let mut source = win11_source();
+    source.partitions[2].used_bytes = 0;
     assert!(source.windows_used_ratio_percent().is_none());
     source.partitions[2].used_bytes = source.partitions[2].byte_len(512) / 2;
     assert_eq!(source.windows_used_ratio_percent(), Some(50));

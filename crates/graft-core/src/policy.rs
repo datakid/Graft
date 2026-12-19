@@ -481,7 +481,7 @@ pub fn evaluate(
         ));
     }
 
-    findings.sort_by(|left, right| left.code.cmp(&right.code));
+    findings.sort_by_key(|finding| finding.code);
     findings.dedup_by(|left, right| left.code == right.code);
     let allowed = !findings
         .iter()

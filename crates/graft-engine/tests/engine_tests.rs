@@ -3,11 +3,12 @@ use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
-use graft_core::layout::{build_plan, PlanError};
-use graft_core::verdict::Verdict;
+use graft_core::layout::{build_plan, LayoutPlan, PlanError};
+use graft_core::verdict::{BootCheck, RunOutcome, Verdict};
+use graft_engine::boot::{boot_checks_from_read_back, BootError, BootWriter};
 use graft_engine::device::{BlockDevice, DeviceError, DeviceInfo};
 use graft_engine::guarded::GuardedWriter;
-use graft_engine::mock::{MockDevice, MockFault};
+use graft_engine::mock::{MockBootStore, MockBootWriter, MockDevice, MockFault};
 use graft_engine::run;
 use graft_engine::runner::{
     check_boot_configuration, classify_resume, compare_table, environment_text,
@@ -884,4 +885,172 @@ fn t_device_05_flush_counted() {
     device.flush().unwrap();
     device.flush().unwrap();
     assert_eq!(device.stats().2, 2);
+}
+
+fn windows_guid(plan: &LayoutPlan) -> Guid {
+    plan.partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap()
+        .new_unique_guid
+}
+
+fn configured_writer(writer: MockBootWriter, plan: &LayoutPlan, entries: usize) -> MockBootWriter {
+    let mut writer = writer;
+    writer.install_boot_files(plan).unwrap();
+    for _ in 0..entries {
+        writer.register_firmware_entry(plan).unwrap();
+    }
+    writer
+}
+
+fn check_kinds(checks: &[(BootCheck, String)]) -> Vec<BootCheck> {
+    checks.iter().map(|(check, _)| *check).collect()
+}
+
+fn verdict_of(checks: Vec<(BootCheck, String)>) -> Verdict {
+    RunOutcome {
+        segments_total: 1,
+        segments_verified: 1,
+        boot_checks: checks,
+        ..RunOutcome::default()
+    }
+    .verdict()
+}
+
+#[test]
+fn m_boot_01_boot_entry() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = MockBootWriter::new();
+    assert_eq!(
+        writer.register_firmware_entry(&plan),
+        Err(BootError::Install("boot files not installed".to_string()))
+    );
+    assert_eq!(writer.windows_entry_count(), 0);
+    writer.install_boot_files(&plan).unwrap();
+    writer.register_firmware_entry(&plan).unwrap();
+    assert_eq!(writer.windows_entry_count(), 1);
+    let read_back = writer.read_back().unwrap();
+    assert_eq!(read_back.windows_entry_count, 1);
+    assert_eq!(read_back.device_disk_guid, plan.disk_guid);
+    assert_eq!(read_back.device_partition_guid, windows_guid(&plan));
+}
+
+#[test]
+fn m_boot_02_boot_loader_present() {
+    let (_source, _destination, plan) = devices();
+    let mut present = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, present.read_back());
+    assert!(check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+    let mut absent = configured_writer(MockBootWriter::new().without_loader(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, absent.read_back());
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+    assert!(checks.contains(&(
+        BootCheck::Failed,
+        "bootmgfw.efi absent from destination ESP".to_string()
+    )));
+    assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+#[test]
+fn m_boot_03_bcd_content() {
+    let (_source, _destination, plan) = devices();
+    let mut exact = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, exact.read_back());
+    assert_eq!(
+        check_kinds(&checks),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination
+        ]
+    );
+    assert_eq!(verdict_of(checks), Verdict::Pass);
+
+    let other_disk = Guid::derive(&SEED, 900);
+    let other_partition = Guid::derive(&SEED, 901);
+    let cases = [
+        (
+            configured_writer(
+                MockBootWriter::new().with_entry_target(other_disk, windows_guid(&plan)),
+                &plan,
+                1,
+            ),
+            "is not destination disk",
+        ),
+        (
+            configured_writer(
+                MockBootWriter::new().with_entry_target(plan.disk_guid, other_partition),
+                &plan,
+                1,
+            ),
+            "is not destination partition",
+        ),
+        (
+            configured_writer(MockBootWriter::new(), &plan, 2),
+            "expected exactly 1 Windows entry, found 2",
+        ),
+        (
+            configured_writer(MockBootWriter::new(), &plan, 0),
+            "expected exactly 1 Windows entry, found 0",
+        ),
+    ];
+    for (mut writer, reason) in cases {
+        let checks = boot_checks_from_read_back(&plan, writer.read_back());
+        assert_eq!(
+            check_kinds(&checks),
+            vec![BootCheck::BootLoaderPresent, BootCheck::Failed],
+            "{reason}"
+        );
+        assert!(checks[1].1.contains(reason), "{}", checks[1].1);
+        assert_eq!(verdict_of(checks), Verdict::Fail);
+    }
+}
+
+#[test]
+fn m_boot_04_source_bcd_untouched() {
+    let (_source, _destination, plan) = devices();
+    let mut untouched = configured_writer(MockBootWriter::new(), &plan, 1);
+    let checks = boot_checks_from_read_back(&plan, untouched.read_back());
+    assert!(!check_kinds(&checks).contains(&BootCheck::Failed));
+    let mut tampered = configured_writer(MockBootWriter::new(), &plan, 1);
+    tampered.tamper_source_bcd();
+    let checks = boot_checks_from_read_back(&plan, tampered.read_back());
+    assert_eq!(
+        check_kinds(&checks),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination,
+            BootCheck::Failed
+        ]
+    );
+    assert_eq!(checks[2].1, "source BCD digest changed");
+    assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+#[test]
+fn m_boot_05_unverifiable_means_not_pass() {
+    let (_source, _destination, plan) = devices();
+    let mut unreadable = configured_writer(
+        MockBootWriter::new().with_store(MockBootStore::Unreadable),
+        &plan,
+        1,
+    );
+    let checks = boot_checks_from_read_back(&plan, unreadable.read_back());
+    assert_eq!(check_kinds(&checks), vec![BootCheck::Unverified]);
+    assert_eq!(
+        checks[0].1,
+        "boot store unreadable: destination BCD store access denied"
+    );
+    let verdict = verdict_of(checks);
+    assert_eq!(verdict, Verdict::Incomplete);
+    assert_eq!(verdict.exit_code(), 3);
+
+    let mut missing = configured_writer(
+        MockBootWriter::new().with_store(MockBootStore::Missing),
+        &plan,
+        1,
+    );
+    let checks = boot_checks_from_read_back(&plan, missing.read_back());
+    assert_eq!(check_kinds(&checks), vec![BootCheck::Failed]);
+    assert_eq!(verdict_of(checks), Verdict::Fail);
 }
