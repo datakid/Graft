@@ -147,9 +147,8 @@ pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftErr
             "root cluster {root_cluster}"
         )));
     }
-    let fat_region_end = (reserved_sectors as u64 + fat_count as u64 * fat_size_sectors as u64)
-        * bytes_per_sector as u64;
-    if fat_region_end > source.total_len() {
+    let fat_region_sectors = reserved_sectors as u64 + fat_count as u64 * fat_size_sectors as u64;
+    if total_sectors != 0 && fat_region_sectors > total_sectors {
         return Err(GraftError::Fat32Corrupt(
             "FAT region extends beyond the volume".to_string(),
         ));
