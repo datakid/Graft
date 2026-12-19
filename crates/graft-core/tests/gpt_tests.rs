@@ -364,7 +364,7 @@ fn t_gpt_15_protective_mbr() {
     assert!(!mbr.has_extended());
 
     let small = Mbr::parse(&Mbr::build_protective(1024)).unwrap();
-    assert_eq!(small.entries[0].sector_count, 1024);
+    assert_eq!(small.entries[0].sector_count, 1023);
 }
 
 #[test]
@@ -494,4 +494,85 @@ fn u_gpt_encode_rejects_mismatched_header() {
         table.encode(512),
         Err(GraftError::EntryCountUnsupported(1024))
     );
+}
+
+fn sweep_entry(index: usize, type_guid: Guid) -> GptEntry {
+    GptEntry {
+        type_guid,
+        unique_guid: Guid::derive(&[3u8; 32], index as u32),
+        first_lba: 2048 + index as u64 * 100,
+        last_lba: 2048 + index as u64 * 100 + 99,
+        attributes: index as u64,
+        name: format!("partition {index}"),
+    }
+}
+
+fn sweep_table(entries: Vec<GptEntry>) -> GptTable {
+    let mut slots = entries;
+    slots.resize(128, GptEntry::unused());
+    GptTable {
+        header: build_header(0),
+        entries: slots,
+    }
+}
+
+#[test]
+fn u_gpt_sweep_type_guids_counts_and_sector_sizes() {
+    let guids = [
+        ESP_TYPE,
+        MSR_TYPE,
+        BASIC_DATA_TYPE,
+        graft_core::guid::WINRE_TYPE,
+    ];
+    for sector_size in [512u32, 4096] {
+        for type_guid in guids {
+            for count in 1..=8usize {
+                let used: Vec<GptEntry> = (0..count).map(|i| sweep_entry(i, type_guid)).collect();
+                let table = sweep_table(used.clone());
+                let (header_bytes, entry_bytes) = table.encode(sector_size).unwrap();
+                assert_eq!(header_bytes.len(), sector_size as usize);
+                let parsed = GptTable::parse(&header_bytes, &entry_bytes).unwrap();
+                assert_eq!(
+                    parsed.used_entries().len(),
+                    count,
+                    "sector {sector_size} guid {type_guid} count {count}"
+                );
+                for (slot, entry) in parsed.used_entries() {
+                    assert_eq!(entry, used[slot]);
+                    assert_eq!(entry.type_guid, type_guid);
+                }
+                assert!(parsed.entries[count..].iter().all(|e| !e.is_used()));
+                assert_eq!(parsed.header.entries_crc, crc32(&entry_bytes));
+                assert_eq!(parsed.encode(sector_size).unwrap().0, header_bytes);
+            }
+        }
+    }
+}
+
+#[test]
+fn u_gpt_sweep_header_padding_by_sector_size() {
+    for sector_size in [512u32, 4096] {
+        let bytes = build_header(7).encode(sector_size).unwrap();
+        assert_eq!(bytes.len(), sector_size as usize);
+        assert!(bytes[92..].iter().all(|byte| *byte == 0));
+        let parsed = GptHeader::parse(&bytes).unwrap();
+        assert_eq!(parsed.encode(sector_size).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn u_gpt_sweep_protective_mbr_sizes() {
+    for total in [2u64, 3, 2048, 4_294_967_295, 4_294_967_296, 8_000_000_000] {
+        let bytes = graft_core::mbr::Mbr::build_protective(total);
+        let parsed = graft_core::mbr::Mbr::parse(&bytes).unwrap();
+        assert!(parsed.is_protective(), "total {total}");
+        let entry = parsed.entries[0];
+        assert_eq!(entry.start_lba, 1);
+        assert_eq!(
+            entry.sector_count as u64,
+            (total - 1).min(u32::MAX as u64),
+            "total {total}"
+        );
+        assert!(parsed.entries[1..].iter().all(|e| e.partition_type == 0));
+    }
 }
