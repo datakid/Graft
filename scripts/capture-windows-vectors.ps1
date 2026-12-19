@@ -91,3 +91,39 @@ detach vdisk
 $detachPath = Join-Path $env:RUNNER_TEMP 'graft-diskpart-detach.txt'
 Set-Content -Path $detachPath -Value $detach -Encoding ascii
 diskpart /s $detachPath | Out-Null
+
+$lines = New-Object System.Collections.Generic.List[string]
+for ($i = 1; $i -le 50; $i++) {
+    $file = Join-Path $env:RUNNER_TEMP "graft-guid-$i.vhd"
+    if (Test-Path $file) { Remove-Item $file -Force }
+    $attach = @"
+create vdisk file="$file" maximum=8 type=fixed
+select vdisk file="$file"
+attach vdisk
+convert gpt
+detail disk
+"@
+    $attachPath = Join-Path $env:RUNNER_TEMP "graft-guid-attach-$i.txt"
+    Set-Content -Path $attachPath -Value $attach -Encoding ascii
+    $text = (diskpart /s $attachPath | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "diskpart failed for disk $i" }
+    $match = [regex]::Match($text, 'Disk ID: (\{[0-9A-Fa-f-]{36}\})')
+    if (-not $match.Success) { throw "no Disk ID in diskpart output for disk $i" }
+    $number = (Get-DiskImage -ImagePath $file | Get-Disk).Number
+    $header = [RawDisk]::Read("\\.\PhysicalDrive$number", 512, 512)
+    $wire = ([BitConverter]::ToString($header, 56, 16)).Replace('-', '').ToLowerInvariant()
+    $lines.Add("$wire`t$($match.Groups[1].Value)")
+    $detach = @"
+select vdisk file="$file"
+detach vdisk
+"@
+    $detachPath = Join-Path $env:RUNNER_TEMP "graft-guid-detach-$i.txt"
+    Set-Content -Path $detachPath -Value $detach -Encoding ascii
+    diskpart /s $detachPath | Out-Null
+    Remove-Item $file -Force
+}
+$body = (($lines -join "`n") + "`n")
+[IO.File]::WriteAllText((Join-Path $Out 'guid_pairs.txt'), $body, (New-Object Text.ASCIIEncoding))
+$digest = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($body))).Replace('-', '').ToLowerInvariant()
+Set-Content -Path (Join-Path $Out 'guid_pairs.sha256') -Value $digest -Encoding ascii
+Write-Host "guid_pairs $($lines.Count) lines sha256 $digest"
