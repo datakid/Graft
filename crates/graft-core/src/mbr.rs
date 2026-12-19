@@ -107,11 +107,7 @@ impl Mbr {
         buffer[offset + 9] = 0x00;
         buffer[offset + 10] = 0x00;
         buffer[offset + 11] = 0x00;
-        let size = if total_sectors > u32::MAX as u64 {
-            u32::MAX
-        } else {
-            total_sectors as u32
-        };
+        let size = total_sectors.saturating_sub(1).min(u32::MAX as u64) as u32;
         buffer[offset + 12..offset + 16].copy_from_slice(&size.to_le_bytes());
         buffer[510] = MBR_SIGNATURE[0];
         buffer[511] = MBR_SIGNATURE[1];
