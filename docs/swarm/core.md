@@ -11,3 +11,10 @@ DONE: P0
 READY: core/k1-k5 e913a4c
 DONE: K6 (stacked on core/k1-k5) strengthened t_res_14, t_res_15, t_res_17, t_verdict_02, t_gpt_14, t_fat_08, t_plan_07, t_plan_15, t_pol_03 to t_pol_23, t_pol_33 to t_pol_37, t_pol_39, t_pol_40
 READY: core/k6-teeth 33d0376
+BLOCKED: T-GPT-01 needs tests/data/gpt512_header.hex with an independent CRC32 value, the file does not exist — need fixture from LEAD
+BLOCKED: T-GPT-12 needs 50 captured diskpart GUID strings, none in the repo — need fixture from LEAD
+BLOCKED: T-GPT-03 expects 92 Err(HeaderCrc) but GptHeader::parse checks signature, revision and header size before the CRC, so bytes 0 to 15 raise other errors — need decision: CRC first, or the test limited to bytes 16 to 91
+BLOCKED: T-GPT-09 expects a 36 unit name rejected and 35 accepted, but GPT_NAME_UNITS is 36 and T-PLAN-01 copies source names verbatim — need decision on the limit
+REQUEST: engine: rename t_res_02, t_res_04, t_res_06 in engine_tests.rs to u_res_<slug>; CORE holds T-RES-02, 04, 06 in durability_tests.rs at manifest and journal level, the file writer and the resume re-copy path need m_res_ mocks on your side
+DONE: K7 (stacked on core/k6-teeth) CORE has zero RENAME lines, T-PLAN-09 fixed in guid.rs (version nibble 8), four T-GPT ids blocked above
+READY: core/k7-trace cb8e2f3
