@@ -87,7 +87,7 @@ Baseline before every row: audit 14 of 14 pass.
 |---|---|---|---|
 | G1 | ESP window not rounded up to the sector alignment | `crates/graft-engine/src/runner.rs` | `t_evid_05`, three `u_esp_*` |
 | G2 | evidence path prefix match without a separator | `crates/graft-engine/src/evidence.rs` | `t_evid_06` |
-| G3 | CLI never checks the evidence target | `crates/graft-cli/src/main.rs` | `u_cli_evidence_on_source_volume_is_refused_before_any_write` |
+| G3 | CLI never checks the evidence target | `crates/graft-cli/src/lib.rs` | `u_cli_evidence_on_source_volume_is_refused_before_any_write` |
 
 ## Core hardening
 
