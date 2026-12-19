@@ -875,10 +875,13 @@ pub fn resume_gate<D: BlockDevice>(
 }
 
 pub fn recorded_verdict(journal: &Journal, store: &Evidence) -> Result<Verdict, GraftError> {
+    recorded_verdict_text(journal, &store.read("verdict.txt")?)
+}
+
+pub fn recorded_verdict_text(journal: &Journal, text: &str) -> Result<Verdict, GraftError> {
     if classify_journal(journal)? != RunClass::Complete {
         return Err(GraftError::Aborted("run is not complete".to_string()));
     }
-    let text = store.read("verdict.txt")?;
     let token = text.lines().next().unwrap_or("").trim().to_string();
     [
         Verdict::Pass,
