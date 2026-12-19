@@ -12,3 +12,6 @@ DONE: E4 runner.rs DeviceWindow read_into rounds the staging buffer to whole sec
 READY: engine/e4-esp 6b799a8
 DONE: E7 part 1, stacked on engine/e4-esp (merged in): 28 tests renamed to u_ (cli 9, boot 2, device 5, env 1, write 11), m_esp_* to u_esp_, t_res_01/02/04/05/06/07 to u_res_*; T-EVID-04..08 added as t_evid_04..08; evidence.rs path_is_on_disk and refuse_evidence_on_target (R17; the CLI passed false before and now computes it); runner.rs write_full_environment (environment.txt had no model, class A); ENGINE gate lines 0 missing, 0 rename, 1 split (T-RES-3); nine mutations each fail a named test
 REQUEST: core: durability_tests.rs rename t_res_01, t_res_03, t_res_05, t_res_07, t_res_08, t_res_09, t_res_10 to u_res_<slug>; ENGINE implements them (T-RES-03 now splits). Their TEST-PLAN procedures (fsync order, kill at each phase boundary, run lock, shrunken destination, resume after Done) are not implemented by the current core tests, so those ids are gate-green but not covered
+
+DONE: E6 snapshot.rs SnapshotProvider, SnapshotError, SnapshotBackedSource, MockSnapshotProvider; m_snap_02..05 and 5 u_snap tests; 16 of 17 mutations fail a named test, the 17th is equivalent on the mock
+READY: engine/e6-snapshot 42a66ba

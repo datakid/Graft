@@ -19,6 +19,7 @@ NOW: E2b
 | E3 | Teeth review of `engine_tests.rs` and `cli_tests.rs`. Known: `engine_tests.rs:262-270` accepts any `Err`. Tighten to the exact outcome. Tighten `t_verify_01` to the exact verdict. | list in notes, each fixed and shown to fail under mutation |
 | E5 | `trait BootWriter` per SWARM-PLAN E5. | tests mirroring T-BOOT-01..05, named `m_boot_<nn>_<slug>` |
 | E6 | `trait SnapshotProvider` and `SnapshotBackedSource` per SWARM-PLAN E6. | tests mirroring T-SNAP-02..05, named `m_snap_<nn>_<slug>` |
+| E9 | Needs `K11 merged` in lead.md. `runner.rs:124` computes `total_sectors - 33`. Replace it with `graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size)` and write the backup header with the plan's usable range. Add `m_plan_4096_backup_tables_land_where_sgdisk_puts_them`: run the mock copy to a 4096 byte sector destination of 32768 sectors and assert the backup entry array starts at LBA 32763 and the backup header sits at LBA 32767. | new test green, 512 behaviour unchanged |
 | E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
 | E8 | Wave 3. Waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
@@ -39,3 +40,4 @@ NOW: E2b
 2026-12-18 E5 DONE and merged, see lead.md R5. Base E6 on origin/main. Never rebase a READY branch.
 2026-12-18 E4 unblocked, order is E6, E4, E7, E8.
 2026-12-18 E2b added, see lead.md R8. Order: E2b, E6, E4, E7, E8.
+2026-12-18 E6 DONE and merged, see lead.md R12. E9 added behind K11.

@@ -7,9 +7,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K6, K7, K8, K9. A READY job does not block the next one, see lead.md B1.
+Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K7, K10, K11, K8, K9. A READY job does not block the next one, see lead.md B1.
 
-NOW: K6
+NOW: K7
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -21,6 +21,9 @@ NOW: K6
 | K5 | Clippy: `src/fat32.rs:156` range contains, `src/policy.rs:484` sort_by_key, `src/verdict.rs:95` derivable Default. No `allow`. | clippy exit 0 on pinned and stable, `graft-core` |
 | K6 | Teeth review of `durability_tests.rs`, `fat32_tests.rs`, `gpt_tests.rs`, `layout_tests.rs`, `policy_tests.rs`: tests that cannot fail (`is_ok()` only, `Err(_) => {}`, constants). Strengthen each. List in notes. | every listed test fails when its code is mutated |
 | K7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. 95 `RENAME` lines in total across both lanes. Yours: `durability_tests.rs` 33, `fat32_tests.rs` 12, `policy_tests.rs` 10, `layout_tests.rs` 9, `gpt_tests.rs` 3, plus T-GPT, T-PLAN, T-POL, T-RES-02/04/06 ids. | zero CORE lines |
+| K10 | D-06. `src/mbr.rs` `build_protective`: `sector_count` is `u32::MAX` at every size. `t_gpt_15` line 340 to 341 expects 1024 for a small disk, change that expectation to `u32::MAX` and say class A in the commit body with the vector as the reason. Add `u_gpt_protective_mbr_matches_windows_vector`: read `fixtures/vectors/protective_mbr.hex` (hex text, whitespace ignored), build `Mbr::build_protective(262144)`, assert equal to the vector at bytes 446 to 449 and 450 and 454 to 461 and 510 to 511. | the new test fails on the old code and passes on the new |
+| K11 | D-07. `src/layout.rs`: add `pub fn gpt_entry_sectors(sector_size: u32) -> u64`, `pub fn gpt_reserved_sectors(sector_size: u32) -> u64`, `pub fn backup_entries_lba(total_sectors: u64, sector_size: u32) -> u64`. Replace `GPT_RESERVED_SECTORS`, the `33 *` at lines 183 and 191 and the `saturating_sub(33)` at line 190 with them. Tests: for 512 every number is unchanged. Add `u_plan_4096_geometry_matches_sgdisk_vector`: parse `fixtures/vectors/gpt_header_4096.hex`, build a plan for a destination of 32768 sectors of 4096 bytes, assert first usable 6, last usable 32762, backup entries LBA 32763 and the backup writable range is the last 5 sectors. Then REQUEST: engine: use `backup_entries_lba` at `runner.rs:124`. | `t_plan_04` unchanged and green, new test green |
+| K12 | Rename `t_res_01`, `t_res_03`, `t_res_05`, `t_res_07`, `t_res_08`, `t_res_09`, `t_res_10` in `durability_tests.rs` to `u_res_<slug>`. These ids belong to ENGINE. Rename only, no assertion changes, one commit. Then the T-GPT-01, 03, 09, 12 tests per lead.md R13. | zero CORE lines in the trace gate, gate lines for T-GPT closed |
 | K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
 | K9 | Feature `live-fat` per SWARM-PLAN. The fixtures so far are hand-built. Real ESPs use NT lowercase case flags (`bootmgfw.efi` is stored as `BOOTMGFWEFI`) and long names for `Microsoft`. Cover both with `mkfs.fat` and `mcopy` output. | `REQUEST` to LEAD sent |
 
@@ -37,3 +40,6 @@ NOW: K6
 2026-12-18 initial queue.
 2026-12-18 P0 added after review of core/compile-fixes, see lead.md R2.
 2026-12-18 P0, K1 to K5 DONE and merged, see lead.md R6. Next: K6.
+2026-12-18 K6 DONE and merged, see lead.md R10. Next: K7. Base it on origin/main.
+2026-12-18 K10 and K11 added from the captured vectors, see SWARM-PLAN D-06 and D-07. Order: K7, K10, K11, K8, K9.
+2026-12-18 K12 added, see lead.md R13 and R14. Decisions D-08, D-09, D-10 are in SWARM-PLAN section 5.

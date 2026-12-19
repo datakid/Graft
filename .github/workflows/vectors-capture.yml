@@ -1,0 +1,63 @@
+name: vectors-capture
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lead/capture-vectors"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: capture on windows-2022
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: capture
+        shell: powershell
+        run: ./scripts/capture-windows-vectors.ps1 -Out captured/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captured-windows
+          path: captured/windows
+
+  linux:
+    name: capture on ubuntu-24.04
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: capture
+        shell: bash
+        run: bash scripts/capture-linux-vectors.sh captured/linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captured-linux
+          path: captured/linux
+
+  publish:
+    name: publish captures to branch captured/vectors
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: captured-windows
+          path: captured/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: captured-linux
+          path: captured/linux
+      - name: push
+        shell: bash
+        run: |
+          git config user.name "graft-vectors-capture"
+          git config user.email "noreply@github.com"
+          git checkout --orphan captured/vectors
+          git rm -rf --quiet .
+          git add captured
+          git commit --quiet -m "captured vectors from run ${GITHUB_RUN_ID} at ${GITHUB_SHA}"
+          git push --force origin captured/vectors

@@ -8,13 +8,18 @@ use graft_core::verdict::{BootCheck, RunOutcome, Verdict};
 use graft_engine::boot::{boot_checks_from_read_back, BootError, BootWriter};
 use graft_engine::device::{BlockDevice, DeviceError, DeviceInfo};
 use graft_engine::guarded::GuardedWriter;
-use graft_engine::mock::{MockBootStore, MockBootWriter, MockDevice, MockFault};
+use graft_engine::mock::{
+    MockBootStore, MockBootWriter, MockDevice, MockFault, MockSnapshotFault, MockSnapshotProvider,
+};
 use graft_engine::run;
 use graft_engine::runner::{
     check_boot_configuration, classify_resume, compare_table, environment_text,
     read_partition_table, write_partition_table, RunConfig, RunReport,
 };
+use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::verify::DigestAccumulator;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::Duration;
 
 const SEED: [u8; 32] = [0x77u8; 32];
 
@@ -1453,4 +1458,285 @@ fn t_evid_08_concurrent_runs_keep_separate_bundles() {
         assert!(seen.insert(path.clone()), "shared file {}", path.display());
     }
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+const RAW_FILL: u8 = 0x41;
+const SNAPSHOT_FILL: u8 = 0x53;
+
+fn windows_extent() -> (u64, u64) {
+    let facts = source_facts();
+    let windows = facts
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    (windows.first_lba * 512, windows.sector_len() * 512)
+}
+
+fn snapshot_provider() -> MockSnapshotProvider {
+    let (_, length) = windows_extent();
+    MockSnapshotProvider::new(length, 512, SNAPSHOT_FILL)
+}
+
+fn open_source<'a>(
+    provider: &'a mut MockSnapshotProvider,
+    raw: &'a mut MockDevice,
+) -> Result<SnapshotBackedSource<'a, MockSnapshotProvider, MockDevice>, GraftError> {
+    let (start, length) = windows_extent();
+    SnapshotBackedSource::open(provider, raw, start, length, Duration::from_secs(30))
+}
+
+fn refused(message: &str) -> GraftError {
+    GraftError::Refused(vec![message.to_string()])
+}
+
+#[test]
+fn m_snap_02_snapshot_failure_is_fatal() {
+    let (mut raw, destination, _plan) = devices();
+    let mut provider = snapshot_provider().with_fault(MockSnapshotFault::CreateFails(
+        "VSS service is not running".to_string(),
+    ));
+    let result = open_source(&mut provider, &mut raw);
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "VSS snapshot creation failed: VSS service is not running"
+        ))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a snapshot failure");
+    assert_eq!(destination.stats().0, 0);
+    assert_eq!(provider.created_count(), 0);
+    assert_eq!(provider.live_count(), 0);
+}
+
+#[test]
+fn m_snap_03_snapshot_timeout() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(5)));
+    let (start, length) = windows_extent();
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        start,
+        length,
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        result.err(),
+        Some(refused("VSS snapshot creation exceeded timeout of 1 s"))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a snapshot timeout");
+    assert_eq!(provider.live_count(), 0);
+
+    let mut within =
+        snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(1)));
+    let opened =
+        SnapshotBackedSource::open(&mut within, &mut raw, start, length, Duration::from_secs(1));
+    assert!(opened.is_ok());
+}
+
+#[test]
+fn m_snap_04_snapshot_release_on_every_path() {
+    let (mut raw, _destination, plan) = devices();
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
+        let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+        assert_ne!(report.verdict, Verdict::Pass);
+        source.release().unwrap();
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let source = open_source(&mut provider, &mut raw).unwrap();
+        assert_eq!(source.snapshot_id(), "snapshot-1");
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut failing = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+            .with_fault(MockFault::FailAllWritesAfter(3 * 1024 * 1024));
+        let result = run(&plan, &mut source, &mut failing, &config(), None, None);
+        assert!(result.is_err());
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
+        let token = graft_engine::device::CancelToken::new();
+        token.cancel();
+        let report = run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            Some(&token),
+            None,
+        )
+        .unwrap();
+        assert_eq!(report.verdict, Verdict::Aborted);
+    }
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+
+    let mut provider = snapshot_provider();
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        let _source = open_source(&mut provider, &mut raw).unwrap();
+        panic!("induced panic while the snapshot is live");
+    }));
+    assert!(outcome.is_err());
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+}
+
+#[test]
+fn m_snap_05_writer_failure() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::WriterFails("NTFS Writer".to_string()));
+    let result = open_source(&mut provider, &mut raw);
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "VSS writer NTFS Writer failed: writer reported a failed state"
+        ))
+    );
+    assert_eq!(raw.stats().1, 0, "no live read after a writer failure");
+    assert_eq!(provider.live_count(), 0);
+}
+
+fn probe(offset: u64, length: usize) -> (Vec<u8>, u64) {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut buffer = vec![0u8; length];
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        source.read_at(offset, &mut buffer).unwrap();
+    }
+    (buffer, raw.stats().1)
+}
+
+fn expected_raw(offset: u64, length: usize) -> Vec<u8> {
+    let mut reference = MockDevice::new("reference", "REF0001", 64 * 1024 * 1024, 512);
+    reference.fill(RAW_FILL);
+    let mut buffer = vec![0u8; length];
+    reference.read_at(offset, &mut buffer).unwrap();
+    buffer
+}
+
+fn expected_snapshot(offset: u64, length: usize) -> Vec<u8> {
+    let (_, extent) = windows_extent();
+    let mut reference = MockDevice::new("reference", "REF0002", extent, 512);
+    reference.fill(SNAPSHOT_FILL);
+    let mut buffer = vec![0u8; length];
+    reference.read_at(offset, &mut buffer).unwrap();
+    buffer
+}
+
+#[test]
+fn u_snap_reads_route_by_extent() {
+    let (start, length) = windows_extent();
+    assert_ne!(expected_raw(start, 512), expected_snapshot(0, 512));
+    assert_ne!(expected_raw(start - 512, 512), expected_snapshot(0, 512));
+
+    let (inside, raw_reads) = probe(start, 512);
+    assert_eq!(inside, expected_snapshot(0, 512));
+    assert_eq!(raw_reads, 0);
+
+    let (last_inside, raw_reads) = probe(start + length - 512, 512);
+    assert_eq!(last_inside, expected_snapshot(length - 512, 512));
+    assert_eq!(raw_reads, 0);
+
+    let (before, raw_reads) = probe(start - 512, 512);
+    assert_eq!(before, expected_raw(start - 512, 512));
+    assert_eq!(raw_reads, 1);
+
+    let (after, raw_reads) = probe(start + length, 512);
+    assert_eq!(after, expected_raw(start + length, 512));
+    assert_eq!(raw_reads, 1);
+
+    let (straddle, raw_reads) = probe(start - 512, 1024);
+    assert_eq!(straddle[..512], expected_raw(start - 512, 512)[..]);
+    assert_eq!(straddle[512..], expected_snapshot(0, 512)[..]);
+    assert_eq!(raw_reads, 1);
+
+    let (straddle_end, raw_reads) = probe(start + length - 512, 1024);
+    assert_eq!(
+        straddle_end[..512],
+        expected_snapshot(length - 512, 512)[..]
+    );
+    assert_eq!(straddle_end[512..], expected_raw(start + length, 512)[..]);
+    assert_eq!(raw_reads, 1);
+}
+
+#[test]
+fn u_snap_snapshot_read_error_never_falls_back() {
+    let (start, _length) = windows_extent();
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider().with_device_fault(MockFault::ReadErrorAt(0));
+    let mut buffer = vec![0u8; 512];
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        let result = source.read_at(start, &mut buffer);
+        assert_eq!(result, Err(DeviceError::Io("mock read error".to_string())));
+    }
+    assert_eq!(raw.stats().1, 0);
+    assert_eq!(buffer, vec![0u8; 512]);
+}
+
+#[test]
+fn u_snap_source_is_read_only() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut source = open_source(&mut provider, &mut raw).unwrap();
+    assert_eq!(source.write_at(0, &[0u8; 512]), Err(DeviceError::ReadOnly));
+    assert!(!source.info().writable);
+    assert_eq!(source.info().serial, "SRC0001");
+    assert_eq!(source.info().capacity_bytes, 64 * 1024 * 1024);
+}
+
+#[test]
+fn u_snap_extent_outside_disk_refused_before_create() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        60 * 1024 * 1024,
+        10 * 1024 * 1024,
+        Duration::from_secs(30),
+    );
+    assert_eq!(
+        result.err(),
+        Some(refused(
+            "Windows extent 62914560+10485760 lies outside the source disk"
+        ))
+    );
+    assert_eq!(provider.created_count(), 0);
+}
+
+#[test]
+fn u_snap_undersized_snapshot_device_released_and_refused() {
+    let (mut raw, _destination, _plan) = devices();
+    let (start, length) = windows_extent();
+    let mut provider = MockSnapshotProvider::new(length - 512, 512, SNAPSHOT_FILL);
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        start,
+        length,
+        Duration::from_secs(30),
+    );
+    let message = format!(
+        "snapshot device holds {} bytes, Windows extent needs {length}",
+        length - 512
+    );
+    assert_eq!(result.err(), Some(refused(&message)));
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
 }

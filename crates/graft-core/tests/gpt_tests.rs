@@ -289,10 +289,13 @@ fn t_gpt_14_backup_relationship() {
 
     let mut wrong = primary.clone();
     wrong.header.backup_lba = 1900;
-    assert!(matches!(
+    assert_eq!(
         wrong.verify_backup_relationship(device_sectors),
-        Err(GraftError::BackupMismatch { .. })
-    ));
+        Err(GraftError::BackupMismatch {
+            expected: 2047,
+            found: 1900
+        })
+    );
 
     let backup_header = GptHeader::new(
         2047,
@@ -311,9 +314,13 @@ fn t_gpt_14_backup_relationship() {
 
     let mut bad_backup = backup.clone();
     bad_backup.header.current_lba = 2046;
-    assert!(bad_backup
-        .verify_backup_relationship(device_sectors)
-        .is_err());
+    assert_eq!(
+        bad_backup.verify_backup_relationship(device_sectors),
+        Err(GraftError::BackupMismatch {
+            expected: 2047,
+            found: 2046
+        })
+    );
 }
 
 #[test]

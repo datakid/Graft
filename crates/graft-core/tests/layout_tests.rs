@@ -236,10 +236,13 @@ fn t_plan_07_out_of_bounds_on_exact_fit() {
     let mut destination = disk(1, 1, 512);
     destination.capacity_bytes = needed - 512;
     let result = build_plan(&source, &destination, &SEED);
-    assert!(matches!(
+    assert_eq!(
         result,
-        Err(PlanError::InsufficientCapacity { .. })
-    ));
+        Err(PlanError::InsufficientCapacity {
+            required: needed,
+            available: needed - 512
+        })
+    );
 }
 
 #[test]
@@ -382,7 +385,7 @@ fn t_plan_15_validate_source_no_esp_is_separate() {
     source
         .partitions
         .retain(|partition| partition.kind != PartitionKind::Esp);
-    assert!(validate_source(&source).is_ok());
+    assert_eq!(validate_source(&source), Ok(()));
 }
 
 #[test]

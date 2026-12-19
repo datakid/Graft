@@ -11,13 +11,13 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. W6 waits for `E6 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W2
+NOW: W3
 
 | Job | Start here | Done when |
 |---|---|---|
 | W1 | `error.rs`: `WinError` with api name, code, context, and conversion to `graft_engine::DeviceError`. `align.rs`: 4096-aligned buffer through `std::alloc::Layout`, whole-sector length check. `handle.rs`: RAII, one close, no raw escape. | unit tests for `align` and `error` pass on Linux and Windows |
 | W2 | `privilege.rs` per SWARM-PLAN W2. | `w_priv_01` on `windows-2022` |
-| W3 | `disk.rs` per SWARM-PLAN W3 and WINF-CONTRACT section 5. | `w_enum_01`, `w_enum_05` |
+| W3 | `parse.rs` first, see lead.md R9, then `disk.rs` per SWARM-PLAN W3 and WINF-CONTRACT section 5. | `u_parse_*` on Linux, `w_enum_01`, `w_enum_05` |
 | W8 | `docs/SAFETY.md` section 8: one row per file that contains `unsafe`, count equal to the code. Keep it equal after every commit. | LEAD audit passes |
 | W4 | `io.rs`, `device.rs` per SWARM-PLAN W4. | `w_io_01..05`, `w_src_01` behind `live-vhd` |
 | W5 | `volume.rs` per SWARM-PLAN W5. | `w_lock_01..03` behind `live-vhd` |
@@ -36,3 +36,4 @@ NOW: W2
 
 2026-12-18 initial queue.
 2026-12-18 W1 DONE and merged, see lead.md R7. Next: W2, then W3, W8, W7, W4, W5. A READY job does not block the next one, see lead.md B1.
+2026-12-18 W3 decision answered in lead.md R9. W2 and W8 are in review.
