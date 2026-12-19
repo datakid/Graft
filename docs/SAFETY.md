@@ -110,6 +110,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/align.rs` | Aligned allocation and slice views | Layout mismatch on free, view longer than the allocation | 4 |
 | `graft-winf/src/handle.rs` | Raw handle close, 10 of the 12 blocks are in its tests | Double close, use after close | 12 |
 | `graft-winf/src/privilege.rs` | Token query and adjustment | Privilege not restored, wrong token access mask | 6 |
+| `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control | Locking or dismounting the wrong volume, automount left disabled, find handle leak | 6 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 
