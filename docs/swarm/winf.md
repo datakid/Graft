@@ -95,3 +95,4 @@ S2: every Win32 call, its failure value and the WinError api and context. A fail
 | bcdboot and bcdedit by absolute path | boot.rs planned | spawn failure, non zero exit, timeout | to be decided with W7 | to be decided |
 DONE: S1
 DONE: S2
+READY: winf/standby-docs 4ce927c STACKED winf/w4-device
