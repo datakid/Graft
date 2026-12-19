@@ -1,11 +1,14 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod align;
+#[cfg(windows)]
+pub mod disk;
 pub mod error;
 #[cfg(windows)]
 mod ffi;
 #[cfg(windows)]
 pub mod handle;
+pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
 #[cfg(windows)]
@@ -14,6 +17,8 @@ pub mod volume;
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
+#[cfg(windows)]
+pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
 pub use error::{PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;

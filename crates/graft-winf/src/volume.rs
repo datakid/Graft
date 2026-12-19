@@ -109,7 +109,7 @@ fn ioctl_none(handle: &Handle, code: u32, context: &'static str) -> Result<(), W
     ioctl::<(), ()>(handle, code, None, None, context)
 }
 
-fn open_device(path: &str, access: u32) -> Result<Handle, WinError> {
+pub(crate) fn open_device(path: &str, access: u32) -> Result<Handle, WinError> {
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let raw = unsafe {
         CreateFileW(

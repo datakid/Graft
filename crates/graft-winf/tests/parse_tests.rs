@@ -1,0 +1,455 @@
+use graft_core::facts::{BusType, PartitionStyle};
+use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE};
+use graft_winf::parse::*;
+
+struct Fields<'a> {
+    vendor: Option<&'a str>,
+    product: Option<&'a str>,
+    revision: Option<&'a str>,
+    serial: Option<&'a str>,
+    bus: u32,
+    removable: bool,
+}
+
+fn fields() -> Fields<'static> {
+    Fields {
+        vendor: Some("ATA     "),
+        product: Some("Samsung SSD 860 EVO 500GB "),
+        revision: Some("RVT01B6Q"),
+        serial: Some("S3Z9NB0K123456A  "),
+        bus: BUS_SATA,
+        removable: false,
+    }
+}
+
+fn descriptor(fields: &Fields) -> Vec<u8> {
+    let mut buffer = vec![0u8; DESCRIPTOR_SIZE];
+    buffer[DESCRIPTOR_OFFSET_REMOVABLE] = fields.removable as u8;
+    buffer[DESCRIPTOR_OFFSET_BUS_TYPE..DESCRIPTOR_OFFSET_BUS_TYPE + 4]
+        .copy_from_slice(&fields.bus.to_le_bytes());
+    for (slot, text) in [
+        (DESCRIPTOR_OFFSET_VENDOR, fields.vendor),
+        (DESCRIPTOR_OFFSET_PRODUCT, fields.product),
+        (DESCRIPTOR_OFFSET_REVISION, fields.revision),
+        (DESCRIPTOR_OFFSET_SERIAL, fields.serial),
+    ] {
+        if let Some(text) = text {
+            let offset = buffer.len() as u32;
+            buffer[slot..slot + 4].copy_from_slice(&offset.to_le_bytes());
+            buffer.extend_from_slice(text.as_bytes());
+            buffer.push(0);
+        }
+    }
+    let size = buffer.len() as u32;
+    buffer[DESCRIPTOR_OFFSET_SIZE..DESCRIPTOR_OFFSET_SIZE + 4].copy_from_slice(&size.to_le_bytes());
+    buffer
+}
+
+fn put_u32(buffer: &mut [u8], offset: usize, value: u32) {
+    buffer[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put_i64(buffer: &mut [u8], offset: usize, value: i64) {
+    buffer[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+fn geometry(bytes_per_sector: u32, disk_size: i64) -> Vec<u8> {
+    let mut buffer = vec![0u8; 40];
+    put_u32(
+        &mut buffer,
+        GEOMETRY_OFFSET_BYTES_PER_SECTOR,
+        bytes_per_sector,
+    );
+    put_i64(&mut buffer, GEOMETRY_OFFSET_DISK_SIZE, disk_size);
+    buffer
+}
+
+fn entry(style: u32, start: i64, length: i64, number: u32, kind: &[u8], id: &[u8; 16]) -> Vec<u8> {
+    let mut buffer = vec![0u8; PARTITION_ENTRY_SIZE];
+    put_u32(&mut buffer, ENTRY_OFFSET_STYLE, style);
+    put_i64(&mut buffer, ENTRY_OFFSET_START, start);
+    put_i64(&mut buffer, ENTRY_OFFSET_LENGTH, length);
+    put_u32(&mut buffer, ENTRY_OFFSET_NUMBER, number);
+    buffer[ENTRY_OFFSET_GPT_TYPE..ENTRY_OFFSET_GPT_TYPE + kind.len()].copy_from_slice(kind);
+    if style == STYLE_GPT {
+        buffer[ENTRY_OFFSET_GPT_ID..ENTRY_OFFSET_GPT_ID + 16].copy_from_slice(id);
+    }
+    buffer
+}
+
+fn layout(style: u32, entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut buffer = vec![0u8; LAYOUT_OFFSET_ENTRIES];
+    put_u32(&mut buffer, LAYOUT_OFFSET_STYLE, style);
+    put_u32(&mut buffer, LAYOUT_OFFSET_COUNT, entries.len() as u32);
+    for item in entries {
+        buffer.extend_from_slice(item);
+    }
+    buffer
+}
+
+fn gpt(start: i64, length: i64, number: u32, kind: &Guid) -> Vec<u8> {
+    entry(STYLE_GPT, start, length, number, &kind.0, &[7u8; 16])
+}
+
+#[test]
+fn u_parse_descriptor_reads_strings_flags_and_bus() {
+    let mut input = fields();
+    input.removable = true;
+    input.bus = BUS_USB;
+    let parsed = parse_device_descriptor(&descriptor(&input)).expect("parse");
+    assert_eq!(parsed.vendor.as_deref(), Some("ATA"));
+    assert_eq!(parsed.product.as_deref(), Some("Samsung SSD 860 EVO 500GB"));
+    assert_eq!(parsed.revision.as_deref(), Some("RVT01B6Q"));
+    assert_eq!(parsed.serial.as_deref(), Some("S3Z9NB0K123456A"));
+    assert!(parsed.removable);
+    assert_eq!(parsed.bus_type, BUS_USB);
+}
+
+#[test]
+fn u_parse_serial_keeps_its_case_and_inner_characters() {
+    let mut input = fields();
+    input.serial = Some("  0025_38b5_11A4_a3C3.  ");
+    let parsed = parse_device_descriptor(&descriptor(&input)).expect("parse");
+    assert_eq!(parsed.serial.as_deref(), Some("0025_38b5_11A4_a3C3."));
+}
+
+#[test]
+fn u_parse_absent_string_offsets_are_none_not_empty() {
+    let mut input = fields();
+    input.vendor = None;
+    input.serial = None;
+    let parsed = parse_device_descriptor(&descriptor(&input)).expect("parse");
+    assert_eq!(parsed.vendor, None);
+    assert_eq!(parsed.serial, None);
+    assert!(parsed.product.is_some());
+}
+
+#[test]
+fn u_parse_model_joins_vendor_and_product() {
+    let both = parse_device_descriptor(&descriptor(&Fields {
+        vendor: Some("Msft"),
+        product: Some("Virtual Disk"),
+        ..fields()
+    }))
+    .expect("parse");
+    assert_eq!(both.model().as_deref(), Some("Msft Virtual Disk"));
+    let product_only = parse_device_descriptor(&descriptor(&Fields {
+        vendor: Some("   "),
+        product: Some("WDC WD10"),
+        ..fields()
+    }))
+    .expect("parse");
+    assert_eq!(product_only.model().as_deref(), Some("WDC WD10"));
+    let vendor_only = parse_device_descriptor(&descriptor(&Fields {
+        vendor: Some("ACME"),
+        product: None,
+        ..fields()
+    }))
+    .expect("parse");
+    assert_eq!(vendor_only.model().as_deref(), Some("ACME"));
+    let neither = parse_device_descriptor(&descriptor(&Fields {
+        vendor: None,
+        product: Some(""),
+        ..fields()
+    }))
+    .expect("parse");
+    assert_eq!(neither.model(), None);
+}
+
+#[test]
+fn u_parse_descriptor_shorter_than_the_header_is_an_error() {
+    let full = descriptor(&fields());
+    for len in 0..DESCRIPTOR_SIZE {
+        assert!(matches!(
+            parse_device_descriptor(&full[..len]),
+            Err(ParseError::TooShort { .. })
+        ));
+    }
+}
+
+#[test]
+fn u_parse_descriptor_size_field_must_fit_the_buffer_and_the_header() {
+    let mut small = descriptor(&fields());
+    put_u32(
+        &mut small,
+        DESCRIPTOR_OFFSET_SIZE,
+        (DESCRIPTOR_SIZE - 1) as u32,
+    );
+    assert!(matches!(
+        parse_device_descriptor(&small),
+        Err(ParseError::Invalid { .. })
+    ));
+    let mut large = descriptor(&fields());
+    let len = large.len() as u32;
+    put_u32(&mut large, DESCRIPTOR_OFFSET_SIZE, len + 1);
+    assert!(matches!(
+        parse_device_descriptor(&large),
+        Err(ParseError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn u_parse_string_offset_at_or_past_the_declared_size_is_an_error() {
+    let base = descriptor(&fields());
+    let size = base.len();
+    for offset in [size as u32, size as u32 + 1, u32::MAX] {
+        let mut broken = base.clone();
+        put_u32(&mut broken, DESCRIPTOR_OFFSET_SERIAL, offset);
+        assert!(matches!(
+            parse_device_descriptor(&broken),
+            Err(ParseError::OutOfBounds { .. })
+        ));
+    }
+}
+
+#[test]
+fn u_parse_unterminated_string_is_an_error_and_never_reads_past_the_declared_size() {
+    let mut buffer = descriptor(&fields());
+    let declared = buffer.len();
+    buffer.extend_from_slice(b"TRAILING\0");
+    let last = declared - 1;
+    buffer[last] = b'X';
+    assert!(matches!(
+        parse_device_descriptor(&buffer),
+        Err(ParseError::Unterminated { .. })
+    ));
+}
+
+#[test]
+fn u_parse_non_text_string_is_an_error() {
+    let mut buffer = descriptor(&fields());
+    let serial_offset = u32::from_le_bytes([
+        buffer[DESCRIPTOR_OFFSET_SERIAL],
+        buffer[DESCRIPTOR_OFFSET_SERIAL + 1],
+        buffer[DESCRIPTOR_OFFSET_SERIAL + 2],
+        buffer[DESCRIPTOR_OFFSET_SERIAL + 3],
+    ]) as usize;
+    buffer[serial_offset] = 0xFF;
+    assert!(matches!(
+        parse_device_descriptor(&buffer),
+        Err(ParseError::NotText { .. })
+    ));
+}
+
+#[test]
+fn u_parse_geometry_reads_sector_size_and_disk_size() {
+    let parsed = parse_geometry(&geometry(4096, 1_000_204_886_016)).expect("parse");
+    assert_eq!(parsed.bytes_per_sector, 4096);
+    assert_eq!(parsed.disk_size, 1_000_204_886_016);
+}
+
+#[test]
+fn u_parse_geometry_refuses_zero_sector_size_negative_size_and_short_buffers() {
+    assert!(matches!(
+        parse_geometry(&geometry(0, 512)),
+        Err(ParseError::Invalid { .. })
+    ));
+    assert!(matches!(
+        parse_geometry(&geometry(512, -1)),
+        Err(ParseError::Invalid { .. })
+    ));
+    let full = geometry(512, 1024);
+    assert!(matches!(
+        parse_geometry(&full[..GEOMETRY_END - 1]),
+        Err(ParseError::TooShort { .. })
+    ));
+    assert!(parse_geometry(&full[..GEOMETRY_END]).is_ok());
+}
+
+#[test]
+fn u_parse_length_info_reads_the_length_and_refuses_bad_input() {
+    assert_eq!(parse_length_info(&512_000i64.to_le_bytes()), Ok(512_000));
+    assert!(parse_length_info(&(-1i64).to_le_bytes()).is_err());
+    assert!(parse_length_info(&[0u8; LENGTH_INFO_SIZE - 1]).is_err());
+}
+
+#[test]
+fn u_parse_partition_style_maps_the_three_known_values() {
+    assert_eq!(parse_partition_style(0), Ok(PartitionStyle::Mbr));
+    assert_eq!(parse_partition_style(1), Ok(PartitionStyle::Gpt));
+    assert_eq!(parse_partition_style(2), Ok(PartitionStyle::Unknown));
+    assert!(parse_partition_style(3).is_err());
+    assert!(parse_partition_style(u32::MAX).is_err());
+}
+
+#[test]
+fn u_parse_disk_partition_style_needs_a_whole_entry() {
+    let mut buffer = vec![0u8; PARTITION_ENTRY_SIZE];
+    put_u32(&mut buffer, ENTRY_OFFSET_STYLE, STYLE_GPT);
+    assert_eq!(parse_disk_partition_style(&buffer), Ok(PartitionStyle::Gpt));
+    assert!(matches!(
+        parse_disk_partition_style(&buffer[..PARTITION_ENTRY_SIZE - 1]),
+        Err(ParseError::TooShort { .. })
+    ));
+}
+
+#[test]
+fn u_parse_layout_reads_gpt_entries_in_order() {
+    let buffer = layout(
+        STYLE_GPT,
+        &[
+            gpt(1_048_576, 104_857_600, 1, &ESP_TYPE),
+            gpt(105_906_176, 1_000_000_000, 2, &BASIC_DATA_TYPE),
+        ],
+    );
+    let parsed = parse_drive_layout(&buffer).expect("parse");
+    assert_eq!(parsed.style, PartitionStyle::Gpt);
+    assert_eq!(parsed.entries.len(), 2);
+    assert_eq!(parsed.entries[0].starting_offset, 1_048_576);
+    assert_eq!(parsed.entries[0].length, 104_857_600);
+    assert_eq!(parsed.entries[0].number, 1);
+    assert_eq!(
+        parsed.entries[0].kind,
+        EntryKind::Gpt {
+            type_guid: ESP_TYPE,
+            id: Guid::from_bytes([7u8; 16])
+        }
+    );
+    assert_eq!(parsed.entries[1].number, 2);
+    assert!(!layout_is_dynamic(&parsed));
+}
+
+#[test]
+fn u_parse_layout_detects_ldm_on_gpt_and_on_mbr() {
+    for kind in [LDM_METADATA_TYPE, LDM_DATA_TYPE] {
+        let parsed = parse_drive_layout(&layout(
+            STYLE_GPT,
+            &[gpt(0, 1, 1, &BASIC_DATA_TYPE), gpt(1, 1, 2, &kind)],
+        ))
+        .expect("parse");
+        assert!(layout_is_dynamic(&parsed));
+    }
+    let mbr = |type_byte: u8| entry(STYLE_MBR, 0, 1, 1, &[type_byte], &[0u8; 16]);
+    let dynamic =
+        parse_drive_layout(&layout(STYLE_MBR, &[mbr(0x07), mbr(MBR_TYPE_LDM)])).expect("parse");
+    assert_eq!(dynamic.style, PartitionStyle::Mbr);
+    assert!(layout_is_dynamic(&dynamic));
+    let basic =
+        parse_drive_layout(&layout(STYLE_MBR, &[mbr(0x07), mbr(0x0C), mbr(0x00)])).expect("parse");
+    assert!(!layout_is_dynamic(&basic));
+}
+
+#[test]
+fn u_parse_ldm_constants_equal_the_published_canonical_guids() {
+    assert_eq!(
+        Guid::parse("5808C8AA-7E8F-42E0-85D2-E1E90434CFB3").expect("guid"),
+        LDM_METADATA_TYPE
+    );
+    assert_eq!(
+        Guid::parse("AF9B60A0-1431-4F62-BC68-3311714A69AD").expect("guid"),
+        LDM_DATA_TYPE
+    );
+}
+
+#[test]
+fn u_parse_raw_layout_with_no_entries_is_not_dynamic() {
+    let parsed = parse_drive_layout(&layout(STYLE_RAW, &[])).expect("parse");
+    assert_eq!(parsed.style, PartitionStyle::Unknown);
+    assert!(parsed.entries.is_empty());
+    assert!(!layout_is_dynamic(&parsed));
+}
+
+#[test]
+fn u_parse_layout_count_beyond_the_buffer_is_an_error() {
+    let mut buffer = layout(STYLE_GPT, &[gpt(0, 1, 1, &ESP_TYPE)]);
+    put_u32(&mut buffer, LAYOUT_OFFSET_COUNT, 2);
+    assert!(matches!(
+        parse_drive_layout(&buffer),
+        Err(ParseError::TooShort { .. })
+    ));
+}
+
+#[test]
+fn u_parse_layout_truncated_by_one_byte_is_an_error() {
+    let buffer = layout(STYLE_GPT, &[gpt(0, 1, 1, &ESP_TYPE)]);
+    assert!(parse_drive_layout(&buffer).is_ok());
+    assert!(parse_drive_layout(&buffer[..buffer.len() - 1]).is_err());
+    assert!(parse_drive_layout(&buffer[..LAYOUT_OFFSET_ENTRIES - 1]).is_err());
+}
+
+#[test]
+fn u_parse_layout_absurd_partition_count_is_an_error() {
+    let mut buffer = layout(STYLE_GPT, &[]);
+    put_u32(
+        &mut buffer,
+        LAYOUT_OFFSET_COUNT,
+        LAYOUT_MAX_PARTITIONS as u32 + 1,
+    );
+    assert!(matches!(
+        parse_drive_layout(&buffer),
+        Err(ParseError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn u_parse_layout_negative_offsets_and_unknown_styles_are_errors() {
+    let negative = entry(STYLE_GPT, -1, 1, 1, &ESP_TYPE.0, &[0u8; 16]);
+    assert!(parse_drive_layout(&layout(STYLE_GPT, &[negative])).is_err());
+    let unknown = entry(9, 0, 1, 1, &[0u8; 16], &[0u8; 16]);
+    assert!(parse_drive_layout(&layout(STYLE_GPT, &[unknown])).is_err());
+    assert!(parse_drive_layout(&layout(9, &[])).is_err());
+}
+
+#[test]
+fn u_parse_bus_types_map_to_the_core_enum() {
+    assert_eq!(bus_type_from_raw(BUS_NVME), BusType::Nvme);
+    for raw in [BUS_SATA, BUS_ATA, BUS_ATAPI] {
+        assert_eq!(bus_type_from_raw(raw), BusType::Sata);
+    }
+    assert_eq!(bus_type_from_raw(BUS_USB), BusType::Usb);
+    assert_eq!(bus_type_from_raw(BUS_RAID), BusType::Raid);
+    for raw in [BUS_VIRTUAL, BUS_FILE_BACKED_VIRTUAL] {
+        assert_eq!(bus_type_from_raw(raw), BusType::Virtual);
+    }
+    for raw in [0u32, 1, 9, 10, BUS_SPACES, 18, 19, 20, u32::MAX] {
+        assert_eq!(bus_type_from_raw(raw), BusType::Other);
+    }
+    assert!(bus_is_storage_spaces(BUS_SPACES));
+    assert!(!bus_is_storage_spaces(BUS_SATA));
+}
+
+#[test]
+fn u_parse_predict_failure_reads_the_flag_and_needs_the_whole_buffer() {
+    let mut buffer = vec![0u8; PREDICT_FAILURE_SIZE];
+    assert_eq!(parse_predict_failure(&buffer), Ok(false));
+    put_u32(&mut buffer, 0, 1);
+    assert_eq!(parse_predict_failure(&buffer), Ok(true));
+    assert!(parse_predict_failure(&buffer[..PREDICT_FAILURE_SIZE - 1]).is_err());
+}
+
+#[test]
+fn u_parse_error_messages_are_exact() {
+    assert_eq!(
+        ParseError::TooShort {
+            what: "drive geometry",
+            needed: 32,
+            have: 8
+        }
+        .to_string(),
+        "drive geometry: buffer of 8 bytes, 32 needed"
+    );
+    assert_eq!(
+        ParseError::Unterminated {
+            what: "serial number"
+        }
+        .to_string(),
+        "serial number: string is not terminated"
+    );
+    assert_eq!(
+        ParseError::Invalid {
+            what: "bytes per sector",
+            value: 0
+        }
+        .to_string(),
+        "bytes per sector: invalid value 0"
+    );
+}
+
+#[test]
+fn u_parse_smart_unsupported_codes_are_exactly_invalid_function_and_not_supported() {
+    assert!(smart_report_unsupported(1));
+    assert!(smart_report_unsupported(50));
+    for code in [0u32, 2, 5, 19, 49, 51, 1117, u32::MAX] {
+        assert!(!smart_report_unsupported(code), "{code}");
+    }
+}
