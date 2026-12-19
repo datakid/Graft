@@ -369,7 +369,9 @@ impl<'a, D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'a, D> {
         let misalignment = absolute % alignment;
         let aligned = absolute - misalignment;
         let extra = misalignment as usize;
-        let mut staging = vec![0u8; extra + buffer.len()];
+        let span = (extra + buffer.len()) as u64;
+        let rounded = span.div_ceil(alignment) * alignment;
+        let mut staging = vec![0u8; rounded as usize];
         self.device
             .read_at(aligned, &mut staging)
             .map_err(|error| GraftError::Io(error.to_string()))?;
