@@ -41,6 +41,10 @@ Baseline before every row: audit 14 of 14 pass.
 | C3 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `t_gpt_11_guid_wire_order`, `t_gpt_12_guid_text_parity`, `t_gpt_18_guid_derive_stability` |
 | C4 | zero used bytes no longer gives `None` | `crates/graft-core/src/facts.rs` | `t_plan_20_windows_used_ratio` |
 | C5 | long name entries no longer parsed | `crates/graft-core/src/fat32.rs` | `t_fat_02_boot_loader_found`, `t_fat_09_cache_of_paths_is_exact`, `t_fat_11_cluster_chain_followed` |
+| F1 | Verify removed from the resumable phases | `crates/graft-core/src/journal.rs` | `t_res_14_every_boundary_classified`, `t_res_16_resume_phases_are_exact_set` |
+| F2 | destroyed flag starts true | same | `t_res_15_destroyed_flag_recorded` |
+| F3 | `Phase::next` skips a phase | same | `t_res_17_phase_next_chain` |
+| F4 | R03 raised together with R02 | `crates/graft-core/src/policy.rs` | `t_pol_03_mounted_volume` |
 
 ## Winf tests
 
