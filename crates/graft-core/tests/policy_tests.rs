@@ -121,7 +121,7 @@ fn warnings_of(decision: &Decision) -> Vec<Code> {
 #[test]
 fn t_pol_01_baseline_passes() {
     let source = base_source();
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
     assert!(
         decision.allowed,
@@ -135,19 +135,20 @@ fn t_pol_01_baseline_passes() {
 #[test]
 fn t_pol_02_same_disk() {
     let source = base_source();
-    let destination = base_disk(0, 1000);
+    let destination = base_disk(0, 512);
     let mut request = base_request();
     request.destination_index = 0;
+    request.destination_serial_expected = destination.serial.clone();
     let plan = build_plan(&source, &destination, &SEED).ok();
     let decision = evaluate(&source, &destination, &request, plan.as_ref());
     assert!(!decision.allowed);
-    assert!(decision.has(Code::R01));
+    assert_eq!(decision.codes(), vec![Code::R01]);
 }
 
 #[test]
 fn t_pol_03_mounted_volume() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.volumes.push(VolumeFacts {
         guid_path: "\\\\?\\Volume{1}\\".to_string(),
         mount_point: Some("E:\\".to_string()),
@@ -161,7 +162,7 @@ fn t_pol_03_mounted_volume() {
         len_bytes: 1000,
     });
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R02]);
+    assert_eq!(decision.codes(), vec![Code::R02]);
     assert!(!decision.allowed);
     assert!(!decision.allowed);
 }
@@ -169,7 +170,7 @@ fn t_pol_03_mounted_volume() {
 #[test]
 fn t_pol_04_page_file() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.volumes.push(VolumeFacts {
         guid_path: "\\\\?\\Volume{2}\\".to_string(),
         mount_point: None,
@@ -183,14 +184,14 @@ fn t_pol_04_page_file() {
         len_bytes: 1000,
     });
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R03]);
+    assert_eq!(decision.codes(), vec![Code::R03]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_05_hibernation_file() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.volumes.push(VolumeFacts {
         guid_path: "\\\\?\\Volume{3}\\".to_string(),
         mount_point: None,
@@ -204,17 +205,17 @@ fn t_pol_05_hibernation_file() {
         len_bytes: 1000,
     });
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R03]);
+    assert_eq!(decision.codes(), vec![Code::R03]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_06_system_flag() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.system_flag = true;
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R04]);
+    assert_eq!(decision.codes(), vec![Code::R04]);
     assert!(!decision.allowed);
     assert!(!decision.allowed);
 }
@@ -222,10 +223,10 @@ fn t_pol_06_system_flag() {
 #[test]
 fn t_pol_07_destination_too_small() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.capacity_bytes = 100_000_000_000;
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R05]);
+    assert_eq!(decision.codes(), vec![Code::R05]);
     assert!(!decision.allowed);
 }
 
@@ -235,9 +236,9 @@ fn t_pol_08_no_esp() {
     source
         .partitions
         .retain(|partition| partition.kind != PartitionKind::Esp);
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R06]);
+    assert_eq!(decision.codes(), vec![Code::R06]);
     assert!(!decision.allowed);
     assert!(!decision.has(Code::R15));
 }
@@ -246,9 +247,9 @@ fn t_pol_08_no_esp() {
 fn t_pol_09_mbr_source() {
     let mut source = base_source();
     source.disk.partition_style = PartitionStyle::Mbr;
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R07]);
+    assert_eq!(decision.codes(), vec![Code::R07]);
     assert!(!decision.allowed);
 }
 
@@ -267,9 +268,9 @@ fn t_pol_10_encrypted_source() {
         offset_bytes: 0,
         len_bytes: 1000,
     });
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R08]);
+    assert_eq!(decision.codes(), vec![Code::R08]);
     assert!(!decision.allowed);
 }
 
@@ -277,8 +278,8 @@ fn t_pol_10_encrypted_source() {
 fn t_pol_11_dynamic_disk() {
     let mut source = base_source();
     source.disk.dynamic = true;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R09]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R09]);
     assert!(!decision.allowed);
 }
 
@@ -286,18 +287,18 @@ fn t_pol_11_dynamic_disk() {
 fn t_pol_12_storage_spaces() {
     let mut source = base_source();
     source.disk.storage_spaces = true;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R09]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R09]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_13_sector_mismatch() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.sector_size = 4096;
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R10]);
+    assert_eq!(decision.codes(), vec![Code::R10]);
     assert!(!decision.allowed);
 }
 
@@ -305,8 +306,8 @@ fn t_pol_13_sector_mismatch() {
 fn t_pol_14_not_elevated() {
     let mut source = base_source();
     source.elevated = false;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R11]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R11]);
     assert!(!decision.allowed);
 }
 
@@ -314,8 +315,8 @@ fn t_pol_14_not_elevated() {
 fn t_pol_15_windows_too_old() {
     let mut source = base_source();
     source.windows_build = 19045;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R12]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R12]);
     assert!(!decision.allowed);
     assert!(!decision.has(Code::W09));
 }
@@ -324,8 +325,8 @@ fn t_pol_15_windows_too_old() {
 fn t_pol_16_bios_firmware() {
     let mut source = base_source();
     source.firmware = Firmware::Bios;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R13]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R13]);
     assert!(!decision.allowed);
 }
 
@@ -333,8 +334,8 @@ fn t_pol_16_bios_firmware() {
 fn t_pol_17_multi_disk() {
     let mut source = base_source();
     source.multi_disk = true;
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R14]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R14]);
     assert!(!decision.allowed);
 }
 
@@ -342,43 +343,43 @@ fn t_pol_17_multi_disk() {
 fn t_pol_18_inconsistent_table() {
     let mut source = base_source();
     source.partitions[2].first_lba = source.partitions[1].first_lba + 4;
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R15]);
+    assert_eq!(decision.codes(), vec![Code::R15]);
     assert!(!decision.allowed);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_19_read_only_destination() {
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.read_only = true;
     let decision = decision_for(&base_source(), &destination);
-    assert_eq!(refusals_of(&decision), vec![Code::R16]);
+    assert_eq!(decision.codes(), vec![Code::R16]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_20_evidence_on_target() {
     let source = base_source();
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let plan = build_plan(&source, &destination, &SEED).ok();
     let mut request = base_request();
     request.evidence_on_source_or_destination = true;
     let decision = evaluate(&source, &destination, &request, plan.as_ref());
-    assert_eq!(refusals_of(&decision), vec![Code::R17]);
+    assert_eq!(decision.codes(), vec![Code::R17]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_21_serial_mismatch() {
     let source = base_source();
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let plan = build_plan(&source, &destination, &SEED).ok();
     let mut request = base_request();
     request.destination_serial_expected = "WRONG".to_string();
     let decision = evaluate(&source, &destination, &request, plan.as_ref());
-    assert_eq!(refusals_of(&decision), vec![Code::R18]);
+    assert_eq!(decision.codes(), vec![Code::R18]);
     assert!(!decision.allowed);
     assert!(!decision.allowed);
 }
@@ -386,12 +387,12 @@ fn t_pol_21_serial_mismatch() {
 #[test]
 fn t_pol_22_run_lock_held() {
     let source = base_source();
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let plan = build_plan(&source, &destination, &SEED).ok();
     let mut request = base_request();
     request.run_lock_held = true;
     let decision = evaluate(&source, &destination, &request, plan.as_ref());
-    assert_eq!(refusals_of(&decision), vec![Code::R19]);
+    assert_eq!(decision.codes(), vec![Code::R19]);
     assert!(!decision.allowed);
 }
 
@@ -399,13 +400,12 @@ fn t_pol_22_run_lock_held() {
 fn t_pol_23_source_not_ntfs() {
     let mut source = base_source();
     source.partitions[2].fs = "exFAT".to_string();
-    let decision = decision_for(&source, &base_disk(1, 1000));
-    assert_eq!(refusals_of(&decision), vec![Code::R20]);
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R20]);
     assert!(!decision.allowed);
 }
 
-#[test]
-fn t_pol_24_everything_invalid_reports_all() {
+fn everything_invalid() -> (SourceFacts, DiskFacts, Request) {
     let mut source = base_source();
     source.firmware = Firmware::Bios;
     source.elevated = false;
@@ -428,7 +428,7 @@ fn t_pol_24_everything_invalid_reports_all() {
     });
     source.partitions[2].fs = "exFAT".to_string();
     source.partitions[2].first_lba = source.partitions[1].first_lba + 1;
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     destination.sector_size = 4096;
     destination.read_only = true;
     destination.system_flag = true;
@@ -437,6 +437,12 @@ fn t_pol_24_everything_invalid_reports_all() {
     request.destination_serial_expected = "NOPE".to_string();
     request.run_lock_held = true;
     request.evidence_on_source_or_destination = true;
+    (source, destination, request)
+}
+
+#[test]
+fn t_pol_24_everything_invalid_reports_all() {
+    let (source, destination, request) = everything_invalid();
     let decision = evaluate(&source, &destination, &request, None);
     for code in [
         Code::R04,
@@ -471,38 +477,58 @@ fn t_pol_25_multiple_faults_not_truncated() {
     source.elevated = false;
     source.firmware = Firmware::Bios;
     source.multi_disk = true;
-    let destination = base_disk(1, 1000);
+    let destination = base_disk(1, 512);
     let decision = decision_for(&source, &destination);
-    let refusals = decision.refusals();
-    assert_eq!(refusals.len(), 3, "got {:?}", decision.codes());
-    assert!(decision.has(Code::R11));
-    assert!(decision.has(Code::R13));
-    assert!(decision.has(Code::R14));
+    assert_eq!(decision.findings.len(), 3, "got {:?}", decision.codes());
+    assert_eq!(decision.codes(), vec![Code::R11, Code::R13, Code::R14]);
 }
 
 #[test]
 fn t_pol_26_serial_changed_after_plan() {
     let source = base_source();
-    let mut destination = base_disk(1, 1000);
+    let mut destination = base_disk(1, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
     destination.serial = "DIFFERENT".to_string();
     let decision = evaluate(&source, &destination, &base_request(), Some(&plan));
-    assert!(decision.has(Code::R18));
+    assert_eq!(decision.codes(), vec![Code::R18]);
     assert!(!decision.allowed);
 }
 
 #[test]
 fn t_pol_27_no_override_of_refusal() {
-    let mut source = base_source();
-    source.elevated = false;
-    source.firmware = Firmware::Bios;
-    let mut destination = base_disk(1, 1000);
-    destination.read_only = true;
-    let decision = decision_for(&source, &destination);
-    assert!(!decision.allowed);
-    let refusals = decision.refusals().len();
-    assert!(refusals >= 3);
-    assert_eq!(decision.refusals().len(), refusals);
+    let (source, destination, request) = everything_invalid();
+    let baseline = evaluate(&source, &destination, &request, None);
+    assert!(!baseline.allowed);
+    let refused: Vec<Code> = baseline.refusals().iter().map(|f| f.code).collect();
+    assert!(refused.len() >= 15, "got {:?}", refused);
+    for evidence in [false, true] {
+        for lock in [false, true] {
+            for serial in ["NOPE", "SER001", ""] {
+                let mut flagged = request.clone();
+                flagged.evidence_on_source_or_destination = evidence;
+                flagged.run_lock_held = lock;
+                flagged.destination_serial_expected = serial.to_string();
+                let decision = evaluate(&source, &destination, &flagged, None);
+                assert!(!decision.allowed);
+                for code in [
+                    Code::R04,
+                    Code::R07,
+                    Code::R08,
+                    Code::R09,
+                    Code::R10,
+                    Code::R11,
+                    Code::R12,
+                    Code::R13,
+                    Code::R14,
+                    Code::R15,
+                    Code::R16,
+                    Code::R20,
+                ] {
+                    assert!(decision.has(code), "{} dropped", code.as_str());
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -518,7 +544,7 @@ fn t_pol_28_every_code_documented() {
 }
 
 #[test]
-fn t_pol_29_removable_warning_only() {
+fn u_pol_removable_usb_adds_bus_warning() {
     let source = base_source();
     let mut destination = base_disk(1, 1000);
     destination.removable = true;
@@ -531,6 +557,21 @@ fn t_pol_29_removable_warning_only() {
     );
     assert!(decision.has(Code::W01));
     assert!(decision.has(Code::W08));
+    assert!(decision.refusals().is_empty());
+}
+
+#[test]
+fn t_pol_29_removable_warning_only() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.removable = true;
+    let decision = decision_for(&source, &destination);
+    assert!(
+        decision.allowed,
+        "removable must not refuse: {:?}",
+        decision.codes()
+    );
+    assert_eq!(decision.codes(), vec![Code::W01]);
     let refusals = decision.refusals();
     assert!(
         refusals.is_empty(),
@@ -546,14 +587,21 @@ fn t_pol_29_removable_warning_only() {
 fn t_pol_30_secure_boot_off_warning() {
     let mut source = base_source();
     source.secure_boot = false;
-    let decision = decision_for(&source, &base_disk(1, 1000));
+    let decision = decision_for(&source, &base_disk(1, 512));
     assert!(decision.allowed);
-    assert!(decision.has(Code::W02));
-    assert_eq!(decision.refusals().len(), 0);
+    assert_eq!(decision.codes(), vec![Code::W02]);
 }
 
 #[test]
-fn t_pol_31_no_partition_table_and_large_destination() {
+fn t_pol_31_destination_larger_than_needed() {
+    let source = base_source();
+    let decision = decision_for(&source, &base_disk(1, 1000));
+    assert!(decision.allowed, "got {:?}", decision.codes());
+    assert_eq!(decision.codes(), vec![Code::W06]);
+}
+
+#[test]
+fn u_pol_no_partition_table_and_large_destination() {
     let source = base_source();
     let mut destination = base_disk(1, 4000);
     destination.partition_style = PartitionStyle::Unknown;
@@ -579,6 +627,7 @@ fn t_pol_32_many_warnings_allowed() {
     assert!(decision.allowed, "got {:?}", decision.codes());
     let warnings = decision.warnings().len();
     assert_eq!(warnings, 8, "got {:?}", decision.codes());
+    assert_eq!(decision.findings.len(), 8);
     for code in [
         Code::W02,
         Code::W03,
