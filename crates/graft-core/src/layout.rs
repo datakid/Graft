@@ -191,7 +191,7 @@ impl LayoutPlan {
         let sector = self.sector_size as u64;
         let mut ranges = Vec::with_capacity(self.partitions.len() + 4);
         ranges.push((0, sector));
-        let table_sectors = 1 + gpt_entry_sectors(self.sector_size as u32);
+        let table_sectors = 1 + gpt_entry_sectors(self.sector_size);
         ranges.push((sector, table_sectors * sector));
         for partition in &self.partitions {
             ranges.push((
@@ -199,7 +199,7 @@ impl LayoutPlan {
                 partition.byte_len(self.sector_size),
             ));
         }
-        let backup_start = backup_entries_lba(self.destination_sectors, self.sector_size as u32);
+        let backup_start = backup_entries_lba(self.destination_sectors, self.sector_size);
         ranges.push((backup_start * sector, table_sectors * sector));
         ranges.sort_by_key(|range| range.0);
         ranges
