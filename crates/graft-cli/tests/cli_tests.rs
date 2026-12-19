@@ -153,7 +153,7 @@ use graft_core::layout::LayoutPlan;
 use graft_core::verdict::{RunOutcome, Verdict};
 use graft_engine::mock::MockDevice;
 use graft_engine::runner::{run, Boundary, Failpoint, RunConfig};
-use graft_engine::{BlockDevice, Evidence};
+use graft_engine::Evidence;
 
 struct Interrupted {
     journal_path: String,
@@ -262,7 +262,7 @@ fn u_cli_resume_refused_when_destination_serial_changed() {
 
 #[test]
 fn u_cli_resume_refused_when_destination_shrunk() {
-    let mut state = interrupted_at("shrunk", Phase::Copy, Boundary::Enter);
+    let state = interrupted_at("shrunk", Phase::Copy, Boundary::Enter);
     let mut smaller = MockDevice::new(
         "smaller",
         &demo_serial(),
