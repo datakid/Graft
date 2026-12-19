@@ -15,3 +15,5 @@ REQUEST: core: durability_tests.rs rename t_res_01, t_res_03, t_res_05, t_res_07
 
 DONE: E6 snapshot.rs SnapshotProvider, SnapshotError, SnapshotBackedSource, MockSnapshotProvider; m_snap_02..05 and 5 u_snap tests; 16 of 17 mutations fail a named test, the 17th is equivalent on the mock
 READY: engine/e6-snapshot 42a66ba
+DONE: E7 part 2: journal persisted per record (class A, was written once at the end); RunConfig.failpoint, classify_journal, resume_gate, recorded_verdict, lock.rs RunLock; t_res_01, 03, 05 x2, 07 (10 phases x Enter and Exit), 08 x3, 09, 10; 14 mutations each fail a named test; cli resume_command is not wired to resume_gate yet, that is E8
+READY: engine/e7-trace dd52966 STACKED on engine/e4-esp
