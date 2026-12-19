@@ -407,7 +407,7 @@ struct DeviceWindow<'a, D: BlockDevice> {
     limit: u64,
 }
 
-impl<'a, D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'a, D> {
+impl<D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'_, D> {
     fn total_len(&self) -> u64 {
         self.limit
     }

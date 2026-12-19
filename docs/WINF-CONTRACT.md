@@ -111,9 +111,9 @@ Minimum viable implementation: `IVssBackupComponents`, `InitializeForBackup`,
 | dynamic | LDM metadata partition present |
 | system / boot flags | `GetSystemDirectory`, `GetWindowsDirectory` volume mapping |
 | volumes | `FindFirstVolumeW` / `FindNextVolumeW` plus `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS` |
-| page file | `GetSystemFileCacheSize` and page file enumeration |
-| hibernation | presence of `hiberfil.sys` on the volume |
-| encryption | `GetVolumeInformation` with `FSCTL_GET_ENCRYPTION` or BitLocker WMI |
+| page file | `pagefile.sys` or `swapfile.sys` at the volume root, SWARM-PLAN D-11 |
+| hibernation | presence of `hiberfil.sys` at the volume root, SWARM-PLAN D-11 |
+| encryption | `-FVE-FS-` at byte 3 of the first volume sector, SWARM-PLAN D-12 |
 
 Any failed call is an error, never a default. Substituting a zero sector size or an empty serial
 is how a tool writes to the wrong disk.

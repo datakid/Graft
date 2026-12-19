@@ -14,7 +14,7 @@ fn full_run() -> Journal {
 }
 
 #[test]
-fn t_res_01_journal_roundtrip() {
+fn u_res_journal_roundtrip() {
     let journal = full_run();
     let rendered = journal.render();
     let parsed = Journal::parse(&rendered).unwrap();
@@ -23,7 +23,7 @@ fn t_res_01_journal_roundtrip() {
 }
 
 #[test]
-fn t_res_02_sequence_gap_detected() {
+fn u_res_sequence_gap_detected() {
     let text = "0\tPreflight\tenter\t\n2\tPreflight\texit\t\n";
     assert!(matches!(
         Journal::parse(text),
@@ -32,7 +32,7 @@ fn t_res_02_sequence_gap_detected() {
 }
 
 #[test]
-fn t_res_03_duplicate_sequence_detected() {
+fn u_res_duplicate_sequence_detected() {
     let text = "0\tPreflight\tenter\t\n0\tPreflight\texit\t\n";
     assert!(matches!(
         Journal::parse(text),
@@ -41,7 +41,7 @@ fn t_res_03_duplicate_sequence_detected() {
 }
 
 #[test]
-fn t_res_04_unknown_phase_detected() {
+fn u_res_unknown_phase_detected() {
     let text = "0\tTeleport\tenter\t\n";
     assert!(matches!(
         Journal::parse(text),
@@ -50,7 +50,7 @@ fn t_res_04_unknown_phase_detected() {
 }
 
 #[test]
-fn t_res_05_unknown_event_detected() {
+fn u_res_unknown_event_detected() {
     let text = "0\tPreflight\tsneeze\t\n";
     assert!(matches!(
         Journal::parse(text),
@@ -59,7 +59,7 @@ fn t_res_05_unknown_event_detected() {
 }
 
 #[test]
-fn t_res_06_exit_without_enter() {
+fn u_res_exit_without_enter() {
     let text = "0\tPreflight\texit\t\n";
     let journal = Journal::parse(text).unwrap();
     assert!(matches!(
@@ -69,7 +69,7 @@ fn t_res_06_exit_without_enter() {
 }
 
 #[test]
-fn t_res_07_nested_enter_detected() {
+fn u_res_nested_enter_detected() {
     let text = "0\tPreflight\tenter\t\n1\tPlan\tenter\t\n";
     let journal = Journal::parse(text).unwrap();
     assert!(matches!(
@@ -79,7 +79,7 @@ fn t_res_07_nested_enter_detected() {
 }
 
 #[test]
-fn t_res_08_mismatched_exit_detected() {
+fn u_res_mismatched_exit_detected() {
     let text = "0\tPreflight\tenter\t\n1\tPlan\texit\t\n";
     let journal = Journal::parse(text).unwrap();
     assert!(matches!(
@@ -89,7 +89,7 @@ fn t_res_08_mismatched_exit_detected() {
 }
 
 #[test]
-fn t_res_09_out_of_order_phase_entered() {
+fn u_res_out_of_order_phase_entered() {
     let text = "0\tPreflight\tenter\t\n1\tPreflight\texit\t\n2\tCopy\tenter\t\n";
     let journal = Journal::parse(text).unwrap();
     assert!(matches!(
@@ -99,7 +99,7 @@ fn t_res_09_out_of_order_phase_entered() {
 }
 
 #[test]
-fn t_res_10_complete_run_state() {
+fn u_res_complete_run_state() {
     let state = full_run().state().unwrap();
     assert!(state.complete);
     assert_eq!(state.interrupted_phase, None);
@@ -108,7 +108,7 @@ fn t_res_10_complete_run_state() {
 }
 
 #[test]
-fn t_res_11_interrupted_copy_is_resumable() {
+fn u_res_interrupted_copy_is_resumable() {
     let mut journal = Journal::new();
     for phase in [
         Phase::Preflight,
@@ -129,7 +129,7 @@ fn t_res_11_interrupted_copy_is_resumable() {
 }
 
 #[test]
-fn t_res_12_interrupted_partition_table_not_resumable() {
+fn u_res_interrupted_partition_table_not_resumable() {
     let mut journal = Journal::new();
     for phase in [
         Phase::Preflight,
@@ -148,7 +148,7 @@ fn t_res_12_interrupted_partition_table_not_resumable() {
 }
 
 #[test]
-fn t_res_13_interrupted_bootconfig_not_resumable() {
+fn u_res_interrupted_bootconfig_not_resumable() {
     let mut journal = Journal::new();
     for phase in Phase::ORDERED
         .iter()
@@ -162,7 +162,7 @@ fn t_res_13_interrupted_bootconfig_not_resumable() {
 }
 
 #[test]
-fn t_res_14_every_boundary_classified() {
+fn u_res_every_boundary_classified() {
     for boundary in Phase::ORDERED {
         let mut journal = Journal::new();
         for phase in Phase::ORDERED
@@ -189,7 +189,7 @@ fn t_res_14_every_boundary_classified() {
 }
 
 #[test]
-fn t_res_15_destroyed_flag_recorded() {
+fn u_res_destroyed_flag_recorded() {
     let mut journal = Journal::new();
     journal.append(Phase::Preflight, Event::Enter, "");
     journal.append(Phase::Preflight, Event::Exit, "");
@@ -204,7 +204,7 @@ fn t_res_15_destroyed_flag_recorded() {
 }
 
 #[test]
-fn t_res_16_resume_phases_are_exact_set() {
+fn u_res_resume_phases_are_exact_set() {
     let resumable: Vec<&str> = Phase::ORDERED
         .iter()
         .filter(|phase| phase.is_resumable())
@@ -214,7 +214,7 @@ fn t_res_16_resume_phases_are_exact_set() {
 }
 
 #[test]
-fn t_res_17_phase_next_chain() {
+fn u_res_phase_next_chain() {
     let mut phase = Phase::Preflight;
     let mut visited = vec![phase.as_str()];
     while let Some(next) = phase.next() {
@@ -242,7 +242,7 @@ fn t_res_17_phase_next_chain() {
 }
 
 #[test]
-fn t_res_18_manifest_roundtrip() {
+fn u_res_manifest_roundtrip() {
     let mut manifest = Manifest::new();
     for index in 0..64u64 {
         manifest.record(SegmentRecord {
@@ -262,7 +262,7 @@ fn t_res_18_manifest_roundtrip() {
 }
 
 #[test]
-fn t_res_19_manifest_detects_unverified() {
+fn u_res_manifest_detects_unverified() {
     let mut manifest = Manifest::new();
     manifest.record(SegmentRecord {
         partition: 2,
@@ -279,7 +279,7 @@ fn t_res_19_manifest_detects_unverified() {
 }
 
 #[test]
-fn t_res_20_manifest_rejects_bad_digest() {
+fn u_res_manifest_rejects_bad_digest() {
     let text = "2\t0\t1024\tnotahash\tv\n";
     assert!(matches!(
         Manifest::parse(text),
@@ -293,7 +293,7 @@ fn t_res_20_manifest_rejects_bad_digest() {
 }
 
 #[test]
-fn t_res_21_manifest_rejects_bad_state() {
+fn u_res_manifest_rejects_bad_state() {
     let digest = digest_bytes(b"y");
     let text = format!("2\t0\t1024\t{digest}\tmaybe\n");
     assert!(matches!(
@@ -303,7 +303,7 @@ fn t_res_21_manifest_rejects_bad_state() {
 }
 
 #[test]
-fn t_res_22_manifest_rejects_short_line() {
+fn u_res_manifest_rejects_short_line() {
     assert!(matches!(
         Manifest::parse("2\t0\n"),
         Err(GraftError::ManifestCorrupt(_))
@@ -311,7 +311,7 @@ fn t_res_22_manifest_rejects_short_line() {
 }
 
 #[test]
-fn t_res_23_manifest_record_is_idempotent() {
+fn u_res_manifest_record_is_idempotent() {
     let mut manifest = Manifest::new();
     let record = SegmentRecord {
         partition: 1,
@@ -331,7 +331,7 @@ fn t_res_23_manifest_record_is_idempotent() {
 }
 
 #[test]
-fn t_res_24_manifest_digest_changes_with_content() {
+fn u_res_manifest_digest_changes_with_content() {
     let mut first = Manifest::new();
     first.record(SegmentRecord {
         partition: 1,
@@ -369,7 +369,7 @@ fn passing_outcome() -> RunOutcome {
 }
 
 #[test]
-fn t_verdict_01_pass_requires_everything() {
+fn u_verdict_pass_requires_everything() {
     let mut outcome = passing_outcome();
     assert_eq!(outcome.verdict(), Verdict::Pass);
     assert_eq!(outcome.verdict().exit_code(), 0);
@@ -385,7 +385,7 @@ fn t_verdict_01_pass_requires_everything() {
 }
 
 #[test]
-fn t_verdict_02_one_mismatch_defeats_success() {
+fn u_verdict_one_mismatch_defeats_success() {
     let mut outcome = passing_outcome();
     outcome.mismatches.push(Mismatch {
         partition: 2,
@@ -401,7 +401,7 @@ fn t_verdict_02_one_mismatch_defeats_success() {
 }
 
 #[test]
-fn t_verdict_03_unverified_segments_abort() {
+fn u_verdict_unverified_segments_abort() {
     let mut outcome = passing_outcome();
     outcome.segments_verified = 99;
     assert_eq!(outcome.verdict(), Verdict::Aborted);
@@ -409,7 +409,7 @@ fn t_verdict_03_unverified_segments_abort() {
 }
 
 #[test]
-fn t_verdict_04_zero_segments_aborts() {
+fn u_verdict_zero_segments_aborts() {
     let mut outcome = passing_outcome();
     outcome.segments_total = 0;
     outcome.segments_verified = 0;
@@ -417,7 +417,7 @@ fn t_verdict_04_zero_segments_aborts() {
 }
 
 #[test]
-fn t_verdict_05_no_boot_checks_incomplete() {
+fn u_verdict_no_boot_checks_incomplete() {
     let mut outcome = passing_outcome();
     outcome.boot_checks.clear();
     assert_eq!(outcome.verdict(), Verdict::Incomplete);
@@ -425,7 +425,7 @@ fn t_verdict_05_no_boot_checks_incomplete() {
 }
 
 #[test]
-fn t_verdict_06_unverified_boot_is_incomplete() {
+fn u_verdict_unverified_boot_is_incomplete() {
     let mut outcome = passing_outcome();
     outcome
         .boot_checks
@@ -434,7 +434,7 @@ fn t_verdict_06_unverified_boot_is_incomplete() {
 }
 
 #[test]
-fn t_verdict_07_failed_boot_is_fail() {
+fn u_verdict_failed_boot_is_fail() {
     let mut outcome = passing_outcome();
     outcome
         .boot_checks
@@ -443,14 +443,14 @@ fn t_verdict_07_failed_boot_is_fail() {
 }
 
 #[test]
-fn t_verdict_08_not_run_boot_is_incomplete() {
+fn u_verdict_not_run_boot_is_incomplete() {
     let mut outcome = passing_outcome();
     outcome.boot_checks = vec![(BootCheck::NotRun, String::new())];
     assert_eq!(outcome.verdict(), Verdict::Incomplete);
 }
 
 #[test]
-fn t_verdict_09_refused_exit_code() {
+fn u_verdict_refused_exit_code() {
     assert_eq!(Verdict::Refused.exit_code(), 2);
     assert_eq!(Verdict::Aborted.exit_code(), 3);
     assert!(Verdict::Pass.is_success());
@@ -461,7 +461,7 @@ fn t_verdict_09_refused_exit_code() {
 }
 
 #[test]
-fn t_verdict_10_outcome_render_contains_fields() {
+fn u_verdict_outcome_render_contains_fields() {
     let outcome = passing_outcome();
     let text = outcome.render_text();
     for token in [
@@ -476,7 +476,7 @@ fn t_verdict_10_outcome_render_contains_fields() {
 }
 
 #[test]
-fn t_progress_01_fractions() {
+fn u_progress_fractions() {
     let mut transfer = Transfer::new(1000, 100);
     assert_eq!(transfer.write_fraction(), 0.0);
     transfer.advance_written(250);
@@ -487,7 +487,7 @@ fn t_progress_01_fractions() {
 }
 
 #[test]
-fn t_progress_02_rate_and_eta() {
+fn u_progress_rate_and_eta() {
     let mut transfer = Transfer::new(1000, 100);
     transfer.started_millis = 0;
     transfer.now_millis = 1000;
@@ -499,14 +499,14 @@ fn t_progress_02_rate_and_eta() {
 }
 
 #[test]
-fn t_progress_03_zero_elapsed_no_division_error() {
+fn u_progress_zero_elapsed_no_division_error() {
     let transfer = Transfer::new(1000, 100);
     assert_eq!(transfer.bytes_per_second(), 0.0);
     assert_eq!(transfer.eta_millis(), None);
 }
 
 #[test]
-fn t_progress_04_bar_width_respected() {
+fn u_progress_bar_width_respected() {
     let mut transfer = Transfer::new(100, 10);
     transfer.advance_written(50);
     let bar = transfer.render_progress_bar(20);
@@ -527,7 +527,7 @@ fn t_progress_04_bar_width_respected() {
 }
 
 #[test]
-fn t_progress_05_verify_fraction_preferred() {
+fn u_progress_verify_fraction_preferred() {
     let mut transfer = Transfer::new(100, 10);
     transfer.advance_written(100);
     transfer.advance_verified(40);
@@ -543,7 +543,7 @@ fn t_progress_05_verify_fraction_preferred() {
 }
 
 #[test]
-fn t_progress_06_format_bytes() {
+fn u_progress_format_bytes() {
     assert_eq!(format_bytes(0), "0 B");
     assert_eq!(format_bytes(1023), "1023 B");
     assert_eq!(format_bytes(1024), "1.00 KiB");
@@ -553,7 +553,7 @@ fn t_progress_06_format_bytes() {
 }
 
 #[test]
-fn t_progress_07_format_duration() {
+fn u_progress_format_duration() {
     assert_eq!(format_duration(0), "0s");
     assert_eq!(format_duration(999), "0s");
     assert_eq!(format_duration(65_000), "1m 05s");
@@ -561,7 +561,7 @@ fn t_progress_07_format_duration() {
 }
 
 #[test]
-fn t_progress_08_summary_contains_units() {
+fn u_progress_summary_contains_units() {
     let mut transfer = Transfer::new(1024 * 1024 * 100, 1024 * 1024);
     transfer.started_millis = 0;
     transfer.now_millis = 2000;
@@ -573,10 +573,177 @@ fn t_progress_08_summary_contains_units() {
 }
 
 #[test]
-fn t_progress_09_saturating_advance() {
+fn u_progress_saturating_advance() {
     let mut transfer = Transfer::new(u64::MAX, 1);
     transfer.advance_written(u64::MAX);
     transfer.advance_written(u64::MAX);
     assert_eq!(transfer.written_bytes, u64::MAX);
     assert_eq!(transfer.remaining_bytes(), 0);
+}
+
+fn load_journal(text: &str) -> Result<graft_core::journal::JournalState, GraftError> {
+    Journal::parse(text).and_then(|journal| journal.state())
+}
+
+#[test]
+fn t_res_06_inconsistent_journal() {
+    let exit_before_enter = "0\tPreflight\texit\t\n";
+    let duplicate_sequence = "0\tPreflight\tenter\t\n0\tPreflight\texit\t\n";
+    let unknown_phase = "0\tTeleport\tenter\t\n";
+    for text in [exit_before_enter, duplicate_sequence, unknown_phase] {
+        assert!(
+            matches!(load_journal(text), Err(GraftError::JournalCorrupt(_))),
+            "accepted {text:?}"
+        );
+    }
+}
+
+struct FailingSink {
+    written: String,
+    remaining: usize,
+}
+
+impl FailingSink {
+    fn write_record(&mut self, record: &SegmentRecord) -> Result<(), ()> {
+        if self.remaining == 0 {
+            return Err(());
+        }
+        self.remaining -= 1;
+        self.written.push_str(&record.encode());
+        Ok(())
+    }
+}
+
+#[test]
+fn t_res_02_manifest_durability() {
+    let total = 12u64;
+    for fail_after in 0..=total as usize {
+        let mut sink = FailingSink {
+            written: String::new(),
+            remaining: fail_after,
+        };
+        let mut attempted = 0u64;
+        for index in 0..total {
+            attempted += 1;
+            let data = vec![index as u8; 4096];
+            let record = SegmentRecord {
+                partition: 1,
+                offset: index * 4096,
+                len: 4096,
+                digest: digest_bytes(&data),
+                verified: true,
+            };
+            if sink.write_record(&record).is_err() {
+                break;
+            }
+        }
+        let restored = Manifest::parse(&sink.written).unwrap();
+        let missing = attempted - restored.records().len() as u64;
+        assert!(missing <= 1, "fail_after {fail_after}: {missing} missing");
+        assert_eq!(restored.records().len(), fail_after.min(total as usize));
+        for record in restored.records() {
+            let data = vec![(record.offset / 4096) as u8; 4096];
+            assert_eq!(record.digest.len(), 64);
+            assert_eq!(record.digest, digest_bytes(&data));
+        }
+    }
+}
+
+#[test]
+fn t_res_04_untrusted_segment_records() {
+    let honest_data = vec![1u8; 4096];
+    let forged_data = vec![2u8; 4096];
+    let honest = SegmentRecord {
+        partition: 1,
+        offset: 0,
+        len: 4096,
+        digest: digest_bytes(&honest_data),
+        verified: true,
+    };
+    let unverified = SegmentRecord {
+        partition: 1,
+        offset: 4096,
+        len: 4096,
+        digest: digest_bytes(&forged_data),
+        verified: false,
+    };
+    let wrong_len = SegmentRecord {
+        partition: 1,
+        offset: 8192,
+        len: 512,
+        digest: digest_bytes(&forged_data),
+        verified: true,
+    };
+    let text = format!(
+        "{}{}{}",
+        honest.encode(),
+        unverified.encode(),
+        wrong_len.encode()
+    );
+    let manifest = Manifest::parse(&text).unwrap();
+    let planned = [(1u32, 0u64, 4096u64), (1, 4096, 4096), (1, 8192, 4096)];
+    let to_copy: Vec<(u32, u64, u64)> = planned
+        .iter()
+        .copied()
+        .filter(|(partition, offset, len)| !manifest.is_complete(*partition, *offset, *len))
+        .collect();
+    assert_eq!(to_copy, vec![(1, 4096, 4096), (1, 8192, 4096)]);
+    assert!(manifest.recorded_but_unverified(1, 4096));
+}
+
+#[test]
+fn u_res_manifest_decode_rejects_each_class() {
+    let digest = "a".repeat(64);
+    let cases = [
+        (format!("1\t0\t4096\t{digest}\n"), "malformed line"),
+        (
+            format!("1\t0\t4096\t{digest}\tv\textra\n"),
+            "malformed line",
+        ),
+        (
+            format!("4294967296\t0\t4096\t{digest}\tv\n"),
+            "bad partition",
+        ),
+        (format!("1\t-1\t4096\t{digest}\tv\n"), "bad offset"),
+        (
+            format!("1\t18446744073709551616\t4096\t{digest}\tv\n"),
+            "bad offset",
+        ),
+        (format!("1\t0\tx\t{digest}\tv\n"), "bad length"),
+        (format!("1\t0\t4096\t{}\tv\n", "a".repeat(63)), "bad digest"),
+        (format!("1\t0\t4096\t{}\tv\n", "a".repeat(65)), "bad digest"),
+        (format!("1\t0\t4096\t{}\tv\n", "g".repeat(64)), "bad digest"),
+        (format!("1\t0\t4096\t{digest}\tx\n"), "bad state"),
+        (
+            format!("1\t18446744073709551615\t1\t{digest}\tv\n"),
+            "segment end overflows",
+        ),
+    ];
+    for (text, needle) in cases {
+        match Manifest::parse(&text) {
+            Err(GraftError::ManifestCorrupt(message)) => {
+                assert!(message.contains(needle), "{message} for {text:?}")
+            }
+            other => panic!("accepted {text:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn u_res_journal_decode_rejects_each_class() {
+    let cases = [
+        ("0\tPreflight\tenter\n", "malformed line"),
+        ("x\tPreflight\tenter\t\n", "bad sequence"),
+        ("-1\tPreflight\tenter\t\n", "bad sequence"),
+        ("18446744073709551616\tPreflight\tenter\t\n", "bad sequence"),
+        ("1\tPreflight\tenter\t\n", "sequence gap"),
+    ];
+    for (text, needle) in cases {
+        match Journal::parse(text) {
+            Err(GraftError::JournalCorrupt(message)) => {
+                assert!(message.contains(needle), "{message} for {text:?}")
+            }
+            other => panic!("accepted {text:?}: {other:?}"),
+        }
+    }
 }

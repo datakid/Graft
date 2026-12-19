@@ -8,6 +8,10 @@ DONE: E3 all class B, each fails under mutation: t_verify_01 (flip was overwritt
 READY: engine/e3-teeth 9953d35
 DONE: E5 stacked on engine/e3-teeth, merge that first; boot.rs BootWriter, BootReadBack, BootError, boot_checks_from_read_back, MockBootWriter; m_boot_01..05; eight mutations of the mapping and mock each fail a named test
 READY: engine/e5-boot e6a9c66
+DONE: E6 snapshot.rs SnapshotProvider, SnapshotError, SnapshotBackedSource, MockSnapshotProvider; m_snap_02..05 and 5 u_snap tests; 16 of 17 mutations fail a named test, the 17th is equivalent on the mock
+READY: engine/e6-snapshot 42a66ba
+DONE: E2b runner.rs DeviceWindow impl elides the lifetime (class A, lint); fmt, clippy graft-engine and graft-cli, tests, ownership all exit 0 on stable
+READY: engine/e2b-clippy-pinned 5edf494
 DONE: E4 runner.rs DeviceWindow read_into rounds the staging buffer to whole sectors (real FAT32 ESP was always unreadable, class A); m_esp_01..04 real FAT32 tree gives BootLoaderPresent and Unverified BCD, missing loader Failed, corrupt boot sector Unverified, run Incomplete exit 3; six mutations each fail a named test
 READY: engine/e4-esp 6b799a8
 DONE: E7 part 1, stacked on engine/e4-esp (merged in): 28 tests renamed to u_ (cli 9, boot 2, device 5, env 1, write 11), m_esp_* to u_esp_, t_res_01/02/04/05/06/07 to u_res_*; T-EVID-04..08 added as t_evid_04..08; evidence.rs path_is_on_disk and refuse_evidence_on_target (R17; the CLI passed false before and now computes it); runner.rs write_full_environment (environment.txt had no model, class A); ENGINE gate lines 0 missing, 0 rename, 1 split (T-RES-3); nine mutations each fail a named test

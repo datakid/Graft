@@ -105,6 +105,42 @@ jobs:
         shell: bash
         run: bash scripts/ci-run.sh "winf tests ${{ matrix.channel }}" cargo test -p graft-winf --locked --no-fail-fast
 
+  live-fat:
+    name: live-fat (ubuntu-24.04, real mkfs.fat and mcopy)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: packages
+        run: sudo apt-get update && sudo apt-get install -y dosfstools mtools
+      - name: live fat tests
+        shell: bash
+        run: bash scripts/ci-run.sh "live-fat" cargo test -p graft-core --locked --features live-fat --test fat32_tests live
+
+  winf-live:
+    name: winf-live (windows-2022, VHD, non-blocking until first verified)
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: vhd
+        shell: pwsh
+        run: ./scripts/winf-live-setup.ps1
+      - name: live tests
+        shell: bash
+        run: bash scripts/ci-run.sh "winf live" cargo test -p graft-winf --locked --features live-vhd --no-fail-fast -- --test-threads=1
+
   clippy-windows:
     name: clippy-windows (non-blocking until W2 is DONE)
     runs-on: windows-2022

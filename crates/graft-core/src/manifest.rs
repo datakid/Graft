@@ -37,6 +37,11 @@ impl SegmentRecord {
         let len = fields[2]
             .parse::<u64>()
             .map_err(|_| GraftError::ManifestCorrupt(format!("bad length `{}`", fields[2])))?;
+        if offset.checked_add(len).is_none() {
+            return Err(GraftError::ManifestCorrupt(format!(
+                "segment end overflows at offset {offset} length {len}"
+            )));
+        }
         let digest = fields[3].to_string();
         if digest.len() != 64
             || !digest

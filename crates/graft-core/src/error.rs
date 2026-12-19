@@ -73,6 +73,7 @@ pub enum GraftError {
     SectorSizeUnsupported(u32),
     JournalCorrupt(String),
     ManifestCorrupt(String),
+    Fat32Corrupt(String),
     DestinationChanged {
         expected: String,
         found: String,
@@ -120,6 +121,7 @@ impl std::fmt::Display for GraftError {
             GraftError::SectorSizeUnsupported(s) => write!(f, "unsupported sector size {s}"),
             GraftError::JournalCorrupt(d) => write!(f, "journal corrupt: {d}"),
             GraftError::ManifestCorrupt(d) => write!(f, "manifest corrupt: {d}"),
+            GraftError::Fat32Corrupt(d) => write!(f, "fat32 corrupt: {d}"),
             GraftError::DestinationChanged { expected, found } => write!(f, "destination changed: expected serial {expected}, found {found}"),
             GraftError::DestinationTableMismatch(d) => write!(f, "destination table mismatch: {d}"),
             GraftError::SegmentMismatch { offset, len, source_digest, destination_digest } => write!(f, "segment mismatch at {offset} length {len}: source {source_digest}, destination {destination_digest}"),
