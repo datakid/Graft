@@ -38,19 +38,19 @@ fn t_cli_03_missing_flag_value_is_usage_error() {
 }
 
 #[test]
-fn t_cli_04_run_without_serial_refuses() {
+fn u_cli_run_without_serial_refuses() {
     let options = parse(&args(&["run"])).unwrap();
     assert_eq!(execute(&options), EXIT_REFUSED);
 }
 
 #[test]
-fn t_cli_05_run_with_wrong_serial_refuses() {
+fn u_cli_run_with_wrong_serial_refuses() {
     let options = parse(&args(&["run", "--confirm-serial", "NOPE"])).unwrap();
     assert_eq!(execute(&options), EXIT_REFUSED);
 }
 
 #[test]
-fn t_cli_06_plan_reports_decision() {
+fn u_cli_plan_reports_decision() {
     let options = parse(&args(&["plan"])).unwrap();
     assert_eq!(execute(&options), graft_cli::EXIT_PASS);
     let decision = decide(&options);
@@ -58,14 +58,14 @@ fn t_cli_06_plan_reports_decision() {
 }
 
 #[test]
-fn t_cli_07_same_disk_refused() {
+fn u_cli_same_disk_refused() {
     let options = parse(&args(&["plan", "--source", "1", "--destination", "1"])).unwrap();
     assert_eq!(execute(&options), EXIT_REFUSED);
     assert!(decide(&options).has(graft_core::policy::Code::R01));
 }
 
 #[test]
-fn t_cli_08_selfcheck_has_no_failures() {
+fn u_cli_selfcheck_has_no_failures() {
     let options = parse(&args(&["selfcheck"])).unwrap();
     assert_eq!(execute(&options), graft_cli::EXIT_PASS);
     let text = graft_cli::selfcheck();
@@ -77,13 +77,13 @@ fn t_cli_08_selfcheck_has_no_failures() {
 }
 
 #[test]
-fn t_cli_09_evidence_required_for_report() {
+fn u_cli_evidence_required_for_report() {
     let options = parse(&args(&["report"])).unwrap();
     assert_eq!(execute(&options), EXIT_USAGE);
 }
 
 #[test]
-fn t_cli_10_seed_is_deterministic() {
+fn u_cli_seed_is_deterministic() {
     let first = seed_from(&Some("abc".to_string()));
     let second = seed_from(&Some("abc".to_string()));
     let third = seed_from(&Some("abd".to_string()));
@@ -93,7 +93,7 @@ fn t_cli_10_seed_is_deterministic() {
 }
 
 #[test]
-fn t_cli_11_exit_codes_are_stable() {
+fn u_cli_exit_codes_are_stable() {
     assert_eq!(graft_cli::EXIT_PASS, 0);
     assert_eq!(graft_cli::EXIT_FAIL, 1);
     assert_eq!(graft_cli::EXIT_REFUSED, 2);
@@ -102,7 +102,7 @@ fn t_cli_11_exit_codes_are_stable() {
 }
 
 #[test]
-fn t_cli_12_help_documents_every_command() {
+fn u_cli_help_documents_every_command() {
     for command in [
         "probe",
         "plan",

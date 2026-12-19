@@ -386,7 +386,7 @@ fn t_verify_07_read_error_is_not_success() {
 }
 
 #[test]
-fn t_write_01_typed_confirmation_required() {
+fn u_write_typed_confirmation_required() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = String::new();
@@ -396,7 +396,7 @@ fn t_write_01_typed_confirmation_required() {
 }
 
 #[test]
-fn t_write_02_wrong_serial_rejected() {
+fn u_write_wrong_serial_rejected() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = "WRONG".to_string();
@@ -406,7 +406,7 @@ fn t_write_02_wrong_serial_rejected() {
 }
 
 #[test]
-fn t_write_03_serial_change_refuses_run() {
+fn u_write_serial_change_refuses_run() {
     let (mut source, mut destination, plan) = devices();
     destination.set_serial("SWAPPED");
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
@@ -415,7 +415,7 @@ fn t_write_03_serial_change_refuses_run() {
 }
 
 #[test]
-fn t_write_04_guarded_writer_rejects_unarmed() {
+fn u_write_guarded_writer_rejects_unarmed() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     let result = writer.write(&mut destination, 0, &[0u8; 512]);
@@ -428,7 +428,7 @@ fn t_write_04_guarded_writer_rejects_unarmed() {
 }
 
 #[test]
-fn t_write_05_out_of_plan_rejected() {
+fn u_write_out_of_plan_rejected() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -447,7 +447,7 @@ fn t_write_05_out_of_plan_rejected() {
 }
 
 #[test]
-fn t_write_06_source_serial_equals_destination_refused() {
+fn u_write_source_serial_equals_destination_refused() {
     let plan = build_plan(&source_facts(), &destination_disk(), &SEED).unwrap();
     let mut destination = MockDevice::new("destination", "SRC0001", 128 * 1024 * 1024, 512);
     let mut writer = GuardedWriter::new(&plan, "SRC0001", "SRC0001");
@@ -464,7 +464,7 @@ fn t_write_06_source_serial_equals_destination_refused() {
 }
 
 #[test]
-fn t_write_07_unaligned_write_refused() {
+fn u_write_unaligned_write_refused() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -481,7 +481,7 @@ fn t_write_07_unaligned_write_refused() {
 }
 
 #[test]
-fn t_write_08_source_untouched() {
+fn u_write_source_untouched() {
     let (mut source, mut destination, plan) = devices();
     let before_writes = source.stats().0;
     let windows = plan
@@ -507,7 +507,7 @@ fn t_write_08_source_untouched() {
 }
 
 #[test]
-fn t_write_09_write_order_documented() {
+fn u_write_write_order_documented() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -526,7 +526,7 @@ fn t_write_09_write_order_documented() {
 }
 
 #[test]
-fn t_write_10_backup_gpt_relationship() {
+fn u_write_backup_gpt_relationship() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -541,7 +541,7 @@ fn t_write_10_backup_gpt_relationship() {
 }
 
 #[test]
-fn t_write_11_stale_table_beyond_plan_erased() {
+fn u_write_stale_table_beyond_plan_erased() {
     let (source, mut destination, plan) = devices();
     destination.fill(0x5A);
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
@@ -557,7 +557,7 @@ fn t_write_11_stale_table_beyond_plan_erased() {
 }
 
 #[test]
-fn t_boot_01_missing_boot_loader_is_not_claimed() {
+fn u_boot_missing_boot_loader_is_not_claimed() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -577,7 +577,7 @@ fn t_boot_01_missing_boot_loader_is_not_claimed() {
 }
 
 #[test]
-fn t_boot_02_unverifiable_boot_means_not_pass() {
+fn u_boot_unverifiable_boot_means_not_pass() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
@@ -798,7 +798,7 @@ fn t_res_07_manifest_marks_verified_segments() {
 }
 
 #[test]
-fn t_env_01_environment_text_contains_serials() {
+fn u_env_environment_text_contains_serials() {
     let text = environment_text(&source_disk(), &destination_disk(), 22631);
     assert!(text.contains("SRC0001"));
     assert!(text.contains("DST0001"));
@@ -807,7 +807,7 @@ fn t_env_01_environment_text_contains_serials() {
 }
 
 #[test]
-fn t_device_01_alignment_check() {
+fn u_device_alignment_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
     assert_eq!(device.check_alignment(0, 512), Ok(()));
     assert_eq!(
@@ -830,7 +830,7 @@ fn t_device_01_alignment_check() {
 }
 
 #[test]
-fn t_device_02_bounds_check() {
+fn u_device_bounds_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
     assert_eq!(device.check_bounds(0, 4096), Ok(()));
     assert_eq!(
@@ -860,13 +860,13 @@ fn t_device_02_bounds_check() {
 }
 
 #[test]
-fn t_device_03_read_only_refuses_write() {
+fn u_device_read_only_refuses_write() {
     let mut device = MockDevice::new("x", "S", 4096, 512).read_only();
     assert_eq!(device.write_at(0, &[0u8; 512]), Err(DeviceError::ReadOnly));
 }
 
 #[test]
-fn t_device_04_disconnect_mid_write() {
+fn u_device_disconnect_mid_write() {
     let mut device =
         MockDevice::new("x", "S", 64 * 1024, 512).with_fault(MockFault::DisconnectAfter(4096));
     device.write_at(0, &vec![0u8; 8192]).unwrap();
@@ -880,7 +880,7 @@ fn t_device_04_disconnect_mid_write() {
 }
 
 #[test]
-fn t_device_05_flush_counted() {
+fn u_device_flush_counted() {
     let mut device = MockDevice::new("x", "S", 4096, 512);
     device.flush().unwrap();
     device.flush().unwrap();
