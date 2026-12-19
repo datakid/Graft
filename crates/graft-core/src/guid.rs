@@ -75,7 +75,7 @@ impl Guid {
         let digest = hasher.finalize();
         let mut raw = [0u8; 16];
         raw.copy_from_slice(&digest.as_bytes()[0..16]);
-        raw[6] = (raw[6] & 0x0F) | 0x40;
+        raw[6] = (raw[6] & 0x0F) | 0x80;
         raw[8] = (raw[8] & 0x3F) | 0x80;
         Guid::from_canonical(raw)
     }
