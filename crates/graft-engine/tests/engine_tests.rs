@@ -143,6 +143,7 @@ fn config() -> RunConfig {
         chunk_bytes: 1024 * 1024,
         seed: SEED,
         evidence_dir: None,
+        failpoint: None,
         windows_build: 22631,
     }
 }
@@ -701,30 +702,6 @@ fn u_res_destroyed_event_present() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert!(report.journal.state().unwrap().destroyed);
-}
-
-#[test]
-fn t_res_03_resume_refused_on_serial_change() {
-    let mut journal = graft_core::journal::Journal::new();
-    for phase in graft_core::journal::Phase::ORDERED
-        .iter()
-        .take_while(|p| **p != graft_core::journal::Phase::Copy)
-    {
-        journal.append(*phase, graft_core::journal::Event::Enter, "");
-        journal.append(*phase, graft_core::journal::Event::Exit, "");
-    }
-    journal.append(
-        graft_core::journal::Phase::Copy,
-        graft_core::journal::Event::Enter,
-        "",
-    );
-    assert_eq!(
-        classify_resume(&journal, "OTHER", "DST0001"),
-        Err(GraftError::DestinationChanged {
-            expected: "DST0001".to_string(),
-            found: "OTHER".to_string()
-        })
-    );
 }
 
 #[test]
@@ -1739,4 +1716,444 @@ fn u_snap_undersized_snapshot_device_released_and_refused() {
     );
     assert_eq!(result.err(), Some(refused(&message)));
     assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+}
+
+struct ProbeDevice {
+    inner: MockDevice,
+    journal_path: std::path::PathBuf,
+    seen: Vec<String>,
+}
+
+impl BlockDevice for ProbeDevice {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.seen
+            .push(std::fs::read_to_string(&self.journal_path).unwrap_or_default());
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+fn last_entry(text: &str) -> graft_core::journal::JournalEntry {
+    graft_core::journal::JournalEntry::decode(text.lines().last().expect("journal is empty"))
+        .unwrap()
+}
+
+#[test]
+fn t_res_01_journal_ordered_and_persisted_around_every_write() {
+    use graft_core::journal::{Event, Phase};
+    let directory = evidence_directory("res01");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-r1").unwrap();
+    let (mut source, destination, plan) = devices();
+    let mut probe = ProbeDevice {
+        inner: destination,
+        journal_path: store.root().join("journal.tsv"),
+        seen: Vec::new(),
+    };
+    let report = run(
+        &plan,
+        &mut source,
+        &mut probe,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    assert!(probe.seen.len() > 2);
+    let mut phases_with_writes = std::collections::BTreeSet::new();
+    let mut previous: Option<Phase> = None;
+    for text in &probe.seen {
+        let entry = last_entry(text);
+        assert!(
+            matches!(
+                entry.event,
+                Event::Enter | Event::Note | Event::DestinationDestroyed
+            ),
+            "write happened with {} {} as the last persisted record",
+            entry.phase.as_str(),
+            entry.event.as_str()
+        );
+        assert!(text.lines().any(|line| {
+            graft_core::journal::JournalEntry::decode(line)
+                .map(|record| record.event == Event::DestinationDestroyed)
+                .unwrap_or(false)
+        }));
+        if let Some(earlier) = previous {
+            assert!(entry.phase >= earlier);
+        }
+        previous = Some(entry.phase);
+        phases_with_writes.insert(entry.phase);
+    }
+    assert_eq!(
+        phases_with_writes.into_iter().collect::<Vec<_>>(),
+        vec![Phase::PartitionTable, Phase::Copy]
+    );
+    let first = last_entry(&probe.seen[0]);
+    assert_eq!(
+        (first.phase, first.event),
+        (Phase::PartitionTable, Event::Enter)
+    );
+    let persisted = std::fs::read_to_string(store.root().join("journal.tsv")).unwrap();
+    assert_eq!(persisted, report.journal.render());
+    let closing = last_entry(&persisted);
+    assert_eq!((closing.phase, closing.event), (Phase::Report, Event::Exit));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn interrupted_at(
+    tag: &str,
+    phase: graft_core::journal::Phase,
+    boundary: graft_engine::runner::Boundary,
+) -> (
+    graft_core::journal::Journal,
+    MockDevice,
+    LayoutPlan,
+    GraftError,
+    std::path::PathBuf,
+) {
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.failpoint = Some(graft_engine::runner::Failpoint { phase, boundary });
+    let error = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+    )
+    .map(|report| report.verdict)
+    .unwrap_err();
+    let text = std::fs::read_to_string(store.root().join("journal.tsv")).unwrap();
+    let journal = graft_core::journal::Journal::parse(&text).unwrap();
+    (journal, destination, plan, error, directory)
+}
+
+#[test]
+fn t_res_03_resume_refused_on_serial_change() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (journal, mut destination, plan, _error, directory) =
+        interrupted_at("res03", Phase::Copy, Boundary::Enter);
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        Ok(Phase::Copy)
+    );
+    destination.set_serial("OTHER");
+    let before = destination.stats();
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        Err(GraftError::DestinationChanged {
+            expected: "DST0001 134217728 bytes 512 sector".to_string(),
+            found: "OTHER 134217728 bytes 512 sector".to_string()
+        })
+    );
+    assert_eq!(destination.stats(), before);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_05_resume_rereads_and_refuses_corrupt_partition_table() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (journal, mut destination, plan, _error, directory) =
+        interrupted_at("res05", Phase::PartitionTable, Boundary::Exit);
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        Ok(Phase::Copy)
+    );
+    destination.corrupt(1024);
+    let before = destination.stats();
+    let result = graft_engine::runner::resume_gate(&journal, &mut destination, &plan);
+    assert!(
+        matches!(result, Err(GraftError::DestinationTableMismatch(_))),
+        "{result:?}"
+    );
+    assert_eq!(destination.stats().0, before.0);
+    assert_eq!(destination.stats().3, before.3);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_07_kill_at_every_phase_boundary_is_classified() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, Boundary, RunClass};
+    let phases = [
+        Phase::Preflight,
+        Phase::Plan,
+        Phase::Confirm,
+        Phase::LockDestination,
+        Phase::PartitionTable,
+        Phase::Copy,
+        Phase::Flush,
+        Phase::Verify,
+        Phase::BootConfig,
+        Phase::Report,
+    ];
+    let mut resumable = 0;
+    let mut restartable = 0;
+    let mut unsafe_runs = 0;
+    for phase in phases {
+        for boundary in [Boundary::Enter, Boundary::Exit] {
+            let tag = format!("res07-{}-{:?}", phase.as_str(), boundary);
+            let (journal, mut destination, plan, error, directory) =
+                interrupted_at(&tag, phase, boundary);
+            match error {
+                GraftError::Aborted(message) => assert_eq!(
+                    message,
+                    format!("failpoint at {:?} of {}", boundary, phase.as_str())
+                ),
+                other => panic!("expected failpoint abort, got {other:?}"),
+            }
+            let last = last_entry(&journal.render());
+            assert_eq!(last.phase, phase);
+            let state = journal.state().unwrap();
+            assert_eq!(
+                state.interrupted_phase.is_some(),
+                boundary == Boundary::Enter
+            );
+            match classify_journal(&journal).unwrap() {
+                RunClass::Restartable => {
+                    assert!(!state.destroyed);
+                    assert_eq!(destination.stats().0, 0);
+                    restartable += 1;
+                }
+                RunClass::Resumable(next) => {
+                    assert!(next.is_resumable());
+                    assert_eq!(
+                        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+                        Ok(next),
+                        "{tag}"
+                    );
+                    resumable += 1;
+                }
+                RunClass::Unsafe(reason) => {
+                    assert!(reason.contains("full re-run is required"), "{reason}");
+                    assert!(
+                        graft_engine::runner::resume_gate(&journal, &mut destination, &plan)
+                            .is_err()
+                    );
+                    unsafe_runs += 1;
+                }
+                RunClass::Complete => panic!("{tag} classified as complete"),
+            }
+            let _ = std::fs::remove_dir_all(&directory);
+        }
+    }
+    assert_eq!(resumable + restartable + unsafe_runs, 20);
+    assert!(restartable >= 6);
+    assert!(resumable >= 6);
+    assert!(unsafe_runs >= 1);
+}
+
+fn lock_directory(tag: &str) -> std::path::PathBuf {
+    evidence_directory(tag)
+}
+
+#[test]
+fn t_res_08_run_lock_refuses_second_holder_and_records_pid_and_boot() {
+    use graft_engine::lock::{current_boot_id, LockState, RunLock};
+    let directory = lock_directory("res08a");
+    let path = directory.join("run.lock");
+    let first = RunLock::acquire(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        text,
+        format!(
+            "pid {}\nboot_id {}\n",
+            std::process::id(),
+            current_boot_id()
+        )
+    );
+    assert_eq!(first.holder().pid, std::process::id());
+    assert_eq!(
+        RunLock::acquire(&path).unwrap_err(),
+        GraftError::Refused(vec![format!(
+            "run lock held by process {}",
+            std::process::id()
+        )])
+    );
+    assert_eq!(
+        RunLock::inspect(&path, &|_| true, &current_boot_id()).unwrap(),
+        LockState::Held(first.holder().clone())
+    );
+    drop(first);
+    assert!(!path.exists());
+    assert!(RunLock::acquire(&path).is_ok());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_08_run_lock_stale_from_dead_process_is_reclaimable() {
+    use graft_engine::lock::{current_boot_id, LockHolder, LockState, RunLock};
+    let directory = lock_directory("res08b");
+    let path = directory.join("run.lock");
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let dead_pid = child.id();
+    child.wait().unwrap();
+    std::fs::write(
+        &path,
+        format!("pid {dead_pid}\nboot_id {}\n", current_boot_id()),
+    )
+    .unwrap();
+    let stale = LockHolder {
+        pid: dead_pid,
+        boot_id: current_boot_id(),
+    };
+    assert_eq!(
+        RunLock::inspect(
+            &path,
+            &graft_engine::lock::process_is_alive,
+            &current_boot_id()
+        )
+        .unwrap(),
+        LockState::Stale(stale.clone())
+    );
+    assert!(matches!(
+        RunLock::acquire(&path),
+        Err(GraftError::Refused(reasons)) if reasons[0].contains("dead process")
+    ));
+    assert_eq!(
+        RunLock::reclaim_stale(
+            &path,
+            &graft_engine::lock::process_is_alive,
+            &current_boot_id()
+        )
+        .unwrap(),
+        stale
+    );
+    assert!(RunLock::acquire(&path).is_ok());
+    std::fs::write(&path, "pid 1\nboot_id some-previous-boot\n").unwrap();
+    assert!(matches!(
+        RunLock::inspect(&path, &|_| true, &current_boot_id()).unwrap(),
+        LockState::Stale(_)
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_08_run_lock_refused_from_a_second_process() {
+    use graft_engine::lock::RunLock;
+    if let Ok(path) = std::env::var("GRAFT_LOCK_CHILD_PATH") {
+        match RunLock::acquire(std::path::Path::new(&path)) {
+            Err(GraftError::Refused(reasons)) => println!("CHILD_REFUSED {}", reasons[0]),
+            other => println!("CHILD_UNEXPECTED {:?}", other.map(|_| ())),
+        }
+        return;
+    }
+    let directory = lock_directory("res08c");
+    let path = directory.join("run.lock");
+    let _held = RunLock::acquire(&path).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "t_res_08_run_lock_refused_from_a_second_process",
+            "--exact",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("GRAFT_LOCK_CHILD_PATH", &path)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!(
+            "CHILD_REFUSED run lock held by process {}",
+            std::process::id()
+        )),
+        "{stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_09_resume_against_shrunken_destination_refused() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (journal, _destination, plan, _error, directory) =
+        interrupted_at("res09", Phase::Copy, Boundary::Enter);
+    let mut shrunken = MockDevice::new("shrunken", "DST0001", 64 * 1024 * 1024, 512);
+    let before = shrunken.stats();
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut shrunken, &plan),
+        Err(GraftError::DestinationChanged {
+            expected: "DST0001 134217728 bytes 512 sector".to_string(),
+            found: "DST0001 67108864 bytes 512 sector".to_string()
+        })
+    );
+    assert_eq!(shrunken.stats(), before);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_10_resume_after_completion_returns_recorded_outcome_without_writes() {
+    use graft_core::journal::{Event, Journal, Phase};
+    let directory = evidence_directory("res10");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-10").unwrap();
+    let mut journal = Journal::new();
+    for phase in Phase::ORDERED {
+        if phase == Phase::Snapshot {
+            continue;
+        }
+        journal.append(phase, Event::Enter, "");
+        if phase == Phase::LockDestination {
+            journal.append(phase, Event::DestinationDestroyed, "serial=DST0001");
+        }
+        journal.append(phase, Event::Exit, "");
+    }
+    store
+        .write_verdict(Verdict::Pass, &RunOutcome::default())
+        .unwrap();
+    let (_source, mut destination, plan) = devices();
+    let before = destination.stats();
+    assert_eq!(
+        graft_engine::runner::classify_journal(&journal),
+        Ok(graft_engine::runner::RunClass::Complete)
+    );
+    assert_eq!(
+        graft_engine::runner::recorded_verdict(&journal, &store),
+        Ok(Verdict::Pass)
+    );
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        Err(GraftError::Aborted(
+            "run already recorded as complete".to_string()
+        ))
+    );
+    assert_eq!(destination.stats(), before);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_res_05_resume_refuses_valid_table_that_differs_from_plan() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (journal, mut destination, plan, _error, directory) =
+        interrupted_at("res05b", Phase::PartitionTable, Boundary::Exit);
+    let mut other = plan.clone();
+    other.partitions[1].new_unique_guid = Guid::from_canonical([0x42; 16]);
+    let mut writer = GuardedWriter::new(&other, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    write_partition_table(&mut writer, &mut destination, &other).unwrap();
+    let before = destination.stats();
+    assert_eq!(
+        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        Err(GraftError::DestinationTableMismatch(
+            "partition 1 unique GUID".to_string()
+        ))
+    );
+    assert_eq!(destination.stats().0, before.0);
+    assert_eq!(destination.stats().3, before.3);
+    let _ = std::fs::remove_dir_all(&directory);
 }

@@ -20,6 +20,7 @@ pub struct RunConfig {
     pub chunk_bytes: u64,
     pub seed: [u8; 32],
     pub evidence_dir: Option<PathBuf>,
+    pub failpoint: Option<Failpoint>,
     pub windows_build: u32,
 }
 
@@ -31,6 +32,7 @@ impl Default for RunConfig {
             chunk_bytes: crate::CHUNK_BYTES,
             seed: [0u8; 32],
             evidence_dir: None,
+            failpoint: None,
             windows_build: 22631,
         }
     }
@@ -45,18 +47,67 @@ pub struct RunReport {
     pub journal: Journal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary {
+    Enter,
+    Exit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Failpoint {
+    pub phase: Phase,
+    pub boundary: Boundary,
+}
+
+struct RunControl<'a> {
+    evidence: Option<&'a Evidence>,
+    failpoint: Option<Failpoint>,
+}
+
+impl RunControl<'_> {
+    fn persist(&self, journal: &Journal) -> Result<(), GraftError> {
+        match self.evidence {
+            Some(store) => store.write_journal(journal),
+            None => Ok(()),
+        }
+    }
+
+    fn reached(
+        &self,
+        journal: &Journal,
+        phase: Phase,
+        boundary: Boundary,
+    ) -> Result<(), GraftError> {
+        self.persist(journal)?;
+        match self.failpoint {
+            Some(point) if point.phase == phase && point.boundary == boundary => Err(
+                GraftError::Aborted(format!("failpoint at {:?} of {}", boundary, phase.as_str())),
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
 pub struct Stage<'a> {
     journal: &'a mut Journal,
+    control: &'a RunControl<'a>,
     phase: Option<Phase>,
 }
 
 impl<'a> Stage<'a> {
-    fn new(journal: &'a mut Journal, phase: Phase, detail: &str) -> Stage<'a> {
+    fn new(
+        journal: &'a mut Journal,
+        control: &'a RunControl<'a>,
+        phase: Phase,
+        detail: &str,
+    ) -> Result<Stage<'a>, GraftError> {
         journal.append(phase, Event::Enter, detail);
-        Stage {
+        control.reached(journal, phase, Boundary::Enter)?;
+        Ok(Stage {
             journal,
+            control,
             phase: Some(phase),
-        }
+        })
     }
 
     fn note(&mut self, detail: impl Into<String>) {
@@ -65,20 +116,24 @@ impl<'a> Stage<'a> {
         }
     }
 
-    fn destroyed(&mut self, serial: &str) {
+    fn destroyed(&mut self, serial: &str) -> Result<(), GraftError> {
         if let Some(phase) = self.phase {
             self.journal.append(
                 phase,
                 Event::DestinationDestroyed,
                 format!("serial={serial}"),
             );
+            self.control.persist(self.journal)?;
         }
+        Ok(())
     }
 
-    fn close(mut self, detail: impl Into<String>) {
+    fn close(mut self, detail: impl Into<String>) -> Result<(), GraftError> {
         if let Some(phase) = self.phase.take() {
             self.journal.append(phase, Event::Exit, detail);
+            self.control.reached(self.journal, phase, Boundary::Exit)?;
         }
+        Ok(())
     }
 }
 
@@ -462,6 +517,10 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     let mut transfer = Transfer::new(plan.total_copy_bytes(), config.chunk_bytes);
     let mut outcome = RunOutcome::default();
     let mut writer = GuardedWriter::new(plan, &config.typed_serial, &source.info().serial);
+    let control = RunControl {
+        evidence,
+        failpoint: config.failpoint,
+    };
 
     if let Some(store) = evidence {
         store.ensure_writable()?;
@@ -470,9 +529,9 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     }
 
     {
-        let stage = Stage::new(&mut journal, Phase::Preflight, "engine entry");
+        let mut stage = Stage::new(&mut journal, &control, Phase::Preflight, "engine entry")?;
         if let Err(error) = writer.verify_destination(destination) {
-            stage.close(format!("destination verification failed: {error}"));
+            stage.close(format!("destination verification failed: {error}"))?;
             if let Some(store) = evidence {
                 store.write_journal(&journal)?;
                 store.write_verdict(Verdict::Refused, &outcome)?;
@@ -485,23 +544,29 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                 journal,
             });
         }
-        stage.close("destination serial matched");
+        stage.note(format!(
+            "identity serial={} capacity={} sector={}",
+            destination.info().serial,
+            destination.info().capacity_bytes,
+            destination.info().sector_size
+        ));
+        stage.close("destination serial matched")?;
     }
 
     {
-        let mut stage = Stage::new(&mut journal, Phase::Plan, "");
+        let mut stage = Stage::new(&mut journal, &control, Phase::Plan, "")?;
         stage.note(format!(
             "partitions={} bytes={}",
             plan.partitions.len(),
             plan.total_copy_bytes()
         ));
-        stage.close("plan frozen");
+        stage.close("plan frozen")?;
     }
 
     {
-        let stage = Stage::new(&mut journal, Phase::Confirm, "");
+        let stage = Stage::new(&mut journal, &control, Phase::Confirm, "")?;
         if let Err(error) = writer.arm(&config.typed_serial) {
-            stage.close(format!("confirmation rejected: {error}"));
+            stage.close(format!("confirmation rejected: {error}"))?;
             if let Some(store) = evidence {
                 store.write_journal(&journal)?;
                 store.write_verdict(Verdict::Refused, &outcome)?;
@@ -514,13 +579,13 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                 journal,
             });
         }
-        stage.close("serial confirmed");
+        stage.close("serial confirmed")?;
     }
 
     {
-        let mut stage = Stage::new(&mut journal, Phase::LockDestination, "");
-        stage.destroyed(&config.typed_serial);
-        stage.close("destination marked destroyed");
+        let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
+        stage.destroyed(&config.typed_serial)?;
+        stage.close("destination marked destroyed")?;
     }
 
     if let Some(token) = cancel {
@@ -535,16 +600,16 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     }
 
     {
-        let stage = Stage::new(&mut journal, Phase::PartitionTable, "");
+        let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
         match write_partition_table(&mut writer, destination, plan) {
             Ok(()) => {
                 let written = read_partition_table(destination, plan.sector_size)?;
                 written.verify_backup_relationship(plan.destination_sectors)?;
                 compare_table(plan, &written)?;
-                stage.close(format!("{} bytes written", writer.bytes_written()));
+                stage.close(format!("{} bytes written", writer.bytes_written()))?;
             }
             Err(error) => {
-                stage.close(format!("table write failed: {error}"));
+                stage.close(format!("table write failed: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
                     store.write_verdict(Verdict::Aborted, &outcome)?;
@@ -555,7 +620,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     }
 
     let records = {
-        let stage = Stage::new(&mut journal, Phase::Copy, "");
+        let stage = Stage::new(&mut journal, &control, Phase::Copy, "")?;
         match copy_partition(&mut writer, destination, source, plan, config.chunk_bytes) {
             Ok(records) => {
                 for record in &records {
@@ -563,11 +628,11 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                     manifest.record(record.clone());
                 }
                 outcome.bytes_written = writer.bytes_written();
-                stage.close(format!("{} segments", records.len()));
+                stage.close(format!("{} segments", records.len()))?;
                 records
             }
             Err(error) => {
-                stage.close(format!("copy failed: {error}"));
+                stage.close(format!("copy failed: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
                     store.write_manifest(&manifest)?;
@@ -579,13 +644,13 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     };
 
     {
-        let stage = Stage::new(&mut journal, Phase::Flush, "");
+        let stage = Stage::new(&mut journal, &control, Phase::Flush, "")?;
         writer.flush(destination)?;
-        stage.close("device flush confirmed");
+        stage.close("device flush confirmed")?;
     }
 
     let report = {
-        let stage = Stage::new(&mut journal, Phase::Verify, "");
+        let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
         match verify_records(&mut writer, destination, &records) {
             Ok(report) => {
                 for segment in &report.segments {
@@ -621,11 +686,11 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                         manifest.mark_verified(record.partition, record.offset);
                     }
                 }
-                stage.close(format!("{} mismatches", report.mismatches().len()));
+                stage.close(format!("{} mismatches", report.mismatches().len()))?;
                 report
             }
             Err(error) => {
-                stage.close(format!("verification failed: {error}"));
+                stage.close(format!("verification failed: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
                     store.write_manifest(&manifest)?;
@@ -637,32 +702,32 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     };
 
     {
-        let stage = Stage::new(&mut journal, Phase::BootConfig, "");
+        let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
         match check_boot_configuration(destination, plan) {
             Ok(checks) => {
                 for check in checks {
                     outcome.boot_checks.push(check);
                 }
-                stage.close("boot checks collected");
+                stage.close("boot checks collected")?;
             }
             Err(error) => {
                 outcome
                     .boot_checks
                     .push((BootCheck::Unverified, error.to_string()));
-                stage.close("boot checks unverified");
+                stage.close("boot checks unverified")?;
             }
         }
     }
 
     {
-        let stage = Stage::new(&mut journal, Phase::Report, "");
-        stage.close("evidence prepared");
+        let stage = Stage::new(&mut journal, &control, Phase::Report, "")?;
+        stage.close("evidence prepared")?;
     }
 
     let verdict = outcome.verdict();
     if verdict == Verdict::Pass {
-        let stage = Stage::new(&mut journal, Phase::Done, "");
-        stage.close("run complete");
+        let stage = Stage::new(&mut journal, &control, Phase::Done, "")?;
+        stage.close("run complete")?;
     }
 
     if let Some(store) = evidence {
@@ -714,4 +779,115 @@ fn finish_aborted(
         evidence_root: evidence.map(|store| store.root().display().to_string()),
         journal,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunClass {
+    Restartable,
+    Resumable(Phase),
+    Unsafe(String),
+    Complete,
+}
+
+pub fn classify_journal(journal: &Journal) -> Result<RunClass, GraftError> {
+    let state = journal.state()?;
+    if state.complete {
+        return Ok(RunClass::Complete);
+    }
+    if !state.destroyed {
+        return Ok(RunClass::Restartable);
+    }
+    let candidate = match state.interrupted_phase {
+        Some(phase) => phase,
+        None => match state.last_completed_phase.next() {
+            Some(next) => next,
+            None => return Ok(RunClass::Complete),
+        },
+    };
+    if candidate.is_resumable() {
+        Ok(RunClass::Resumable(candidate))
+    } else {
+        Ok(RunClass::Unsafe(format!(
+            "destination was destroyed and phase {} is not resumable; a full re-run is required",
+            candidate.as_str()
+        )))
+    }
+}
+
+pub fn recorded_identity(journal: &Journal) -> Option<(String, u64, u32)> {
+    let note = journal
+        .entries()
+        .iter()
+        .find(|entry| entry.phase == Phase::Preflight && entry.detail.starts_with("identity "))?;
+    let mut serial = None;
+    let mut capacity = None;
+    let mut sector = None;
+    for field in note.detail.split_whitespace().skip(1) {
+        match field.split_once('=') {
+            Some(("serial", value)) => serial = Some(value.to_string()),
+            Some(("capacity", value)) => capacity = value.parse().ok(),
+            Some(("sector", value)) => sector = value.parse().ok(),
+            _ => {}
+        }
+    }
+    Some((serial?, capacity?, sector?))
+}
+
+pub fn resume_gate<D: BlockDevice>(
+    journal: &Journal,
+    destination: &mut D,
+    plan: &LayoutPlan,
+) -> Result<Phase, GraftError> {
+    let phase = match classify_journal(journal)? {
+        RunClass::Resumable(phase) => phase,
+        RunClass::Complete => {
+            return Err(GraftError::Aborted(
+                "run already recorded as complete".to_string(),
+            ))
+        }
+        RunClass::Restartable => {
+            return Err(GraftError::Aborted(
+                "destination untouched; start a new run".to_string(),
+            ))
+        }
+        RunClass::Unsafe(reason) => return Err(GraftError::Aborted(reason)),
+    };
+    let (serial, capacity, sector) = recorded_identity(journal).ok_or_else(|| {
+        GraftError::JournalCorrupt("no destination identity recorded".to_string())
+    })?;
+    let info = destination.info();
+    if !info.serial.eq_ignore_ascii_case(&serial)
+        || info.capacity_bytes != capacity
+        || info.sector_size != sector
+    {
+        return Err(GraftError::DestinationChanged {
+            expected: format!("{serial} {capacity} bytes {sector} sector"),
+            found: format!(
+                "{} {} bytes {} sector",
+                info.serial, info.capacity_bytes, info.sector_size
+            ),
+        });
+    }
+    let table = read_partition_table(destination, plan.sector_size)
+        .map_err(|error| GraftError::DestinationTableMismatch(format!("unreadable: {error}")))?;
+    compare_table(plan, &table)?;
+    Ok(phase)
+}
+
+pub fn recorded_verdict(journal: &Journal, store: &Evidence) -> Result<Verdict, GraftError> {
+    if classify_journal(journal)? != RunClass::Complete {
+        return Err(GraftError::Aborted("run is not complete".to_string()));
+    }
+    let text = store.read("verdict.txt")?;
+    let token = text.lines().next().unwrap_or("").trim().to_string();
+    [
+        Verdict::Pass,
+        Verdict::Fail,
+        Verdict::Aborted,
+        Verdict::Refused,
+        Verdict::Incomplete,
+    ]
+    .into_iter()
+    .find(|verdict| verdict.as_str() == token)
+    .ok_or_else(|| GraftError::Io(format!("verdict.txt holds `{token}`")))
 }

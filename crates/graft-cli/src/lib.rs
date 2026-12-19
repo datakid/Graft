@@ -500,6 +500,7 @@ fn execute_run(options: &Options) -> i32 {
         chunk_bytes: graft_engine::CHUNK_BYTES,
         seed,
         evidence_dir: options.evidence.clone().map(std::path::PathBuf::from),
+        failpoint: None,
         windows_build: source_facts.windows_build,
     };
     let store = match &config.evidence_dir {
@@ -601,6 +602,7 @@ pub fn selfcheck() -> String {
             chunk_bytes: graft_engine::CHUNK_BYTES,
             seed,
             evidence_dir: None,
+            failpoint: None,
             windows_build: source.windows_build,
         };
         match run(
