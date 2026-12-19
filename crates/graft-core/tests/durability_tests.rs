@@ -580,3 +580,113 @@ fn u_progress_saturating_advance() {
     assert_eq!(transfer.written_bytes, u64::MAX);
     assert_eq!(transfer.remaining_bytes(), 0);
 }
+
+fn load_journal(text: &str) -> Result<graft_core::journal::JournalState, GraftError> {
+    Journal::parse(text).and_then(|journal| journal.state())
+}
+
+#[test]
+fn t_res_06_inconsistent_journal() {
+    let exit_before_enter = "0\tPreflight\texit\t\n";
+    let duplicate_sequence = "0\tPreflight\tenter\t\n0\tPreflight\texit\t\n";
+    let unknown_phase = "0\tTeleport\tenter\t\n";
+    for text in [exit_before_enter, duplicate_sequence, unknown_phase] {
+        assert!(
+            matches!(load_journal(text), Err(GraftError::JournalCorrupt(_))),
+            "accepted {text:?}"
+        );
+    }
+}
+
+struct FailingSink {
+    written: String,
+    remaining: usize,
+}
+
+impl FailingSink {
+    fn write_record(&mut self, record: &SegmentRecord) -> Result<(), ()> {
+        if self.remaining == 0 {
+            return Err(());
+        }
+        self.remaining -= 1;
+        self.written.push_str(&record.encode());
+        Ok(())
+    }
+}
+
+#[test]
+fn t_res_02_manifest_durability() {
+    let total = 12u64;
+    for fail_after in 0..=total as usize {
+        let mut sink = FailingSink {
+            written: String::new(),
+            remaining: fail_after,
+        };
+        let mut attempted = 0u64;
+        for index in 0..total {
+            attempted += 1;
+            let data = vec![index as u8; 4096];
+            let record = SegmentRecord {
+                partition: 1,
+                offset: index * 4096,
+                len: 4096,
+                digest: digest_bytes(&data),
+                verified: true,
+            };
+            if sink.write_record(&record).is_err() {
+                break;
+            }
+        }
+        let restored = Manifest::parse(&sink.written).unwrap();
+        let missing = attempted - restored.records().len() as u64;
+        assert!(missing <= 1, "fail_after {fail_after}: {missing} missing");
+        assert_eq!(restored.records().len(), fail_after.min(total as usize));
+        for record in restored.records() {
+            let data = vec![(record.offset / 4096) as u8; 4096];
+            assert_eq!(record.digest.len(), 64);
+            assert_eq!(record.digest, digest_bytes(&data));
+        }
+    }
+}
+
+#[test]
+fn t_res_04_untrusted_segment_records() {
+    let honest_data = vec![1u8; 4096];
+    let forged_data = vec![2u8; 4096];
+    let honest = SegmentRecord {
+        partition: 1,
+        offset: 0,
+        len: 4096,
+        digest: digest_bytes(&honest_data),
+        verified: true,
+    };
+    let unverified = SegmentRecord {
+        partition: 1,
+        offset: 4096,
+        len: 4096,
+        digest: digest_bytes(&forged_data),
+        verified: false,
+    };
+    let wrong_len = SegmentRecord {
+        partition: 1,
+        offset: 8192,
+        len: 512,
+        digest: digest_bytes(&forged_data),
+        verified: true,
+    };
+    let text = format!(
+        "{}{}{}",
+        honest.encode(),
+        unverified.encode(),
+        wrong_len.encode()
+    );
+    let manifest = Manifest::parse(&text).unwrap();
+    let planned = [(1u32, 0u64, 4096u64), (1, 4096, 4096), (1, 8192, 4096)];
+    let to_copy: Vec<(u32, u64, u64)> = planned
+        .iter()
+        .copied()
+        .filter(|(partition, offset, len)| !manifest.is_complete(*partition, *offset, *len))
+        .collect();
+    assert_eq!(to_copy, vec![(1, 4096, 4096), (1, 8192, 4096)]);
+    assert!(manifest.recorded_but_unverified(1, 4096));
+}
