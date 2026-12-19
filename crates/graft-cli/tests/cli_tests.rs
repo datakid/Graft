@@ -116,3 +116,33 @@ fn u_cli_help_documents_every_command() {
     }
     assert!(graft_cli::HELP.contains("does not"));
 }
+
+#[test]
+fn u_cli_evidence_on_source_volume_is_refused_before_any_write() {
+    let directory = "C:\\graft-evidence-r17";
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--evidence",
+        directory,
+    ]))
+    .unwrap();
+    assert!(graft_cli::evidence_on_target(&options));
+    assert_eq!(execute(&options), EXIT_REFUSED);
+    assert!(!std::path::Path::new(directory).exists());
+}
+
+#[test]
+fn u_cli_evidence_on_third_device_is_not_flagged() {
+    let directory = std::env::temp_dir().join("graft-third-device");
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    assert!(!graft_cli::evidence_on_target(&options));
+}

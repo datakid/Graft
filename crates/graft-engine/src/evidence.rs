@@ -1,4 +1,5 @@
 use graft_core::error::GraftError;
+use graft_core::facts::DiskFacts;
 use graft_core::journal::Journal;
 use graft_core::manifest::Manifest;
 use graft_core::verdict::{RunOutcome, Verdict};
@@ -139,4 +140,54 @@ pub fn verdict_token(verdict: Verdict) -> &'static str {
         Verdict::Refused => "REFUSED",
         Verdict::Incomplete => "INCOMPLETE",
     }
+}
+
+fn normalize_path(path: &str) -> String {
+    let swapped = path.replace('/', "\\");
+    let stripped = swapped.strip_prefix("\\\\?\\").unwrap_or(&swapped);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in stripped.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                if parts.len() > 1 {
+                    parts.pop();
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("\\").to_ascii_lowercase()
+}
+
+pub fn path_is_on_disk(path: &Path, disk: &DiskFacts) -> bool {
+    let target = normalize_path(&path.to_string_lossy());
+    disk.volumes.iter().any(|volume| {
+        [
+            volume.mount_point.as_deref(),
+            Some(volume.guid_path.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|root| {
+            let root = normalize_path(root);
+            !root.is_empty() && (target == root || target.starts_with(&format!("{root}\\")))
+        })
+    })
+}
+
+pub fn refuse_evidence_on_target(
+    path: &Path,
+    source: &DiskFacts,
+    destination: &DiskFacts,
+) -> Result<(), GraftError> {
+    for (role, disk) in [("source", source), ("destination", destination)] {
+        if path_is_on_disk(path, disk) {
+            return Err(GraftError::Refused(vec![format!(
+                "R17 evidence directory {} is on the {role} disk",
+                path.display()
+            )]));
+        }
+    }
+    Ok(())
 }

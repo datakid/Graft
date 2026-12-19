@@ -405,6 +405,21 @@ pub fn environment_text(
     out
 }
 
+pub fn write_full_environment(
+    store: &Evidence,
+    source: &graft_core::facts::DiskFacts,
+    destination: &graft_core::facts::DiskFacts,
+    windows_build: u32,
+    verdict: Verdict,
+) -> Result<(), GraftError> {
+    let text = format!(
+        "{}verdict {}\n",
+        environment_text(source, destination, windows_build),
+        verdict.as_str()
+    );
+    store.write_environment(&text)
+}
+
 pub fn classify_resume(
     journal: &Journal,
     device_serial: &str,
