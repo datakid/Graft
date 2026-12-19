@@ -18,3 +18,6 @@ BLOCKED: T-GPT-09 expects a 36 unit name rejected and 35 accepted, but GPT_NAME_
 REQUEST: engine: rename t_res_02, t_res_04, t_res_06 in engine_tests.rs to u_res_<slug>; CORE holds T-RES-02, 04, 06 in durability_tests.rs at manifest and journal level, the file writer and the resume re-copy path need m_res_ mocks on your side
 DONE: K7 (stacked on core/k6-teeth) CORE has zero RENAME lines, T-PLAN-09 fixed in guid.rs (version nibble 8), four T-GPT ids blocked above
 READY: core/k7-trace cb8e2f3
+BLOCKED: GPT entry names and FAT long names with unpaired UTF-16 surrogates decode lossily, so a name is not copied verbatim — need decision: reject with a new error, or keep lossy
+DONE: K8 (stacked on core/k7-trace) negative tests for truncated, oversize, overflow, bad CRC, bad geometry, loops in gpt, mbr, fat32, manifest, journal; Fat32Corrupt added to GraftError
+READY: core/k8-harden b749c51
