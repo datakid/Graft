@@ -5,6 +5,7 @@ use graft_core::facts::{
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::build_plan;
 use graft_core::policy::{evaluate, Code, Decision, Request, Severity};
+use graft_core::{MAX_WINDOWS_BUILD, MIN_WINDOWS_BUILD};
 
 const SEED: [u8; 32] = [0x33u8; 32];
 
@@ -641,7 +642,6 @@ fn u_pol_source_nearly_full_warning() {
     let decision = decision_for(&source, &base_disk(1, 1000));
     assert_eq!(warnings_of(&decision), vec![Code::W04, Code::W06]);
     assert!(decision.allowed);
-    assert!(decision.allowed);
 }
 
 #[test]
@@ -650,7 +650,6 @@ fn u_pol_smart_flag_warning() {
     source.disk.smart_flagged = true;
     let decision = decision_for(&source, &base_disk(1, 1000));
     assert_eq!(warnings_of(&decision), vec![Code::W05, Code::W06]);
-    assert!(decision.allowed);
     assert!(decision.allowed);
 }
 
@@ -670,7 +669,6 @@ fn u_pol_bus_type_differs() {
     let decision = decision_for(&source, &base_disk(1, 1000));
     assert_eq!(warnings_of(&decision), vec![Code::W06, Code::W08]);
     assert!(decision.allowed);
-    assert!(decision.allowed);
 }
 
 #[test]
@@ -679,7 +677,6 @@ fn u_pol_newer_build_warning() {
     source.windows_build = 27000;
     let decision = decision_for(&source, &base_disk(1, 1000));
     assert_eq!(warnings_of(&decision), vec![Code::W06, Code::W09]);
-    assert!(decision.allowed);
     assert!(decision.allowed);
 }
 
@@ -743,4 +740,106 @@ fn u_pol_single_code_helper_is_exact() {
     let plan = build_plan(&source, &destination, &SEED).ok();
     let decision = evaluate(&source, &destination, &base_request(), plan.as_ref());
     assert_eq!(only_code(&decision), Code::R11);
+}
+
+fn findings_of(decision: &Decision) -> Vec<(Code, Severity)> {
+    decision
+        .findings
+        .iter()
+        .map(|finding| (finding.code, finding.severity))
+        .collect()
+}
+
+fn required_bytes(source: &SourceFacts) -> u64 {
+    (source.last_used_lba() + 1) * source.disk.sector_size as u64
+}
+
+#[test]
+fn u_pol_capacity_boundary_r05() {
+    let source = base_source();
+    let required = required_bytes(&source);
+    let cases = [
+        (required - 1, vec![(Code::R05, Severity::Refusal)]),
+        (required, vec![]),
+        (required + 1, vec![]),
+    ];
+    for (capacity, expected) in cases {
+        let mut destination = base_disk(1, 512);
+        destination.capacity_bytes = capacity;
+        let decision = decision_for(&source, &destination);
+        assert_eq!(findings_of(&decision), expected, "capacity {capacity}");
+        assert_eq!(decision.allowed, expected.is_empty());
+    }
+}
+
+#[test]
+fn u_pol_windows_build_boundary_r12() {
+    let cases = [
+        (MIN_WINDOWS_BUILD - 1, vec![(Code::R12, Severity::Refusal)]),
+        (MIN_WINDOWS_BUILD, vec![]),
+        (MIN_WINDOWS_BUILD + 1, vec![]),
+    ];
+    for (build, expected) in cases {
+        let mut source = base_source();
+        source.windows_build = build;
+        let decision = decision_for(&source, &base_disk(1, 512));
+        assert_eq!(findings_of(&decision), expected, "build {build}");
+        assert_eq!(decision.allowed, expected.is_empty());
+    }
+}
+
+#[test]
+fn u_pol_used_ratio_boundary_w04() {
+    let cases = [
+        (79u64, vec![]),
+        (80, vec![]),
+        (81, vec![(Code::W04, Severity::Warning)]),
+    ];
+    for (percent, expected) in cases {
+        let mut source = base_source();
+        let total = source.partitions[2].byte_len(512);
+        source.partitions[2].used_bytes = (total * percent).div_ceil(100);
+        assert_eq!(
+            source.windows_used_ratio_percent(),
+            Some(percent as u32),
+            "fixture for {percent}"
+        );
+        let decision = decision_for(&source, &base_disk(1, 512));
+        assert_eq!(findings_of(&decision), expected, "percent {percent}");
+        assert!(decision.allowed);
+    }
+}
+
+#[test]
+fn u_pol_capacity_boundary_w06() {
+    let source = base_source();
+    let double = required_bytes(&source) * 2;
+    let cases = [
+        (double - 1, vec![]),
+        (double, vec![]),
+        (double + 1, vec![(Code::W06, Severity::Warning)]),
+    ];
+    for (capacity, expected) in cases {
+        let mut destination = base_disk(1, 512);
+        destination.capacity_bytes = capacity;
+        let decision = decision_for(&source, &destination);
+        assert_eq!(findings_of(&decision), expected, "capacity {capacity}");
+        assert!(decision.allowed);
+    }
+}
+
+#[test]
+fn u_pol_windows_build_boundary_w09() {
+    let cases = [
+        (MAX_WINDOWS_BUILD - 1, vec![]),
+        (MAX_WINDOWS_BUILD, vec![]),
+        (MAX_WINDOWS_BUILD + 1, vec![(Code::W09, Severity::Warning)]),
+    ];
+    for (build, expected) in cases {
+        let mut source = base_source();
+        source.windows_build = build;
+        let decision = decision_for(&source, &base_disk(1, 512));
+        assert_eq!(findings_of(&decision), expected, "build {build}");
+        assert!(decision.allowed);
+    }
 }

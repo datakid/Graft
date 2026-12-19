@@ -24,3 +24,11 @@ READY: core/k8-harden b749c51
 REQUEST: lead: CI job for feature live-fat on ubuntu, needs apt packages dosfstools and mtools, command cargo test -p graft-core --features live-fat --test fat32_tests live
 DONE: K9 (stacked on core/k8-harden) live-fat feature, two tests on real mkfs.fat and mcopy output cover NT lowercase flags, the long name for Microsoft and a directory chain
 READY: core/k9-live-fat f7a2eba
+REQUEST: engine: t_copy_02 sums segment lengths only, overlapping or gapped segments with the right total pass; assert offsets are contiguous and ascending from the partition start
+REQUEST: engine: t_copy_07 asserts len <= chunk only, an empty segment list passes; assert the list is not empty and the lengths sum to copy_bytes
+REQUEST: engine: t_verify_04 matches EntriesCrc with a wildcard; assert the stored and computed values and that the primary header CRC stays valid
+REQUEST: engine: t_write_10 ends in is_ok(); assert_eq against Ok(()) and also corrupt backup_lba to see it fail
+REQUEST: engine: t_boot_01 passes on any check list without BootLoaderPresent plus one Unverified; assert the exact list (E4 changes the expected value)
+REQUEST: engine: t_res_01 tests phase names with contains, order and Snapshot are not checked; assert the exact ordered enter and exit sequence
+REQUEST: engine: t_res_02 asserts destroyed true after a full run only; assert it is false in the journal prefix before PartitionTable
+REQUEST: engine: t_res_07 passes when segments_verified and segments_total are both zero; assert segments_total is above zero and every manifest record is verified
