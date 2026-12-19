@@ -81,6 +81,26 @@ Baseline before every row: audit 14 of 14 pass.
 | V1 | FAT32 reserved sector count read from the wrong offset | `crates/graft-core/src/fat32.rs` | `u_vec_windows_fat32_boot_sector_parses_to_the_recorded_layout` |
 | V2 | GUID bytes 6 and 7 swapped in `to_canonical` | `crates/graft-core/src/guid.rs` | `u_vec_guid_text_matches_what_windows_printed_for_the_same_bytes`, `u_vec_fifty_diskpart_disk_guids_match_graft_text_for_the_same_bytes` |
 
+## Engine ESP and evidence
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| G1 | ESP window not rounded up to the sector alignment | `crates/graft-engine/src/runner.rs` | `t_evid_05`, three `u_esp_*` |
+| G2 | evidence path prefix match without a separator | `crates/graft-engine/src/evidence.rs` | `t_evid_06` |
+| G3 | CLI never checks the evidence target | `crates/graft-cli/src/main.rs` | `u_cli_evidence_on_source_volume_is_refused_before_any_write` |
+
+## Core hardening
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| H1 | FAT chain loop check removed | `crates/graft-core/src/fat32.rs` | `u_fat_chain_loop_rejected` |
+| H2 | cluster range check removed | `crates/graft-core/src/fat32.rs` | `u_fat_cluster_outside_fat_rejected` |
+| H3 | long name checksum not compared | `crates/graft-core/src/fat32.rs` | `u_fat_long_name_checksum_mismatch_ignored` |
+| H4 | derived GUID version nibble 4 instead of 8 | `crates/graft-core/src/guid.rs` | `t_plan_09_deterministic_guid_derivation` |
+| H5 | GPT entry size cap removed | `crates/graft-core/src/gpt.rs` | `u_gpt_entry_size_bounds` |
+| H6 | manifest segment end overflow accepted | `crates/graft-core/src/manifest.rs` | `u_res_manifest_decode_rejects_each_class` |
+| H7 | FAT region allowed beyond the volume | `crates/graft-core/src/fat32.rs` | `u_fat_geometry_classes_rejected`, `u_fat_truncated_image_reports_short_read` |
+
 ## Open
 
 | Id | Gap | Owner |
