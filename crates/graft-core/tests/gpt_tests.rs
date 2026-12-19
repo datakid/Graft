@@ -364,7 +364,7 @@ fn t_gpt_15_protective_mbr() {
     assert!(!mbr.has_extended());
 
     let small = Mbr::parse(&Mbr::build_protective(1024)).unwrap();
-    assert_eq!(small.entries[0].sector_count, 1023);
+    assert_eq!(small.entries[0].sector_count, u32::MAX);
 }
 
 #[test]
@@ -568,11 +568,32 @@ fn u_gpt_sweep_protective_mbr_sizes() {
         assert!(parsed.is_protective(), "total {total}");
         let entry = parsed.entries[0];
         assert_eq!(entry.start_lba, 1);
-        assert_eq!(
-            entry.sector_count as u64,
-            (total - 1).min(u32::MAX as u64),
-            "total {total}"
-        );
+        assert_eq!(entry.sector_count, u32::MAX, "total {total}");
         assert!(parsed.entries[1..].iter().all(|e| e.partition_type == 0));
+    }
+}
+
+fn read_vector(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/vectors")
+        .join(name);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn u_gpt_protective_mbr_matches_windows_vector() {
+    let vector = read_vector("protective_mbr.hex");
+    assert_eq!(vector.len(), 512);
+    let built = Mbr::build_protective(262144);
+    for range in [446..450, 450..451, 454..462, 510..512] {
+        assert_eq!(
+            built[range.clone()],
+            vector[range.clone()],
+            "bytes {range:?}"
+        );
     }
 }
