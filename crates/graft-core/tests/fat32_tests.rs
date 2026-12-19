@@ -293,3 +293,134 @@ fn u_fat_vec_byte_source_matches_slice() {
     let from_slice = find_boot_loader(&mut borrowed).unwrap();
     assert_eq!(from_vec, from_slice);
 }
+
+#[test]
+fn u_fat_chain_loop_rejected() {
+    let mut image = image_with_loader();
+    write_fat_entry(&mut image, 2, 2);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::Fat32Corrupt(
+            "cluster chain loops at 2".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_fat_cluster_outside_fat_rejected() {
+    let mut image = image_with_loader();
+    write_fat_entry(&mut image, 2, 0x0FFF_FFF0);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::Fat32Corrupt(format!(
+            "cluster {} outside the FAT",
+            0x0FFF_FFF0u32
+        )))
+    );
+}
+
+#[test]
+fn u_fat_geometry_classes_rejected() {
+    let cases: [(&str, Box<dyn Fn(&mut Vec<u8>)>, GraftError); 8] = [
+        (
+            "zero sectors per cluster",
+            Box::new(|image| image[13] = 0),
+            GraftError::Fat32Corrupt("sectors per cluster 0".to_string()),
+        ),
+        (
+            "sectors per cluster not a power of two",
+            Box::new(|image| image[13] = 3),
+            GraftError::Fat32Corrupt("sectors per cluster 3".to_string()),
+        ),
+        (
+            "zero reserved sectors",
+            Box::new(|image| image[14..16].copy_from_slice(&0u16.to_le_bytes())),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "zero FAT count",
+            Box::new(|image| image[16] = 0),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "zero FAT size",
+            Box::new(|image| image[36..40].copy_from_slice(&0u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "root cluster below 2",
+            Box::new(|image| image[44..48].copy_from_slice(&1u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("root cluster 1".to_string()),
+        ),
+        (
+            "FAT region beyond the volume",
+            Box::new(|image| image[36..40].copy_from_slice(&1_000_000u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("FAT region extends beyond the volume".to_string()),
+        ),
+        (
+            "unsupported sector size",
+            Box::new(|image| image[11..13].copy_from_slice(&1000u16.to_le_bytes())),
+            GraftError::SectorSizeUnsupported(1000),
+        ),
+    ];
+    for (label, patch, expected) in cases {
+        let mut image = image_with_loader();
+        patch(&mut image);
+        let mut source: &[u8] = &image;
+        assert_eq!(parse_layout(&mut source), Err(expected), "{label}");
+    }
+    let mut unsigned = image_with_loader();
+    unsigned[510] = 0;
+    let mut source: &[u8] = &unsigned;
+    assert_eq!(parse_layout(&mut source), Err(GraftError::BadSignature));
+    let short = vec![0u8; 100];
+    let mut source: &[u8] = &short;
+    assert_eq!(
+        parse_layout(&mut source),
+        Err(GraftError::TooShort {
+            needed: 512,
+            got: 100
+        })
+    );
+}
+
+#[test]
+fn u_fat_truncated_image_reports_short_read() {
+    let mut image = image_with_loader();
+    image.truncate(DATA_START + 100);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::ShortRead {
+            wanted: 512,
+            got: 100
+        })
+    );
+    image.truncate(600);
+    let mut source: &[u8] = &image;
+    assert_eq!(
+        parse_layout(&mut source),
+        Err(GraftError::Fat32Corrupt(
+            "FAT region extends beyond the volume".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_fat_long_name_checksum_mismatch_ignored() {
+    let mut image = image_with_loader();
+    image[cluster_offset(3) + 13] ^= 0xFF;
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft")
+        .unwrap()
+        .is_none());
+    assert!(find_path(&mut source, &layout, "EFI\\MICROS~1")
+        .unwrap()
+        .is_some());
+}
