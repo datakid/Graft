@@ -386,3 +386,112 @@ fn u_gpt_crc32_reference_vectors() {
         0x414F_A339
     );
 }
+
+fn reseal(bytes: &mut [u8]) {
+    let size = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    bytes[16..20].copy_from_slice(&[0u8; 4]);
+    let crc = crc32(&bytes[..size]);
+    bytes[16..20].copy_from_slice(&crc.to_le_bytes());
+}
+
+#[test]
+fn u_gpt_entry_count_bounds() {
+    for rejected in [0u32, 1025, u32::MAX] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[80..84].copy_from_slice(&rejected.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(
+            GptHeader::parse(&bytes),
+            Err(GraftError::EntryCountUnsupported(rejected))
+        );
+    }
+    for accepted in [1u32, 128, 1024] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[80..84].copy_from_slice(&accepted.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(GptHeader::parse(&bytes).unwrap().entry_count, accepted);
+    }
+}
+
+#[test]
+fn u_gpt_entry_size_bounds() {
+    for rejected in [0u32, 127, 4097, u32::MAX] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[84..88].copy_from_slice(&rejected.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(
+            GptHeader::parse(&bytes),
+            Err(GraftError::EntrySizeUnsupported(rejected))
+        );
+    }
+    for accepted in [128u32, 256, 4096] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[84..88].copy_from_slice(&accepted.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(GptHeader::parse(&bytes).unwrap().entry_size, accepted);
+    }
+}
+
+#[test]
+fn u_gpt_table_truncated_entries() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let header = build_header(crc32(&entries)).encode(512).unwrap();
+    assert_eq!(
+        GptTable::parse(&header, &entries[..entries.len() - 1]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 16383
+        })
+    );
+    assert_eq!(
+        GptTable::parse(&header, &[]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 0
+        })
+    );
+    assert_eq!(
+        GptTable::decode_entries(&[0u8; 100]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 100
+        })
+    );
+    assert_eq!(
+        GptEntry::decode(&[0u8; 127]),
+        Err(GraftError::TooShort {
+            needed: 128,
+            got: 127
+        })
+    );
+}
+
+#[test]
+fn u_gpt_table_stride_follows_header() {
+    let used: Vec<GptEntry> = sample_entries();
+    let mut buffer = Vec::new();
+    for entry in &used {
+        let mut slot = entry.encode();
+        slot.resize(256, 0);
+        buffer.extend_from_slice(&slot);
+    }
+    let mut header = build_header(crc32(&buffer));
+    header.entry_count = used.len() as u32;
+    header.entry_size = 256;
+    let table = GptTable::parse(&header.encode(512).unwrap(), &buffer).unwrap();
+    assert_eq!(table.entries, used);
+}
+
+#[test]
+fn u_gpt_encode_rejects_mismatched_header() {
+    let mut header = build_header(0);
+    header.entry_count = 1024;
+    let table = GptTable {
+        header,
+        entries: sample_entries(),
+    };
+    assert_eq!(
+        table.encode(512),
+        Err(GraftError::EntryCountUnsupported(1024))
+    );
+}
