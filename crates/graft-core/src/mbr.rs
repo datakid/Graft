@@ -92,7 +92,7 @@ impl Mbr {
         self.entries.iter().filter(|entry| entry.is_used()).count()
     }
 
-    pub fn build_protective(total_sectors: u64) -> Vec<u8> {
+    pub fn build_protective(_total_sectors: u64) -> Vec<u8> {
         let mut buffer = vec![0u8; 512];
         let offset = MBR_PARTITION_TABLE_OFFSET;
         buffer[offset] = 0x00;
