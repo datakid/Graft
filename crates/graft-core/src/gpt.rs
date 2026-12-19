@@ -5,6 +5,7 @@ use crate::{GPT_ENTRY_COUNT, GPT_ENTRY_SIZE, GPT_HEADER_SIZE};
 
 pub const GPT_SIGNATURE: &[u8; 8] = b"EFI PART";
 pub const GPT_REVISION: u32 = 0x0001_0000;
+pub const GPT_MAX_ENTRY_SIZE: u32 = 4096;
 pub const GPT_NAME_UNITS: usize = 36;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +104,7 @@ impl GptHeader {
         }
         let entry_count = read_u32(buffer, 80);
         let entry_size = read_u32(buffer, 84);
-        if entry_size < GPT_ENTRY_SIZE {
+        if !(GPT_ENTRY_SIZE..=GPT_MAX_ENTRY_SIZE).contains(&entry_size) {
             return Err(GraftError::EntrySizeUnsupported(entry_size));
         }
         if entry_count == 0 || entry_count > 1024 {
@@ -255,7 +256,9 @@ impl GptTable {
 
     pub fn parse(header_buffer: &[u8], entries_buffer: &[u8]) -> Result<GptTable, GraftError> {
         let header = GptHeader::parse(header_buffer)?;
-        let needed = (header.entry_count * header.entry_size) as usize;
+        let needed = (header.entry_count as usize)
+            .checked_mul(header.entry_size as usize)
+            .ok_or(GraftError::EntrySizeUnsupported(header.entry_size))?;
         if entries_buffer.len() < needed {
             return Err(GraftError::TooShort {
                 needed,
@@ -269,7 +272,13 @@ impl GptTable {
                 computed,
             });
         }
-        let entries = GptTable::decode_entries(&entries_buffer[0..needed])?;
+        let mut entries = Vec::with_capacity(header.entry_count as usize);
+        for index in 0..header.entry_count as usize {
+            let offset = index * header.entry_size as usize;
+            entries.push(GptEntry::decode(
+                &entries_buffer[offset..offset + header.entry_size as usize],
+            )?);
+        }
         Ok(GptTable { header, entries })
     }
 
@@ -285,7 +294,13 @@ impl GptTable {
     pub fn encode(&self, sector_size: u32) -> Result<(Vec<u8>, Vec<u8>), GraftError> {
         let entries = GptTable::encode_entries(&self.entries);
         let mut header = self.header.clone();
-        header.entries_crc = crc32(&entries[0..(header.entry_count * header.entry_size) as usize]);
+        let needed = (header.entry_count as usize)
+            .checked_mul(header.entry_size as usize)
+            .ok_or(GraftError::EntrySizeUnsupported(header.entry_size))?;
+        if needed != entries.len() {
+            return Err(GraftError::EntryCountUnsupported(header.entry_count));
+        }
+        header.entries_crc = crc32(&entries);
         let header_bytes = header.encode(sector_size)?;
         Ok((header_bytes, entries))
     }

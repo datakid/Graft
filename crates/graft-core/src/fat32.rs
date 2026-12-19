@@ -132,8 +132,27 @@ pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftErr
     if !matches!(bytes_per_sector, 512 | 1024 | 2048 | 4096) {
         return Err(GraftError::SectorSizeUnsupported(bytes_per_sector));
     }
-    if sectors_per_cluster == 0 || fat_count == 0 || fat_size_sectors == 0 || root_cluster < 2 {
-        return Err(GraftError::Io("malformed FAT32 geometry".to_string()));
+    if sectors_per_cluster == 0 || !sectors_per_cluster.is_power_of_two() {
+        return Err(GraftError::Fat32Corrupt(format!(
+            "sectors per cluster {sectors_per_cluster}"
+        )));
+    }
+    if reserved_sectors == 0 || fat_count == 0 || fat_size_sectors == 0 {
+        return Err(GraftError::Fat32Corrupt(
+            "reserved, FAT count or FAT size is zero".to_string(),
+        ));
+    }
+    if root_cluster < 2 {
+        return Err(GraftError::Fat32Corrupt(format!(
+            "root cluster {root_cluster}"
+        )));
+    }
+    let fat_region_end = (reserved_sectors as u64 + fat_count as u64 * fat_size_sectors as u64)
+        * bytes_per_sector as u64;
+    if fat_region_end > source.total_len() {
+        return Err(GraftError::Fat32Corrupt(
+            "FAT region extends beyond the volume".to_string(),
+        ));
     }
     Ok(Fat32Layout {
         bytes_per_sector,
@@ -151,6 +170,12 @@ fn next_cluster(
     layout: &Fat32Layout,
     cluster: u32,
 ) -> Result<Option<u32>, GraftError> {
+    let fat_entries = layout.fat_size_sectors as u64 * layout.bytes_per_sector as u64 / 4;
+    if cluster as u64 >= fat_entries {
+        return Err(GraftError::Fat32Corrupt(format!(
+            "cluster {cluster} outside the FAT"
+        )));
+    }
     let entry = source.read_vec(layout.fat_offset(cluster), 4)?;
     let raw = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF;
     if !(2..0x0FFF_FFF8).contains(&raw) {
@@ -167,7 +192,17 @@ fn cluster_chain(
 ) -> Result<Vec<u32>, GraftError> {
     let mut chain = Vec::new();
     let mut current = start;
-    while chain.len() < MAX_CLUSTER_WALK {
+    loop {
+        if chain.contains(&current) {
+            return Err(GraftError::Fat32Corrupt(format!(
+                "cluster chain loops at {current}"
+            )));
+        }
+        if chain.len() >= MAX_CLUSTER_WALK {
+            return Err(GraftError::Fat32Corrupt(
+                "cluster chain too long".to_string(),
+            ));
+        }
         chain.push(current);
         match next_cluster(source, layout, current)? {
             Some(next) => current = next,
@@ -212,6 +247,7 @@ fn read_directory(
 ) -> Result<Vec<DirEntry>, GraftError> {
     let mut entries = Vec::new();
     let mut long_units: Vec<u16> = Vec::new();
+    let mut long_checksum: Option<u8> = None;
     let cluster_bytes = layout.cluster_bytes();
     for cluster in cluster_chain(source, layout, start_cluster)? {
         let bytes = source.read_vec(layout.cluster_offset(cluster), cluster_bytes)?;
@@ -242,6 +278,10 @@ fn read_directory(
                 let is_last = entry[0] & 0x40 != 0;
                 if is_last {
                     long_units = chunk;
+                    long_checksum = Some(entry[13]);
+                } else if long_checksum != Some(entry[13]) {
+                    long_units.clear();
+                    long_checksum = None;
                 } else {
                     let mut merged = chunk;
                     merged.extend_from_slice(&long_units);
@@ -259,6 +299,14 @@ fn read_directory(
             let low = u16::from_le_bytes([entry[26], entry[27]]) as u32;
             let first_cluster = (high << 16) | low;
             let size_bytes = u32::from_le_bytes([entry[28], entry[29], entry[30], entry[31]]);
+            let mut sum = 0u8;
+            for byte in &entry[0..11] {
+                sum = ((sum & 1) << 7).wrapping_add(sum >> 1).wrapping_add(*byte);
+            }
+            if long_checksum != Some(sum) {
+                long_units.clear();
+            }
+            long_checksum = None;
             let long_name = if long_units.is_empty() {
                 String::new()
             } else {

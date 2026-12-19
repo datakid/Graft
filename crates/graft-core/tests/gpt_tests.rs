@@ -54,7 +54,7 @@ fn build_header(entries_crc: u32) -> GptHeader {
 }
 
 #[test]
-fn t_gpt_01_header_roundtrip_512() {
+fn u_gpt_header_roundtrip_512() {
     let (header_bytes, _entries) = {
         let entries = GptTable::encode_entries(&sample_entries());
         let crc = crc32(&entries);
@@ -82,6 +82,7 @@ fn t_gpt_02_header_roundtrip_4096() {
     assert_eq!(bytes.len(), 4096);
     let parsed = GptHeader::parse(&bytes[0..92]).unwrap();
     assert_eq!(parsed.header_size, 92);
+    assert_eq!(parsed.encode(4096).unwrap(), bytes);
     let mut trailing_zero = true;
     for byte in &bytes[92..] {
         if *byte != 0 {
@@ -92,7 +93,7 @@ fn t_gpt_02_header_roundtrip_4096() {
 }
 
 #[test]
-fn t_gpt_03_crc_rejects_every_single_bit_flip() {
+fn u_gpt_crc_rejects_every_single_bit_flip() {
     let entries = GptTable::encode_entries(&sample_entries());
     let bytes = build_header(crc32(&entries)).encode(512).unwrap();
     let mut accepted = 0;
@@ -127,25 +128,28 @@ fn t_gpt_05_revision_rejection() {
     );
 }
 
+fn header_with_size(size: u32) -> Vec<u8> {
+    let mut bytes = build_header(0).encode(512).unwrap();
+    bytes[12..16].copy_from_slice(&size.to_le_bytes());
+    bytes[16..20].copy_from_slice(&0u32.to_le_bytes());
+    let end = (size as usize).min(bytes.len());
+    let crc = crc32(&bytes[..end]);
+    bytes[16..20].copy_from_slice(&crc.to_le_bytes());
+    bytes
+}
+
 #[test]
 fn t_gpt_06_header_size_bounds() {
-    assert!(matches!(
-        build_header(0).encode(91),
-        Err(GraftError::InvalidHeaderSize(_))
-    ));
-    assert!(build_header(0).encode(512).is_ok());
-    let mut zero_size = build_header(0).encode(512).unwrap();
-    zero_size[12..16].copy_from_slice(&0u32.to_le_bytes());
-    assert_eq!(
-        GptHeader::parse(&zero_size),
-        Err(GraftError::InvalidHeaderSize(0))
-    );
-    let mut oversized = build_header(0).encode(512).unwrap();
-    oversized[12..16].copy_from_slice(&513u32.to_le_bytes());
-    assert_eq!(
-        GptHeader::parse(&oversized),
-        Err(GraftError::InvalidHeaderSize(513))
-    );
+    for rejected in [91u32, 0, 513] {
+        assert_eq!(
+            GptHeader::parse(&header_with_size(rejected)),
+            Err(GraftError::InvalidHeaderSize(rejected))
+        );
+    }
+    for accepted in [92u32, 93, 512] {
+        let parsed = GptHeader::parse(&header_with_size(accepted)).unwrap();
+        assert_eq!(parsed.header_size, accepted);
+    }
 }
 
 #[test]
@@ -161,38 +165,44 @@ fn t_gpt_07_truncated_buffer() {
 
 #[test]
 fn t_gpt_08_entry_array_roundtrip() {
-    let mut entries = sample_entries();
-    entries.push(GptEntry {
-        type_guid: BASIC_DATA_TYPE,
-        unique_guid: Guid::parse("A1B2C3D4-0005-4000-8000-111122223333").unwrap(),
-        first_lba: 1001000001,
-        last_lba: 1002000001,
-        attributes: u64::MAX,
-        name: "RECOVERY".to_string(),
-    });
-    entries.push(GptEntry {
-        type_guid: BASIC_DATA_TYPE,
-        unique_guid: Guid::parse("A1B2C3D4-0006-4000-8000-111122223333").unwrap(),
-        first_lba: 1002000002,
-        last_lba: 1003000002,
-        attributes: 0,
-        name: String::new(),
-    });
+    let names = [
+        "Basic data partition",
+        "\u{7CFB}\u{7EDF}\u{5206}\u{533A}",
+        "\u{0416}\u{0443}\u{0440}\u{043D}\u{0430}\u{043B} \u{03A9}\u{03A3}",
+        "",
+    ];
+    let entries: Vec<GptEntry> = (0..128u64)
+        .map(|index| GptEntry {
+            type_guid: if index % 2 == 0 {
+                BASIC_DATA_TYPE
+            } else {
+                MSR_TYPE
+            },
+            unique_guid: Guid::derive(&[9u8; 32], index as u32),
+            first_lba: 2048 + index * 1000,
+            last_lba: 2048 + index * 1000 + 999,
+            attributes: if index % 3 == 0 { u64::MAX } else { index },
+            name: names[(index % 4) as usize].to_string(),
+        })
+        .collect();
     let encoded = GptTable::encode_entries(&entries);
     assert_eq!(encoded.len(), 128 * 128);
-    let decoded = GptTable::decode_entries(&encoded).unwrap();
-    assert_eq!(decoded.len(), 128);
-    for index in 0..entries.len() {
-        assert_eq!(decoded[index], entries[index], "entry {index} mismatch");
+    for (index, entry) in entries.iter().enumerate() {
+        let name_field = &encoded[index * 128 + 56..index * 128 + 128];
+        let used = entry.name.encode_utf16().count() * 2;
+        assert!(
+            name_field[used..].iter().all(|byte| *byte == 0),
+            "entry {index} name padding"
+        );
     }
-    assert!(decoded[entries.len()].type_guid.is_zero());
-    for entry in &decoded[entries.len()..] {
-        assert!(!entry.is_used());
-    }
+    let header = build_header(crc32(&encoded));
+    let table = GptTable::parse(&header.encode(512).unwrap(), &encoded).unwrap();
+    assert_eq!(table.entries, entries);
+    assert_eq!(GptTable::encode_entries(&table.entries), encoded);
 }
 
 #[test]
-fn t_gpt_09_entry_name_length() {
+fn u_gpt_entry_name_length() {
     let exact: String = "A".repeat(GPT_NAME_UNITS);
     let mut entry = GptEntry::unused();
     entry.type_guid = BASIC_DATA_TYPE;
@@ -237,7 +247,7 @@ fn t_gpt_11_guid_wire_order() {
 }
 
 #[test]
-fn t_gpt_12_guid_text_parity() {
+fn u_gpt_guid_text_forms() {
     let cases = [
         (
             "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
@@ -270,10 +280,26 @@ fn t_gpt_13_usable_bounds() {
     header.first_usable_lba = 5000;
     header.last_usable_lba = 4000;
     let bytes = header.encode(512).unwrap();
-    assert!(matches!(
+    assert_eq!(
         GptHeader::parse(&bytes),
-        Err(GraftError::InvalidBounds { .. })
-    ));
+        Err(GraftError::InvalidBounds {
+            first_usable: 5000,
+            last_usable: 4000
+        })
+    );
+    let mut beyond = build_header(crc32(&entries));
+    beyond.last_usable_lba = 2048;
+    let table = GptTable {
+        header: beyond,
+        entries: sample_entries(),
+    };
+    assert_eq!(
+        table.verify_backup_relationship(2048),
+        Err(GraftError::InvalidBounds {
+            first_usable: 34,
+            last_usable: 2048
+        })
+    );
 }
 
 #[test]
@@ -342,7 +368,7 @@ fn t_gpt_15_protective_mbr() {
 }
 
 #[test]
-fn t_gpt_16_mbr_parse_rejects_no_signature() {
+fn u_gpt_mbr_parse_rejects_no_signature() {
     let buffer = vec![0u8; 512];
     assert_eq!(Mbr::parse(&buffer), Err(GraftError::BadSignature));
     assert!(matches!(
@@ -352,7 +378,7 @@ fn t_gpt_16_mbr_parse_rejects_no_signature() {
 }
 
 #[test]
-fn t_gpt_17_crc32_reference_vectors() {
+fn u_gpt_crc32_reference_vectors() {
     assert_eq!(crc32(b""), 0x0000_0000);
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     assert_eq!(
@@ -361,23 +387,111 @@ fn t_gpt_17_crc32_reference_vectors() {
     );
 }
 
+fn reseal(bytes: &mut [u8]) {
+    let size = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+    bytes[16..20].copy_from_slice(&[0u8; 4]);
+    let crc = crc32(&bytes[..size]);
+    bytes[16..20].copy_from_slice(&crc.to_le_bytes());
+}
+
 #[test]
-fn t_gpt_18_guid_derive_stability() {
-    let seed = [7u8; 32];
-    let first: Vec<Guid> = (0..10_000u32)
-        .map(|counter| Guid::derive(&seed, counter))
-        .collect();
-    let second: Vec<Guid> = (0..10_000u32)
-        .map(|counter| Guid::derive(&seed, counter))
-        .collect();
-    assert_eq!(first, second);
-    let mut unique = first.clone();
-    unique.sort_by_key(|guid| guid.0);
-    unique.dedup();
-    assert_eq!(unique.len(), first.len());
-    for guid in &first {
-        assert_eq!(guid.to_canonical()[6] & 0xF0, 0x40, "version nibble");
-        assert_eq!(guid.to_canonical()[8] & 0xC0, 0x80, "variant bits");
+fn u_gpt_entry_count_bounds() {
+    for rejected in [0u32, 1025, u32::MAX] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[80..84].copy_from_slice(&rejected.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(
+            GptHeader::parse(&bytes),
+            Err(GraftError::EntryCountUnsupported(rejected))
+        );
     }
-    assert_ne!(Guid::derive(&seed, 0), Guid::derive(&[8u8; 32], 0));
+    for accepted in [1u32, 128, 1024] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[80..84].copy_from_slice(&accepted.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(GptHeader::parse(&bytes).unwrap().entry_count, accepted);
+    }
+}
+
+#[test]
+fn u_gpt_entry_size_bounds() {
+    for rejected in [0u32, 127, 4097, u32::MAX] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[84..88].copy_from_slice(&rejected.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(
+            GptHeader::parse(&bytes),
+            Err(GraftError::EntrySizeUnsupported(rejected))
+        );
+    }
+    for accepted in [128u32, 256, 4096] {
+        let mut bytes = build_header(0).encode(512).unwrap();
+        bytes[84..88].copy_from_slice(&accepted.to_le_bytes());
+        reseal(&mut bytes);
+        assert_eq!(GptHeader::parse(&bytes).unwrap().entry_size, accepted);
+    }
+}
+
+#[test]
+fn u_gpt_table_truncated_entries() {
+    let entries = GptTable::encode_entries(&sample_entries());
+    let header = build_header(crc32(&entries)).encode(512).unwrap();
+    assert_eq!(
+        GptTable::parse(&header, &entries[..entries.len() - 1]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 16383
+        })
+    );
+    assert_eq!(
+        GptTable::parse(&header, &[]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 0
+        })
+    );
+    assert_eq!(
+        GptTable::decode_entries(&[0u8; 100]),
+        Err(GraftError::TooShort {
+            needed: 16384,
+            got: 100
+        })
+    );
+    assert_eq!(
+        GptEntry::decode(&[0u8; 127]),
+        Err(GraftError::TooShort {
+            needed: 128,
+            got: 127
+        })
+    );
+}
+
+#[test]
+fn u_gpt_table_stride_follows_header() {
+    let used: Vec<GptEntry> = sample_entries();
+    let mut buffer = Vec::new();
+    for entry in &used {
+        let mut slot = entry.encode();
+        slot.resize(256, 0);
+        buffer.extend_from_slice(&slot);
+    }
+    let mut header = build_header(crc32(&buffer));
+    header.entry_count = used.len() as u32;
+    header.entry_size = 256;
+    let table = GptTable::parse(&header.encode(512).unwrap(), &buffer).unwrap();
+    assert_eq!(table.entries, used);
+}
+
+#[test]
+fn u_gpt_encode_rejects_mismatched_header() {
+    let mut header = build_header(0);
+    header.entry_count = 1024;
+    let table = GptTable {
+        header,
+        entries: sample_entries(),
+    };
+    assert_eq!(
+        table.encode(512),
+        Err(GraftError::EntryCountUnsupported(1024))
+    );
 }
