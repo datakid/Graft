@@ -10,3 +10,5 @@ DONE: E5 stacked on engine/e3-teeth, merge that first; boot.rs BootWriter, BootR
 READY: engine/e5-boot e6a9c66
 DONE: E6 snapshot.rs SnapshotProvider, SnapshotError, SnapshotBackedSource, MockSnapshotProvider; m_snap_02..05 and 5 u_snap tests; 16 of 17 mutations fail a named test, the 17th is equivalent on the mock
 READY: engine/e6-snapshot 42a66ba
+DONE: E2b runner.rs DeviceWindow impl elides the lifetime (class A, lint); fmt, clippy graft-engine and graft-cli, tests, ownership all exit 0 on stable
+READY: engine/e2b-clippy-pinned 5edf494
