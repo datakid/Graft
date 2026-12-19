@@ -1,0 +1,16 @@
+Creating new GPT entries in memory.
+Warning: The kernel is still using the old partition table.
+The new table will be used at the next reboot or after you
+run partprobe(8) or kpartx(8)
+The operation has completed successfully.
+Disk /tmp/tmp.pBt6KaXWs9/disk512.img: 131072 sectors, 64.0 MiB
+Sector size (logical): 512 bytes
+Disk identifier (GUID): 41BF0FA5-A87E-47B0-9611-722B005C508B
+Partition table holds up to 128 entries
+Main partition table begins at sector 2 and ends at sector 33
+First usable sector is 34, last usable sector is 131038
+Partitions will be aligned on 2048-sector boundaries
+Total free space is 98237 sectors (48.0 MiB)
+
+Number  Start (sector)    End (sector)  Size       Code  Name
+   1            2048           34815   16.0 MiB    8300  Données Ünïcode 数据
