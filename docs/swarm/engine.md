@@ -24,3 +24,5 @@ READY: engine/e7-trace dd52966 STACKED on engine/e4-esp
 DONE: E8 part 1 cli resume_command uses resume_gate and recorded_verdict_text; u_cli_resume_* x11; eight mutations each fail a named test; part 2 waits for W6 and W7
 READY: engine/e8-resume d38e853 STACKED on engine/e7-trace
 READY: engine/e8-resume 86b929f STACKED on engine/e7-trace (supersedes d38e853, which had two clippy errors in cli_tests.rs)
+DONE: E10 all eight REQUEST lines applied as class B; ten mutations each fail the named test (t_copy_02 x2, t_copy_07 x2, t_verify_04 x2 on runner.rs read_partition_table, u_write_backup, u_boot_missing, u_res_journal, u_res_destroyed, u_res_manifest); t_res_02 text says false before PartitionTable but the marker is written in LockDestination before any write, the test pins that
+READY: engine/e10-teeth 23a05e8 STACKED on engine/e8-resume
