@@ -177,14 +177,21 @@ fn t_copy_01_source_digests_match_independent_hash() {
 fn t_copy_02_segments_cover_partition_exactly() {
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
+    let mut covered = 0usize;
     for target in &plan.partitions {
         let segments = plan.segments_for(target, 1024 * 1024);
-        let total: u64 = segments.iter().map(|(_, len)| len).sum();
-        assert_eq!(total, target.copy_bytes);
-        for (_, len) in &segments {
+        assert_eq!(segments.is_empty(), target.copy_bytes == 0);
+        covered += segments.len();
+        let mut expected_offset = 0u64;
+        for (offset, len) in &segments {
+            assert_eq!(*offset, expected_offset);
+            assert!(*len > 0);
             assert_eq!(len % 512, 0);
+            expected_offset += len;
         }
+        assert_eq!(expected_offset, target.copy_bytes);
     }
+    assert!(covered >= plan.partitions.len() - 1);
 }
 
 #[test]
@@ -250,11 +257,21 @@ fn t_copy_07_memory_chunk_bound() {
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
     let chunk = 1024 * 1024;
+    let mut nonempty = 0usize;
     for target in &plan.partitions {
-        for (_, len) in plan.segments_for(target, chunk) {
-            assert!(len <= chunk);
+        let segments = plan.segments_for(target, chunk);
+        assert_eq!(segments.is_empty(), target.copy_bytes == 0);
+        nonempty += usize::from(!segments.is_empty());
+        let mut total = 0u64;
+        for (_, len) in &segments {
+            assert!(*len > 0 && *len <= chunk);
+            total += len;
         }
+        assert_eq!(total, target.copy_bytes);
+        let full = segments.iter().filter(|(_, len)| *len == chunk).count() as u64;
+        assert_eq!(full, target.copy_bytes / chunk);
     }
+    assert!(nonempty >= 1);
 }
 
 #[test]
@@ -330,11 +347,19 @@ fn t_verify_04_table_crc_checked_on_destination() {
         table.entries.iter().filter(|e| e.is_used()).count(),
         plan.partitions.len()
     );
+    let stored = table.header.entries_crc;
     destination.corrupt(1024);
-    assert!(matches!(
+    let mut raw = vec![0u8; 128 * 128];
+    destination.read_at(1024, &mut raw).unwrap();
+    let computed = graft_core::crc32::crc32(&raw);
+    assert_ne!(stored, computed);
+    assert_eq!(
         read_partition_table(&mut destination, plan.sector_size),
-        Err(GraftError::EntriesCrc { .. })
-    ));
+        Err(GraftError::EntriesCrc { stored, computed })
+    );
+    let mut header_sector = vec![0u8; 512];
+    destination.read_at(512, &mut header_sector).unwrap();
+    assert!(graft_core::gpt::GptHeader::parse(&header_sector).is_ok());
     let _ = source;
 }
 
@@ -537,12 +562,31 @@ fn u_write_backup_gpt_relationship() {
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
-    let table = read_partition_table(&mut destination, plan.sector_size).unwrap();
+    let mut table = read_partition_table(&mut destination, plan.sector_size).unwrap();
     assert_eq!(table.header.current_lba, 1);
     assert_eq!(table.header.backup_lba, plan.destination_sectors - 1);
-    assert!(table
-        .verify_backup_relationship(plan.destination_sectors)
-        .is_ok());
+    assert_eq!(
+        table.verify_backup_relationship(plan.destination_sectors),
+        Ok(())
+    );
+    let expected = plan.destination_sectors - 1;
+    table.header.backup_lba = expected - 1;
+    assert_eq!(
+        table.verify_backup_relationship(plan.destination_sectors),
+        Err(GraftError::BackupMismatch {
+            expected,
+            found: expected - 1
+        })
+    );
+    table.header.backup_lba = expected;
+    table.header.current_lba = 2;
+    assert_eq!(
+        table.verify_backup_relationship(plan.destination_sectors),
+        Err(GraftError::BackupMismatch {
+            expected: 1,
+            found: expected
+        })
+    );
     let _ = source;
 }
 
@@ -569,16 +613,15 @@ fn u_boot_missing_boot_loader_is_not_claimed() {
     writer.arm("DST0001").unwrap();
     write_partition_table(&mut writer, &mut destination, &plan).unwrap();
     let checks = check_boot_configuration(&mut destination, &plan).unwrap();
-    for (check, detail) in &checks {
-        assert_ne!(
-            *check,
-            graft_core::verdict::BootCheck::BootLoaderPresent,
-            "loader must never be claimed present without being located: {detail}"
-        );
-    }
-    assert!(checks
-        .iter()
-        .any(|(check, _)| *check == graft_core::verdict::BootCheck::Unverified));
+    assert_eq!(checks.len(), 2);
+    assert_eq!(checks[0].0, graft_core::verdict::BootCheck::Unverified);
+    assert!(
+        checks[0].1.starts_with("ESP unreadable:"),
+        "{}",
+        checks[0].1
+    );
+    assert_eq!(checks[1].0, graft_core::verdict::BootCheck::Unverified);
+    assert!(checks[1].1.starts_with("BCD store is not parsed"));
     let _ = source;
 }
 
@@ -670,15 +713,18 @@ fn t_evid_03_required_files_constant_matches_writer() {
 
 #[test]
 fn u_res_journal_records_every_phase() {
+    use graft_core::journal::Event;
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
-    let phases: Vec<&str> = report
+    let sequence: Vec<(&str, Event)> = report
         .journal
         .entries()
         .iter()
-        .map(|entry| entry.phase.as_str())
+        .filter(|entry| matches!(entry.event, Event::Enter | Event::Exit))
+        .map(|entry| (entry.phase.as_str(), entry.event))
         .collect();
-    for expected in [
+    let mut expected = Vec::new();
+    for phase in [
         "Preflight",
         "Plan",
         "Confirm",
@@ -690,18 +736,50 @@ fn u_res_journal_records_every_phase() {
         "BootConfig",
         "Report",
     ] {
-        assert!(
-            phases.contains(&expected),
-            "phase {expected} missing from journal"
-        );
+        expected.push((phase, Event::Enter));
+        expected.push((phase, Event::Exit));
     }
+    assert_eq!(sequence, expected);
+    assert!(report
+        .journal
+        .entries()
+        .iter()
+        .all(|entry| entry.phase.as_str() != "Snapshot"));
 }
 
 #[test]
 fn u_res_destroyed_event_present() {
+    use graft_core::journal::{Event, Phase};
+    use graft_engine::runner::Boundary;
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert!(report.journal.state().unwrap().destroyed);
+    let entries = report.journal.entries();
+    let marker = entries
+        .iter()
+        .position(|entry| entry.event == Event::DestinationDestroyed)
+        .unwrap();
+    assert_eq!(entries[marker].phase, Phase::LockDestination);
+    assert_eq!(entries[marker].detail, "serial=DST0001");
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry.event == Event::DestinationDestroyed)
+            .count(),
+        1
+    );
+
+    let (before, untouched, _plan, _error, first) =
+        interrupted_at("destroyed-before", Phase::LockDestination, Boundary::Enter);
+    assert!(!before.state().unwrap().destroyed);
+    assert_eq!(untouched.stats().0, 0);
+
+    let (marked, still_untouched, _plan, _error, second) =
+        interrupted_at("destroyed-after", Phase::PartitionTable, Boundary::Enter);
+    assert!(marked.state().unwrap().destroyed);
+    assert_eq!(still_untouched.stats().0, 0);
+    let _ = std::fs::remove_dir_all(&first);
+    let _ = std::fs::remove_dir_all(&second);
 }
 
 #[test]
@@ -771,12 +849,37 @@ fn u_res_resume_after_completion_refused() {
 
 #[test]
 fn u_res_manifest_marks_verified_segments() {
+    let directory = evidence_directory("manifest");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-m").unwrap();
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    assert!(report.outcome.segments_total > 0);
     assert_eq!(
         report.outcome.segments_verified,
         report.outcome.segments_total
     );
+    let manifest =
+        graft_core::manifest::Manifest::parse(&store.read("manifest.tsv").unwrap()).unwrap();
+    assert_eq!(
+        manifest.records().len() as u64,
+        report.outcome.segments_total
+    );
+    assert!(manifest.records().iter().all(|record| record.verified));
+    assert!(manifest
+        .records()
+        .iter()
+        .all(|record| record.digest.len() == 64));
+    let copied: u64 = manifest.records().iter().map(|record| record.len).sum();
+    assert_eq!(copied, plan.total_copy_bytes());
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
