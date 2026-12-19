@@ -1,6 +1,6 @@
-use graft_core::fat32::parse_layout;
+use graft_core::fat32::{parse_layout, ByteSource};
 use graft_core::mbr::Mbr;
-use graft_core::{GptEntry, GptHeader, GptTable, Guid};
+use graft_core::{GptEntry, GptHeader, GptTable, GraftError, Guid};
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -389,10 +389,35 @@ fn u_vec_windows_protective_mbr_parses_as_protective() {
     assert_eq!(mbr.entries[0].sector_count, u32::MAX);
 }
 
+struct BootSectorOfVolume {
+    boot: Vec<u8>,
+    volume_len: u64,
+}
+
+impl ByteSource for BootSectorOfVolume {
+    fn total_len(&self) -> u64 {
+        self.volume_len
+    }
+
+    fn read_into(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), GraftError> {
+        let end = offset + buffer.len() as u64;
+        if end > self.boot.len() as u64 {
+            return Err(GraftError::ShortRead {
+                wanted: buffer.len() as u64,
+                got: (self.boot.len() as u64).saturating_sub(offset),
+            });
+        }
+        buffer.copy_from_slice(&self.boot[offset as usize..end as usize]);
+        Ok(())
+    }
+}
+
 #[test]
 fn u_vec_windows_fat32_boot_sector_parses_to_the_recorded_layout() {
-    let bytes = vector_bytes("fat32_esp_boot");
-    let mut source: &[u8] = &bytes;
+    let mut source = BootSectorOfVolume {
+        boot: vector_bytes("fat32_esp_boot"),
+        volume_len: 204_800 * 512,
+    };
     let layout = parse_layout(&mut source).expect("layout parses");
     assert_eq!(layout.bytes_per_sector, 512);
     assert_eq!(layout.sectors_per_cluster, 2);
