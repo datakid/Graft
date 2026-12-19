@@ -391,7 +391,7 @@ fn t_verify_07_read_error_is_not_success() {
 }
 
 #[test]
-fn t_write_01_typed_confirmation_required() {
+fn u_write_typed_confirmation_required() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = String::new();
@@ -401,7 +401,7 @@ fn t_write_01_typed_confirmation_required() {
 }
 
 #[test]
-fn t_write_02_wrong_serial_rejected() {
+fn u_write_wrong_serial_rejected() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = "WRONG".to_string();
@@ -411,7 +411,7 @@ fn t_write_02_wrong_serial_rejected() {
 }
 
 #[test]
-fn t_write_03_serial_change_refuses_run() {
+fn u_write_serial_change_refuses_run() {
     let (mut source, mut destination, plan) = devices();
     destination.set_serial("SWAPPED");
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
@@ -420,7 +420,7 @@ fn t_write_03_serial_change_refuses_run() {
 }
 
 #[test]
-fn t_write_04_guarded_writer_rejects_unarmed() {
+fn u_write_guarded_writer_rejects_unarmed() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     let result = writer.write(&mut destination, 0, &[0u8; 512]);
@@ -433,7 +433,7 @@ fn t_write_04_guarded_writer_rejects_unarmed() {
 }
 
 #[test]
-fn t_write_05_out_of_plan_rejected() {
+fn u_write_out_of_plan_rejected() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -452,7 +452,7 @@ fn t_write_05_out_of_plan_rejected() {
 }
 
 #[test]
-fn t_write_06_source_serial_equals_destination_refused() {
+fn u_write_source_serial_equals_destination_refused() {
     let plan = build_plan(&source_facts(), &destination_disk(), &SEED).unwrap();
     let mut destination = MockDevice::new("destination", "SRC0001", 128 * 1024 * 1024, 512);
     let mut writer = GuardedWriter::new(&plan, "SRC0001", "SRC0001");
@@ -469,7 +469,7 @@ fn t_write_06_source_serial_equals_destination_refused() {
 }
 
 #[test]
-fn t_write_07_unaligned_write_refused() {
+fn u_write_unaligned_write_refused() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -486,7 +486,7 @@ fn t_write_07_unaligned_write_refused() {
 }
 
 #[test]
-fn t_write_08_source_untouched() {
+fn u_write_source_untouched() {
     let (mut source, mut destination, plan) = devices();
     let before_writes = source.stats().0;
     let windows = plan
@@ -512,7 +512,7 @@ fn t_write_08_source_untouched() {
 }
 
 #[test]
-fn t_write_09_write_order_documented() {
+fn u_write_write_order_documented() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -531,7 +531,7 @@ fn t_write_09_write_order_documented() {
 }
 
 #[test]
-fn t_write_10_backup_gpt_relationship() {
+fn u_write_backup_gpt_relationship() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -546,7 +546,7 @@ fn t_write_10_backup_gpt_relationship() {
 }
 
 #[test]
-fn t_write_11_stale_table_beyond_plan_erased() {
+fn u_write_stale_table_beyond_plan_erased() {
     let (source, mut destination, plan) = devices();
     destination.fill(0x5A);
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
@@ -562,7 +562,7 @@ fn t_write_11_stale_table_beyond_plan_erased() {
 }
 
 #[test]
-fn t_boot_01_missing_boot_loader_is_not_claimed() {
+fn u_boot_missing_boot_loader_is_not_claimed() {
     let (source, mut destination, plan) = devices();
     let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
     writer.arm("DST0001").unwrap();
@@ -582,7 +582,7 @@ fn t_boot_01_missing_boot_loader_is_not_claimed() {
 }
 
 #[test]
-fn t_boot_02_unverifiable_boot_means_not_pass() {
+fn u_boot_unverifiable_boot_means_not_pass() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
@@ -668,7 +668,7 @@ fn t_evid_03_required_files_constant_matches_writer() {
 }
 
 #[test]
-fn t_res_01_journal_records_every_phase() {
+fn u_res_journal_records_every_phase() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     let phases: Vec<&str> = report
@@ -697,7 +697,7 @@ fn t_res_01_journal_records_every_phase() {
 }
 
 #[test]
-fn t_res_02_destroyed_event_present() {
+fn u_res_destroyed_event_present() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert!(report.journal.state().unwrap().destroyed);
@@ -728,7 +728,7 @@ fn t_res_03_resume_refused_on_serial_change() {
 }
 
 #[test]
-fn t_res_04_resume_requires_resumable_phase() {
+fn u_res_resume_requires_resumable_phase() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     let mut journal = graft_core::journal::Journal::new();
@@ -755,7 +755,7 @@ fn t_res_04_resume_requires_resumable_phase() {
 }
 
 #[test]
-fn t_res_05_resume_allowed_from_copy() {
+fn u_res_resume_allowed_from_copy() {
     let mut journal = graft_core::journal::Journal::new();
     for phase in graft_core::journal::Phase::ORDERED
         .iter()
@@ -774,7 +774,7 @@ fn t_res_05_resume_allowed_from_copy() {
 }
 
 #[test]
-fn t_res_06_resume_after_completion_refused() {
+fn u_res_resume_after_completion_refused() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     let mut journal = graft_core::journal::Journal::new();
@@ -793,7 +793,7 @@ fn t_res_06_resume_after_completion_refused() {
 }
 
 #[test]
-fn t_res_07_manifest_marks_verified_segments() {
+fn u_res_manifest_marks_verified_segments() {
     let (mut source, mut destination, plan) = devices();
     let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
     assert_eq!(
@@ -803,7 +803,7 @@ fn t_res_07_manifest_marks_verified_segments() {
 }
 
 #[test]
-fn t_env_01_environment_text_contains_serials() {
+fn u_env_environment_text_contains_serials() {
     let text = environment_text(&source_disk(), &destination_disk(), 22631);
     assert!(text.contains("SRC0001"));
     assert!(text.contains("DST0001"));
@@ -812,7 +812,7 @@ fn t_env_01_environment_text_contains_serials() {
 }
 
 #[test]
-fn t_device_01_alignment_check() {
+fn u_device_alignment_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
     assert_eq!(device.check_alignment(0, 512), Ok(()));
     assert_eq!(
@@ -835,7 +835,7 @@ fn t_device_01_alignment_check() {
 }
 
 #[test]
-fn t_device_02_bounds_check() {
+fn u_device_bounds_check() {
     let device = MockDevice::new("x", "S", 4096, 512);
     assert_eq!(device.check_bounds(0, 4096), Ok(()));
     assert_eq!(
@@ -865,13 +865,13 @@ fn t_device_02_bounds_check() {
 }
 
 #[test]
-fn t_device_03_read_only_refuses_write() {
+fn u_device_read_only_refuses_write() {
     let mut device = MockDevice::new("x", "S", 4096, 512).read_only();
     assert_eq!(device.write_at(0, &[0u8; 512]), Err(DeviceError::ReadOnly));
 }
 
 #[test]
-fn t_device_04_disconnect_mid_write() {
+fn u_device_disconnect_mid_write() {
     let mut device =
         MockDevice::new("x", "S", 64 * 1024, 512).with_fault(MockFault::DisconnectAfter(4096));
     device.write_at(0, &vec![0u8; 8192]).unwrap();
@@ -885,7 +885,7 @@ fn t_device_04_disconnect_mid_write() {
 }
 
 #[test]
-fn t_device_05_flush_counted() {
+fn u_device_flush_counted() {
     let mut device = MockDevice::new("x", "S", 4096, 512);
     device.flush().unwrap();
     device.flush().unwrap();
@@ -1058,6 +1058,406 @@ fn m_boot_05_unverifiable_means_not_pass() {
     let checks = boot_checks_from_read_back(&plan, missing.read_back());
     assert_eq!(check_kinds(&checks), vec![BootCheck::Failed]);
     assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+const FAT_SECTOR: usize = 512;
+const FAT_DATA_START: usize = 1024;
+
+fn fat_cluster_offset(cluster: u32) -> usize {
+    FAT_DATA_START + (cluster as usize - 2) * FAT_SECTOR
+}
+
+fn fat_dir_entry(
+    image: &mut [u8],
+    cluster: u32,
+    slot: usize,
+    name: &[u8; 11],
+    attributes: u8,
+    first: u32,
+    size: u32,
+) {
+    let base = fat_cluster_offset(cluster) + slot * 32;
+    image[base..base + 11].copy_from_slice(name);
+    image[base + 11] = attributes;
+    image[base + 20..base + 22].copy_from_slice(&((first >> 16) as u16).to_le_bytes());
+    image[base + 26..base + 28].copy_from_slice(&((first & 0xFFFF) as u16).to_le_bytes());
+    image[base + 28..base + 32].copy_from_slice(&size.to_le_bytes());
+}
+
+fn fat_entry(image: &mut [u8], cluster: u32, value: u32) {
+    let offset = FAT_SECTOR + cluster as usize * 4;
+    image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn fat_short_checksum(name: &[u8; 11]) -> u8 {
+    let mut sum = 0u8;
+    for byte in name {
+        sum = ((sum & 1) << 7).wrapping_add(sum >> 1).wrapping_add(*byte);
+    }
+    sum
+}
+
+fn fat_long_name_entry(image: &mut [u8], cluster: u32, slot: usize, text: &str, short: &[u8; 11]) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut padded = [0xFFFFu16; 13];
+    padded[..units.len()].copy_from_slice(&units);
+    padded[units.len()] = 0;
+    let base = fat_cluster_offset(cluster) + slot * 32;
+    image[base] = 0x41;
+    image[base + 11] = 0x0F;
+    image[base + 13] = fat_short_checksum(short);
+    let positions: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+    for (unit, position) in padded.iter().zip(positions) {
+        image[base + position..base + position + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+}
+
+fn fat32_esp_image(loader_name: &[u8; 11]) -> Vec<u8> {
+    let mut image = vec![0u8; FAT_DATA_START + 16 * FAT_SECTOR];
+    image[0] = 0xEB;
+    image[1] = 0x58;
+    image[2] = 0x90;
+    image[11..13].copy_from_slice(&512u16.to_le_bytes());
+    image[13] = 1;
+    image[14..16].copy_from_slice(&1u16.to_le_bytes());
+    image[16] = 1;
+    image[21] = 0xF8;
+    image[24..26].copy_from_slice(&32u16.to_le_bytes());
+    image[26..28].copy_from_slice(&64u16.to_le_bytes());
+    image[32..36].copy_from_slice(&(1u32 + 1 + 16).to_le_bytes());
+    image[36..40].copy_from_slice(&1u32.to_le_bytes());
+    image[44..48].copy_from_slice(&2u32.to_le_bytes());
+    image[510] = 0x55;
+    image[511] = 0xAA;
+    fat_entry(&mut image, 0, 0x0FFF_FFF8);
+    fat_entry(&mut image, 1, 0x0FFF_FFFF);
+    for cluster in 2..7u32 {
+        fat_entry(&mut image, cluster, 0x0FFF_FFFF);
+    }
+    fat_dir_entry(&mut image, 2, 0, b"EFI        ", 0x10, 3, 0);
+    fat_long_name_entry(&mut image, 3, 0, "Microsoft", b"MICROS~1   ");
+    fat_dir_entry(&mut image, 3, 1, b"MICROS~1   ", 0x10, 4, 0);
+    fat_dir_entry(&mut image, 4, 0, b"BOOT       ", 0x10, 5, 0);
+    fat_dir_entry(&mut image, 5, 0, loader_name, 0x20, 6, 1234);
+    image
+}
+
+fn esp_extent(plan: &LayoutPlan) -> u64 {
+    plan.partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Esp)
+        .unwrap()
+        .first_lba
+        * plan.sector_size as u64
+}
+
+fn destination_with_esp(image: &[u8]) -> (MockDevice, LayoutPlan) {
+    let (_source, mut destination, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    write_partition_table(&mut writer, &mut destination, &plan).unwrap();
+    writer
+        .write(&mut destination, esp_extent(&plan), image)
+        .unwrap();
+    (destination, plan)
+}
+
+#[test]
+fn u_esp_real_fat32_tree_gives_loader_present_and_bcd_unverified() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(checks.len(), 2);
+    assert_eq!(
+        checks[0],
+        (
+            BootCheck::BootLoaderPresent,
+            "bootmgfw.efi 1234 bytes at cluster 6".to_string()
+        )
+    );
+    assert_eq!(checks[1].0, BootCheck::Unverified);
+    assert!(checks[1].1.starts_with("BCD store is not parsed"));
+}
+
+#[test]
+fn u_esp_fat32_tree_without_loader_fails() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"OTHER   BIN"));
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(
+        checks[0],
+        (
+            BootCheck::Failed,
+            "bootmgfw.efi not found on destination ESP".to_string()
+        )
+    );
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+}
+
+#[test]
+fn u_esp_corrupt_fat32_boot_sector_is_unverified_not_present() {
+    let mut image = fat32_esp_image(b"BOOTMGFWEFI");
+    image[510] = 0x00;
+    let (mut destination, plan) = destination_with_esp(&image);
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(checks[0].0, BootCheck::Unverified);
+    assert!(checks[0].1.starts_with("ESP unreadable:"));
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+}
+
+#[test]
+fn u_esp_run_copies_real_fat32_esp_and_reports_loader_present() {
+    let (mut source, mut destination, plan) = devices();
+    source
+        .write_at(esp_extent(&plan), &fat32_esp_image(b"BOOTMGFWEFI"))
+        .unwrap();
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let kinds = check_kinds(&report.outcome.boot_checks);
+    assert!(kinds.contains(&BootCheck::BootLoaderPresent));
+    assert!(kinds.contains(&BootCheck::Unverified));
+    assert!(!kinds.contains(&BootCheck::Failed));
+    assert_eq!(report.verdict, Verdict::Incomplete);
+    assert_eq!(report.verdict.exit_code(), 3);
+}
+
+fn disk_with_volume(mut disk: DiskFacts, mount: &str) -> DiskFacts {
+    disk.volumes.push(graft_core::facts::VolumeFacts {
+        guid_path: format!(
+            "\\\\?\\Volume{{11111111-2222-3333-4444-{:012}}}\\",
+            mount.len() * 1000 + mount.as_bytes()[0] as usize
+        ),
+        mount_point: Some(mount.to_string()),
+        label: "Data".to_string(),
+        fs: "NTFS".to_string(),
+        encrypted: false,
+        page_file: false,
+        hibernation_file: false,
+        disk_index: disk.index,
+        offset_bytes: 1024 * 1024,
+        len_bytes: 32 * 1024 * 1024,
+    });
+    disk
+}
+
+fn evidence_directory(tag: &str) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(format!("graft-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn files_under(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(directory).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_under(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+#[test]
+fn t_evid_04_environment_has_serial_model_capacity_sector() {
+    let directory = evidence_directory("evid04");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-4").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    graft_engine::runner::write_full_environment(
+        &store,
+        &source_disk(),
+        &destination_disk(),
+        22631,
+        report.verdict,
+    )
+    .unwrap();
+    let text = store.read("environment.txt").unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    for expected in [
+        "source_serial SRC0001",
+        "source_model Source NVMe",
+        "source_capacity 67108864",
+        "source_sector 512",
+        "destination_serial DST0001",
+        "destination_model Destination NVMe",
+        "destination_capacity 134217728",
+        "destination_sector 512",
+    ] {
+        assert!(lines.contains(&expected), "missing {expected} in {text}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_evid_05_report_contains_no_user_file_names() {
+    let directory = evidence_directory("evid05");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-5").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let mut image = fat32_esp_image(b"BOOTMGFWEFI");
+    fat_long_name_entry(&mut image, 2, 1, "Unlocked.txt", b"UNLOCK~1TXT");
+    fat_dir_entry(&mut image, 2, 2, b"UNLOCK~1TXT", 0x20, 9, 4);
+    source.write_at(esp_extent(&plan), &image).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    graft_engine::runner::write_full_environment(
+        &store,
+        &source_disk(),
+        &destination_disk(),
+        22631,
+        report.verdict,
+    )
+    .unwrap();
+    let files = files_under(&directory);
+    assert!(files.len() >= 7);
+    let mut combined = report.outcome.render_text();
+    for path in &files {
+        combined.push_str(&std::fs::read_to_string(path).unwrap());
+    }
+    let lowered = combined.to_ascii_lowercase();
+    assert!(!lowered.contains("unlocked"));
+    assert!(!lowered.contains("unlock~1"));
+    assert!(lowered.contains("bootmgfw.efi"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_evid_06_evidence_on_target_disk_refused_with_zero_writes() {
+    let source = disk_with_volume(source_disk(), "C:\\");
+    let destination = disk_with_volume(destination_disk(), "E:\\");
+    let (mut source_device, mut destination_device, _plan) = devices();
+    for refused_path in [
+        "E:\\evidence",
+        "e:/Evidence/run-1",
+        "\\\\?\\E:\\evidence",
+        "\\\\?\\Volume{11111111-2222-3333-4444-000000003069}\\evidence",
+    ] {
+        let error = graft_engine::evidence::refuse_evidence_on_target(
+            std::path::Path::new(refused_path),
+            &source,
+            &destination,
+        )
+        .unwrap_err();
+        match error {
+            GraftError::Refused(reasons) => {
+                assert_eq!(reasons.len(), 1);
+                assert!(reasons[0].starts_with("R17 "), "{reasons:?}");
+                assert!(reasons[0].contains("destination disk"), "{reasons:?}");
+            }
+            other => panic!("expected Refused for {refused_path}, got {other:?}"),
+        }
+    }
+    let source_error = graft_engine::evidence::refuse_evidence_on_target(
+        std::path::Path::new("C:\\evidence"),
+        &source,
+        &destination,
+    )
+    .unwrap_err();
+    assert!(source_error.to_string().contains("source disk"));
+    for allowed in ["F:\\evidence", "E:\\", "EE:\\evidence", "E:evidence-dir"] {
+        let result = graft_engine::evidence::refuse_evidence_on_target(
+            std::path::Path::new(allowed),
+            &source,
+            &destination,
+        );
+        if allowed == "E:\\" {
+            assert!(result.is_err());
+        } else {
+            assert!(result.is_ok(), "{allowed} must not be flagged");
+        }
+    }
+    assert_eq!(source_device.stats().0, 0);
+    assert_eq!(destination_device.stats().0, 0);
+    assert_eq!(destination_device.stats().3, 0);
+    let _ = (&mut source_device, &mut destination_device);
+}
+
+#[test]
+fn t_evid_07_unwritable_evidence_refuses_before_any_destination_write() {
+    let directory = evidence_directory("evid07");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-7").unwrap();
+    std::fs::remove_dir_all(store.root()).unwrap();
+    std::fs::write(store.root(), b"not a directory").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    );
+    match result {
+        Err(GraftError::Io(message)) => {
+            assert!(message.starts_with("evidence not writable"), "{message}")
+        }
+        other => panic!(
+            "expected evidence not writable, got {:?}",
+            other.map(|report| report.verdict)
+        ),
+    }
+    assert_eq!(destination.stats().0, 0);
+    assert_eq!(destination.stats().3, 0);
+    assert_eq!(source.stats().0, 0);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn t_evid_08_concurrent_runs_keep_separate_bundles() {
+    let directory = evidence_directory("evid08");
+    let mut handles = Vec::new();
+    for name in ["run-a", "run-b"] {
+        let root = directory.clone();
+        handles.push(std::thread::spawn(move || {
+            let store = graft_engine::evidence::Evidence::create(&root, name).unwrap();
+            let (mut source, mut destination, plan) = devices();
+            let mut settings = config();
+            settings.run_id = name.to_string();
+            let report = run(
+                &plan,
+                &mut source,
+                &mut destination,
+                &settings,
+                None,
+                Some(&store),
+            )
+            .unwrap();
+            (name, report.journal.render(), report.verdict)
+        }));
+    }
+    let results: Vec<_> = handles
+        .into_iter()
+        .map(|handle| handle.join().unwrap())
+        .collect();
+    let first = files_under(&directory.join("run-a"));
+    let second = files_under(&directory.join("run-b"));
+    assert_eq!(first.len(), 7);
+    assert_eq!(second.len(), 7);
+    for (name, journal, verdict) in &results {
+        let on_disk = std::fs::read_to_string(directory.join(name).join("journal.tsv")).unwrap();
+        assert_eq!(&on_disk, journal);
+        let token = std::fs::read_to_string(directory.join(name).join("verdict.txt")).unwrap();
+        assert!(token.starts_with(verdict.as_str()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for path in first.iter().chain(second.iter()) {
+        assert!(seen.insert(path.clone()), "shared file {}", path.display());
+    }
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 const RAW_FILL: u8 = 0x41;

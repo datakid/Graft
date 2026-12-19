@@ -369,7 +369,9 @@ impl<D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'_, D> {
         let misalignment = absolute % alignment;
         let aligned = absolute - misalignment;
         let extra = misalignment as usize;
-        let mut staging = vec![0u8; extra + buffer.len()];
+        let span = (extra + buffer.len()) as u64;
+        let rounded = span.div_ceil(alignment) * alignment;
+        let mut staging = vec![0u8; rounded as usize];
         self.device
             .read_at(aligned, &mut staging)
             .map_err(|error| GraftError::Io(error.to_string()))?;
@@ -401,6 +403,21 @@ pub fn environment_text(
     out.push_str(&format!("destination_bus {}\n", destination.bus.as_str()));
     out.push_str(&format!("windows_build {}\n", windows_build));
     out
+}
+
+pub fn write_full_environment(
+    store: &Evidence,
+    source: &graft_core::facts::DiskFacts,
+    destination: &graft_core::facts::DiskFacts,
+    windows_build: u32,
+    verdict: Verdict,
+) -> Result<(), GraftError> {
+    let text = format!(
+        "{}verdict {}\n",
+        environment_text(source, destination, windows_build),
+        verdict.as_str()
+    );
+    store.write_environment(&text)
 }
 
 pub fn classify_resume(

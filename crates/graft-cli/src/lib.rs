@@ -11,7 +11,7 @@ use graft_engine::device::CancelToken;
 use graft_engine::evidence::Evidence;
 use graft_engine::mock::MockDevice;
 use graft_engine::run;
-use graft_engine::runner::{environment_text, RunConfig};
+use graft_engine::runner::{environment_text, write_full_environment, RunConfig};
 use std::collections::BTreeMap;
 
 pub const EXIT_PASS: i32 = 0;
@@ -293,8 +293,24 @@ fn request_for(options: &Options) -> Request {
         source_index: options.source.unwrap_or(0),
         destination_index: options.destination.unwrap_or(1),
         destination_serial_expected: options.confirm_serial.clone().unwrap_or_default(),
-        evidence_on_source_or_destination: false,
+        evidence_on_source_or_destination: evidence_on_target(options),
         run_lock_held: false,
+    }
+}
+
+pub fn evidence_on_target(options: &Options) -> bool {
+    match &options.evidence {
+        Some(directory) => {
+            let path = std::path::Path::new(directory);
+            let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            graft_engine::evidence::refuse_evidence_on_target(
+                &resolved,
+                &source_for(options).disk,
+                &destination_for(options),
+            )
+            .is_err()
+        }
+        None => false,
     }
 }
 
@@ -512,6 +528,18 @@ fn execute_run(options: &Options) -> i32 {
                 "{}",
                 environment_text(&source_facts.disk, &destination_facts, config.windows_build)
             );
+            if let Some(store) = &store {
+                if let Err(error) = write_full_environment(
+                    store,
+                    &source_facts.disk,
+                    &destination_facts,
+                    config.windows_build,
+                    report.verdict,
+                ) {
+                    eprintln!("environment.txt not written: {error}");
+                    return EXIT_ABORTED;
+                }
+            }
             if let Some(root) = &report.evidence_root {
                 println!("evidence {root}");
             }
