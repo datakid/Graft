@@ -8,3 +8,5 @@ DONE: E3 all class B, each fails under mutation: t_verify_01 (flip was overwritt
 READY: engine/e3-teeth 9953d35
 DONE: E5 stacked on engine/e3-teeth, merge that first; boot.rs BootWriter, BootReadBack, BootError, boot_checks_from_read_back, MockBootWriter; m_boot_01..05; eight mutations of the mapping and mock each fail a named test
 READY: engine/e5-boot e6a9c66
+DONE: E4 runner.rs DeviceWindow read_into rounds the staging buffer to whole sectors (real FAT32 ESP was always unreadable, class A); m_esp_01..04 real FAT32 tree gives BootLoaderPresent and Unverified BCD, missing loader Failed, corrupt boot sector Unverified, run Incomplete exit 3; six mutations each fail a named test
+READY: engine/e4-esp 6b799a8

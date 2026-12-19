@@ -1054,3 +1054,161 @@ fn m_boot_05_unverifiable_means_not_pass() {
     assert_eq!(check_kinds(&checks), vec![BootCheck::Failed]);
     assert_eq!(verdict_of(checks), Verdict::Fail);
 }
+
+const FAT_SECTOR: usize = 512;
+const FAT_DATA_START: usize = 1024;
+
+fn fat_cluster_offset(cluster: u32) -> usize {
+    FAT_DATA_START + (cluster as usize - 2) * FAT_SECTOR
+}
+
+fn fat_dir_entry(
+    image: &mut [u8],
+    cluster: u32,
+    slot: usize,
+    name: &[u8; 11],
+    attributes: u8,
+    first: u32,
+    size: u32,
+) {
+    let base = fat_cluster_offset(cluster) + slot * 32;
+    image[base..base + 11].copy_from_slice(name);
+    image[base + 11] = attributes;
+    image[base + 20..base + 22].copy_from_slice(&((first >> 16) as u16).to_le_bytes());
+    image[base + 26..base + 28].copy_from_slice(&((first & 0xFFFF) as u16).to_le_bytes());
+    image[base + 28..base + 32].copy_from_slice(&size.to_le_bytes());
+}
+
+fn fat_entry(image: &mut [u8], cluster: u32, value: u32) {
+    let offset = FAT_SECTOR + cluster as usize * 4;
+    image[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn fat_short_checksum(name: &[u8; 11]) -> u8 {
+    let mut sum = 0u8;
+    for byte in name {
+        sum = ((sum & 1) << 7).wrapping_add(sum >> 1).wrapping_add(*byte);
+    }
+    sum
+}
+
+fn fat_long_name_entry(image: &mut [u8], cluster: u32, slot: usize, text: &str, short: &[u8; 11]) {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut padded = [0xFFFFu16; 13];
+    padded[..units.len()].copy_from_slice(&units);
+    padded[units.len()] = 0;
+    let base = fat_cluster_offset(cluster) + slot * 32;
+    image[base] = 0x41;
+    image[base + 11] = 0x0F;
+    image[base + 13] = fat_short_checksum(short);
+    let positions: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+    for (unit, position) in padded.iter().zip(positions) {
+        image[base + position..base + position + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+}
+
+fn fat32_esp_image(loader_name: &[u8; 11]) -> Vec<u8> {
+    let mut image = vec![0u8; FAT_DATA_START + 16 * FAT_SECTOR];
+    image[0] = 0xEB;
+    image[1] = 0x58;
+    image[2] = 0x90;
+    image[11..13].copy_from_slice(&512u16.to_le_bytes());
+    image[13] = 1;
+    image[14..16].copy_from_slice(&1u16.to_le_bytes());
+    image[16] = 1;
+    image[21] = 0xF8;
+    image[24..26].copy_from_slice(&32u16.to_le_bytes());
+    image[26..28].copy_from_slice(&64u16.to_le_bytes());
+    image[32..36].copy_from_slice(&(1u32 + 1 + 16).to_le_bytes());
+    image[36..40].copy_from_slice(&1u32.to_le_bytes());
+    image[44..48].copy_from_slice(&2u32.to_le_bytes());
+    image[510] = 0x55;
+    image[511] = 0xAA;
+    fat_entry(&mut image, 0, 0x0FFF_FFF8);
+    fat_entry(&mut image, 1, 0x0FFF_FFFF);
+    for cluster in 2..7u32 {
+        fat_entry(&mut image, cluster, 0x0FFF_FFFF);
+    }
+    fat_dir_entry(&mut image, 2, 0, b"EFI        ", 0x10, 3, 0);
+    fat_long_name_entry(&mut image, 3, 0, "Microsoft", b"MICROS~1   ");
+    fat_dir_entry(&mut image, 3, 1, b"MICROS~1   ", 0x10, 4, 0);
+    fat_dir_entry(&mut image, 4, 0, b"BOOT       ", 0x10, 5, 0);
+    fat_dir_entry(&mut image, 5, 0, loader_name, 0x20, 6, 1234);
+    image
+}
+
+fn esp_extent(plan: &LayoutPlan) -> u64 {
+    plan.partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Esp)
+        .unwrap()
+        .first_lba
+        * plan.sector_size as u64
+}
+
+fn destination_with_esp(image: &[u8]) -> (MockDevice, LayoutPlan) {
+    let (_source, mut destination, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    write_partition_table(&mut writer, &mut destination, &plan).unwrap();
+    writer
+        .write(&mut destination, esp_extent(&plan), image)
+        .unwrap();
+    (destination, plan)
+}
+
+#[test]
+fn m_esp_01_real_fat32_tree_gives_loader_present_and_bcd_unverified() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(checks.len(), 2);
+    assert_eq!(
+        checks[0],
+        (
+            BootCheck::BootLoaderPresent,
+            "bootmgfw.efi 1234 bytes at cluster 6".to_string()
+        )
+    );
+    assert_eq!(checks[1].0, BootCheck::Unverified);
+    assert!(checks[1].1.starts_with("BCD store is not parsed"));
+}
+
+#[test]
+fn m_esp_02_fat32_tree_without_loader_fails() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"OTHER   BIN"));
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(
+        checks[0],
+        (
+            BootCheck::Failed,
+            "bootmgfw.efi not found on destination ESP".to_string()
+        )
+    );
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+}
+
+#[test]
+fn m_esp_03_corrupt_fat32_boot_sector_is_unverified_not_present() {
+    let mut image = fat32_esp_image(b"BOOTMGFWEFI");
+    image[510] = 0x00;
+    let (mut destination, plan) = destination_with_esp(&image);
+    let checks = check_boot_configuration(&mut destination, &plan).unwrap();
+    assert_eq!(checks[0].0, BootCheck::Unverified);
+    assert!(checks[0].1.starts_with("ESP unreadable:"));
+    assert!(!check_kinds(&checks).contains(&BootCheck::BootLoaderPresent));
+}
+
+#[test]
+fn m_esp_04_run_copies_real_fat32_esp_and_reports_loader_present() {
+    let (mut source, mut destination, plan) = devices();
+    source
+        .write_at(esp_extent(&plan), &fat32_esp_image(b"BOOTMGFWEFI"))
+        .unwrap();
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let kinds = check_kinds(&report.outcome.boot_checks);
+    assert!(kinds.contains(&BootCheck::BootLoaderPresent));
+    assert!(kinds.contains(&BootCheck::Unverified));
+    assert!(!kinds.contains(&BootCheck::Failed));
+    assert_eq!(report.verdict, Verdict::Incomplete);
+    assert_eq!(report.verdict.exit_code(), 3);
+}
