@@ -4,6 +4,7 @@ use graft_core::facts::{
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, validate_source, LayoutPlan, PlanError};
+use graft_core::policy::{evaluate, Code, Request};
 use std::collections::BTreeMap;
 
 const SEED: [u8; 32] = [0x5Au8; 32];
@@ -146,14 +147,15 @@ fn t_plan_01_preserves_type_guid_attributes_and_name() {
 #[test]
 fn t_plan_02_insufficient_capacity() {
     let source = win11_source();
+    let required = (source.last_used_lba() + 1) * 512;
     let mut destination = disk(1, 1000, 512);
-    destination.capacity_bytes = 300_000_000_000;
+    destination.capacity_bytes = required - 1_000_000_000;
     let result = build_plan(&source, &destination, &SEED);
     assert_eq!(
         result,
         Err(PlanError::InsufficientCapacity {
-            required: (source.last_used_lba() + 1) * 512,
-            available: 300_000_000_000
+            required,
+            available: required - 1_000_000_000
         })
     );
 }
@@ -209,6 +211,18 @@ fn t_plan_05_text_and_json_agree() {
         .filter(|line| line.trim_start().starts_with(char::is_numeric))
         .count();
     assert_eq!(text_rows, plan.partitions.len());
+    let mut text_cursor = 0;
+    let mut json_cursor = 0;
+    for partition in &plan.partitions {
+        let in_text = text[text_cursor..]
+            .find(&partition.first_lba.to_string())
+            .expect("text order");
+        text_cursor += in_text + 1;
+        let in_json = json[json_cursor..]
+            .find(&format!("\"first_lba\":{}", partition.first_lba))
+            .expect("json order");
+        json_cursor += in_json + 1;
+    }
 }
 
 #[test]
@@ -230,7 +244,27 @@ fn t_plan_06_new_uuids_are_unique() {
 }
 
 #[test]
-fn t_plan_07_out_of_bounds_on_exact_fit() {
+fn t_plan_07_out_of_bounds_one_sector_smaller() {
+    let mut source = win11_source();
+    source.disk = disk(0, 1000, 512);
+    let sectors = source.disk.capacity_bytes / 512;
+    let recovery = source.partitions.last_mut().unwrap();
+    recovery.first_lba = 974_000_128;
+    recovery.last_lba = sectors - 34;
+    let mut destination = disk(1, 1000, 512);
+    destination.capacity_bytes = (sectors - 1) * 512;
+    assert_eq!(
+        build_plan(&source, &destination, &SEED),
+        Err(PlanError::OutOfBounds {
+            partition: 3,
+            last_lba: sectors - 34,
+            last_usable: sectors - 35
+        })
+    );
+}
+
+#[test]
+fn u_plan_capacity_one_sector_short() {
     let source = win11_source();
     let needed = (source.last_used_lba() + 1) * 512;
     let mut destination = disk(1, 1, 512);
@@ -284,7 +318,7 @@ fn t_plan_08_required_and_trailing() {
 }
 
 #[test]
-fn t_plan_09_sector_size_mismatch() {
+fn t_plan_10_sector_size_mismatch() {
     let source = win11_source();
     let destination = disk(1, 1000, 4096);
     assert_eq!(
@@ -294,10 +328,41 @@ fn t_plan_09_sector_size_mismatch() {
             destination: 4096
         })
     );
+    let request = Request {
+        source_index: 0,
+        destination_index: 1,
+        destination_serial_expected: destination.serial.clone(),
+        evidence_on_source_or_destination: false,
+        run_lock_held: false,
+    };
+    let decision = evaluate(&source, &destination, &request, None);
+    assert!(decision.has(Code::R10));
+    assert!(!decision.allowed);
 }
 
 #[test]
-fn t_plan_10_sector_size_unsupported() {
+fn t_plan_09_deterministic_guid_derivation() {
+    let seed = [7u8; 32];
+    let first: Vec<Guid> = (0..10_000u32)
+        .map(|counter| Guid::derive(&seed, counter))
+        .collect();
+    let second: Vec<Guid> = (0..10_000u32)
+        .map(|counter| Guid::derive(&seed, counter))
+        .collect();
+    assert_eq!(first, second);
+    let mut unique = first.clone();
+    unique.sort_by_key(|guid| guid.0);
+    unique.dedup();
+    assert_eq!(unique.len(), first.len());
+    for guid in &first {
+        assert_eq!(guid.to_canonical()[6] & 0xF0, 0x80, "version nibble");
+        assert_eq!(guid.to_canonical()[8] & 0xC0, 0x80, "variant bits");
+    }
+    assert_ne!(Guid::derive(&seed, 0), Guid::derive(&[8u8; 32], 0));
+}
+
+#[test]
+fn u_plan_sector_size_unsupported() {
     let mut source = win11_source();
     source.disk.sector_size = 2048;
     let mut destination = disk(1, 1000, 2048);
@@ -330,6 +395,7 @@ fn t_plan_11_unsorted_partitions_produce_same_geometry() {
     left.sort();
     right.sort();
     assert_eq!(left, right);
+    assert_eq!(sorted_plan, shuffled_plan);
 }
 
 #[test]
