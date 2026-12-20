@@ -135,16 +135,36 @@ fn u_cli_evidence_on_source_volume_is_refused_before_any_write() {
 
 #[test]
 fn u_cli_evidence_on_third_device_is_not_flagged() {
-    let directory = std::env::temp_dir().join("graft-third-device");
+    let directory = "E:\\graft-evidence-third";
     let options = parse(&args(&[
         "run",
         "--confirm-serial",
         "DST-SYNTH-001",
         "--evidence",
-        directory.to_str().unwrap(),
+        directory,
     ]))
     .unwrap();
     assert!(!graft_cli::evidence_on_target(&options));
+    let source = graft_cli::source_for(&options).disk;
+    let mut destination = graft_cli::destination_for(&options);
+    assert!(graft_engine::evidence::refuse_evidence_on_target(
+        std::path::Path::new(directory),
+        &source,
+        &destination
+    )
+    .is_ok());
+    let mut mounted = source.volumes[0].clone();
+    mounted.mount_point = Some("E:\\".to_string());
+    mounted.guid_path = "\\\\?\\Volume{aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee}\\".to_string();
+    destination.volumes.push(mounted);
+    let error = graft_engine::evidence::refuse_evidence_on_target(
+        std::path::Path::new(directory),
+        &source,
+        &destination,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("destination disk"), "{error}");
+    assert!(!std::path::Path::new(directory).exists());
 }
 
 use graft_cli::{resume_with, EXIT_ABORTED, EXIT_FAIL, EXIT_PASS};

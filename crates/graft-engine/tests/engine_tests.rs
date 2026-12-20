@@ -2100,48 +2100,87 @@ fn t_res_08_run_lock_refuses_second_holder_and_records_pid_and_boot() {
 
 #[test]
 fn t_res_08_run_lock_stale_from_dead_process_is_reclaimable() {
-    use graft_engine::lock::{current_boot_id, LockHolder, LockState, RunLock};
+    use graft_engine::lock::{LockHolder, LockState, RunLock};
     let directory = lock_directory("res08b");
     let path = directory.join("run.lock");
-    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let dead_pid = 4_242_424u32;
+    let boot = "boot-a";
+    let dead = |pid: u32| pid != dead_pid;
+    std::fs::write(&path, format!("pid {dead_pid}\nboot_id {boot}\n")).unwrap();
+    let stale = LockHolder {
+        pid: dead_pid,
+        boot_id: boot.to_string(),
+    };
+    assert_eq!(
+        RunLock::inspect(&path, &dead, boot).unwrap(),
+        LockState::Stale(stale.clone())
+    );
+    assert!(matches!(
+        RunLock::acquire_with(&path, &dead, boot),
+        Err(GraftError::Refused(reasons)) if reasons[0].contains("dead process")
+    ));
+    assert_eq!(RunLock::reclaim_stale(&path, &dead, boot).unwrap(), stale);
+    assert!(!path.exists());
+    let fresh = RunLock::acquire_with(&path, &dead, boot).unwrap();
+    assert_eq!(fresh.holder().pid, std::process::id());
+    assert_eq!(
+        RunLock::inspect(&path, &dead, boot).unwrap(),
+        LockState::Held(fresh.holder().clone())
+    );
+    drop(fresh);
+    std::fs::write(&path, "pid 1\nboot_id some-previous-boot\n").unwrap();
+    assert!(matches!(
+        RunLock::inspect(&path, &|_| true, boot).unwrap(),
+        LockState::Stale(_)
+    ));
+    assert!(matches!(
+        RunLock::reclaim_stale(&path, &|_| true, "some-previous-boot"),
+        Err(GraftError::Refused(_))
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn u_res_lock_real_liveness_check_linux() {
+    use graft_engine::lock::{current_boot_id, process_is_alive, LockState, RunLock};
+    let directory = lock_directory("res08d");
+    let path = directory.join("run.lock");
+    let mut child = std::process::Command::new("sh")
+        .args(["-c", "exit 0"])
+        .spawn()
+        .unwrap();
     let dead_pid = child.id();
     child.wait().unwrap();
+    assert!(!process_is_alive(dead_pid));
+    assert!(process_is_alive(std::process::id()));
     std::fs::write(
         &path,
         format!("pid {dead_pid}\nboot_id {}\n", current_boot_id()),
     )
     .unwrap();
-    let stale = LockHolder {
-        pid: dead_pid,
-        boot_id: current_boot_id(),
-    };
-    assert_eq!(
-        RunLock::inspect(
-            &path,
-            &graft_engine::lock::process_is_alive,
-            &current_boot_id()
-        )
-        .unwrap(),
-        LockState::Stale(stale.clone())
-    );
+    assert!(matches!(
+        RunLock::inspect(&path, &process_is_alive, &current_boot_id()).unwrap(),
+        LockState::Stale(_)
+    ));
     assert!(matches!(
         RunLock::acquire(&path),
         Err(GraftError::Refused(reasons)) if reasons[0].contains("dead process")
     ));
-    assert_eq!(
-        RunLock::reclaim_stale(
-            &path,
-            &graft_engine::lock::process_is_alive,
-            &current_boot_id()
-        )
-        .unwrap(),
-        stale
-    );
-    assert!(RunLock::acquire(&path).is_ok());
-    std::fs::write(&path, "pid 1\nboot_id some-previous-boot\n").unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn u_res_lock_unknown_liveness_is_never_reclaimed_automatically() {
+    use graft_engine::lock::{process_is_alive, LockState, RunLock};
+    let directory = lock_directory("res08e");
+    let path = directory.join("run.lock");
+    assert!(process_is_alive(4_242_424));
+    std::fs::write(&path, "pid 4242424\nboot_id unknown\n").unwrap();
     assert!(matches!(
-        RunLock::inspect(&path, &|_| true, &current_boot_id()).unwrap(),
-        LockState::Stale(_)
+        RunLock::inspect(&path, &process_is_alive, "unknown").unwrap(),
+        LockState::Held(_)
     ));
     let _ = std::fs::remove_dir_all(&directory);
 }
