@@ -843,3 +843,327 @@ fn u_pol_windows_build_boundary_w09() {
         assert!(decision.allowed);
     }
 }
+
+fn assert_single(decision: &Decision, code: Code) {
+    let expected = if code.as_str().starts_with('R') {
+        Severity::Refusal
+    } else {
+        Severity::Warning
+    };
+    assert_eq!(code.severity(), expected);
+    assert_eq!(decision.codes(), vec![code]);
+    assert_eq!(decision.findings.len(), 1);
+    assert_eq!(decision.findings[0].severity, expected);
+    assert_eq!(decision.allowed, expected == Severity::Warning);
+}
+
+#[test]
+fn u_pol_code_r01() {
+    let source = base_source();
+    let destination = base_disk(0, 512);
+    let mut request = base_request();
+    request.destination_index = 0;
+    request.destination_serial_expected = destination.serial.clone();
+    let plan = build_plan(&source, &destination, &SEED).ok();
+    let decision = evaluate(&source, &destination, &request, plan.as_ref());
+    assert_single(&decision, Code::R01);
+}
+
+#[test]
+fn u_pol_code_r02() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.volumes.push(VolumeFacts {
+        guid_path: "\\\\?\\Volume{1}\\".to_string(),
+        mount_point: Some("E:\\".to_string()),
+        label: "old".to_string(),
+        fs: "NTFS".to_string(),
+        encrypted: false,
+        page_file: false,
+        hibernation_file: false,
+        disk_index: 1,
+        offset_bytes: 0,
+        len_bytes: 1000,
+    });
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R02);
+}
+
+#[test]
+fn u_pol_code_r03() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.volumes.push(VolumeFacts {
+        guid_path: "\\\\?\\Volume{2}\\".to_string(),
+        mount_point: None,
+        label: "paging".to_string(),
+        fs: "NTFS".to_string(),
+        encrypted: false,
+        page_file: true,
+        hibernation_file: false,
+        disk_index: 1,
+        offset_bytes: 0,
+        len_bytes: 1000,
+    });
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R03);
+}
+
+#[test]
+fn u_pol_code_r04() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.system_flag = true;
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R04);
+}
+
+#[test]
+fn u_pol_code_r05() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.capacity_bytes = 100_000_000_000;
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R05);
+}
+
+#[test]
+fn u_pol_code_r06() {
+    let mut source = base_source();
+    source
+        .partitions
+        .retain(|partition| partition.kind != PartitionKind::Esp);
+    let destination = base_disk(1, 512);
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R06);
+}
+
+#[test]
+fn u_pol_code_r07() {
+    let mut source = base_source();
+    source.disk.partition_style = PartitionStyle::Mbr;
+    let destination = base_disk(1, 512);
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R07);
+}
+
+#[test]
+fn u_pol_code_r08() {
+    let mut source = base_source();
+    source.disk.volumes.push(VolumeFacts {
+        guid_path: "\\\\?\\Volume{c}\\".to_string(),
+        mount_point: Some("C:\\".to_string()),
+        label: "Windows".to_string(),
+        fs: "NTFS".to_string(),
+        encrypted: true,
+        page_file: true,
+        hibernation_file: true,
+        disk_index: 0,
+        offset_bytes: 0,
+        len_bytes: 1000,
+    });
+    let destination = base_disk(1, 512);
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R08);
+}
+
+#[test]
+fn u_pol_code_r09() {
+    let mut source = base_source();
+    source.disk.dynamic = true;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R09);
+}
+
+#[test]
+fn u_pol_code_r10() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.sector_size = 4096;
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R10);
+}
+
+#[test]
+fn u_pol_code_r11() {
+    let mut source = base_source();
+    source.elevated = false;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R11);
+}
+
+#[test]
+fn u_pol_code_r12() {
+    let mut source = base_source();
+    source.windows_build = 19045;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R12);
+}
+
+#[test]
+fn u_pol_code_r13() {
+    let mut source = base_source();
+    source.firmware = Firmware::Bios;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R13);
+}
+
+#[test]
+fn u_pol_code_r14() {
+    let mut source = base_source();
+    source.multi_disk = true;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R14);
+}
+
+#[test]
+fn u_pol_code_r15() {
+    let mut source = base_source();
+    source.partitions[2].first_lba = source.partitions[1].first_lba + 4;
+    let destination = base_disk(1, 512);
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::R15);
+}
+
+#[test]
+fn u_pol_code_r16() {
+    let mut destination = base_disk(1, 512);
+    destination.read_only = true;
+    let decision = decision_for(&base_source(), &destination);
+    assert_single(&decision, Code::R16);
+}
+
+#[test]
+fn u_pol_code_r17() {
+    let source = base_source();
+    let destination = base_disk(1, 512);
+    let plan = build_plan(&source, &destination, &SEED).ok();
+    let mut request = base_request();
+    request.evidence_on_source_or_destination = true;
+    let decision = evaluate(&source, &destination, &request, plan.as_ref());
+    assert_single(&decision, Code::R17);
+}
+
+#[test]
+fn u_pol_code_r18() {
+    let source = base_source();
+    let destination = base_disk(1, 512);
+    let plan = build_plan(&source, &destination, &SEED).ok();
+    let mut request = base_request();
+    request.destination_serial_expected = "WRONG".to_string();
+    let decision = evaluate(&source, &destination, &request, plan.as_ref());
+    assert_single(&decision, Code::R18);
+}
+
+#[test]
+fn u_pol_code_r19() {
+    let source = base_source();
+    let destination = base_disk(1, 512);
+    let plan = build_plan(&source, &destination, &SEED).ok();
+    let mut request = base_request();
+    request.run_lock_held = true;
+    let decision = evaluate(&source, &destination, &request, plan.as_ref());
+    assert_single(&decision, Code::R19);
+}
+
+#[test]
+fn u_pol_code_r20() {
+    let mut source = base_source();
+    source.partitions[2].fs = "exFAT".to_string();
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::R20);
+}
+
+#[test]
+fn u_pol_code_w01() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.removable = true;
+    let decision = decision_for(&source, &destination);
+    let refusals = decision.refusals();
+    assert_single(&decision, Code::W01);
+}
+
+#[test]
+fn u_pol_code_w02() {
+    let mut source = base_source();
+    source.secure_boot = false;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W02);
+}
+
+#[test]
+fn u_pol_code_w03() {
+    let source = base_source();
+    let mut destination = base_disk(1, 512);
+    destination.partition_style = PartitionStyle::Unknown;
+    let decision = decision_for(&source, &destination);
+    assert_single(&decision, Code::W03);
+}
+
+#[test]
+fn u_pol_code_w04() {
+    let mut source = base_source();
+    source.partitions[2].used_bytes = source.partitions[2].byte_len(512) * 85 / 100;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W04);
+}
+
+#[test]
+fn u_pol_code_w05() {
+    let mut source = base_source();
+    source.disk.smart_flagged = true;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W05);
+}
+
+#[test]
+fn u_pol_code_w06() {
+    let source = base_source();
+    let decision = decision_for(&source, &base_disk(1, 1000));
+    assert_single(&decision, Code::W06);
+}
+
+#[test]
+fn u_pol_code_w07() {
+    let mut source = base_source();
+    source.virtual_machine = true;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W07);
+}
+
+#[test]
+fn u_pol_code_w08() {
+    let mut source = base_source();
+    source.disk.bus = BusType::Sata;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W08);
+}
+
+#[test]
+fn u_pol_code_w09() {
+    let mut source = base_source();
+    source.windows_build = 27000;
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_single(&decision, Code::W09);
+}
+
+#[test]
+fn u_pol_code_matrix_covers_every_code() {
+    let tests = include_str!("policy_tests.rs");
+    let docs = include_str!("../../../docs/REFUSALS.md");
+    for code in Code::ALL.iter() {
+        let name = format!("fn u_pol_code_{}()", code.as_str().to_lowercase());
+        assert!(tests.contains(&name), "no test {name}");
+        assert!(
+            docs.contains(code.as_str()),
+            "REFUSALS.md omits {}",
+            code.as_str()
+        );
+    }
+    let per_code = tests
+        .lines()
+        .filter(|line| line.starts_with("fn u_pol_code_") && !line.contains("matrix"))
+        .count();
+    assert_eq!(per_code, Code::ALL.len());
+}
