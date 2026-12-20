@@ -36,3 +36,5 @@ READY: engine/e9-backup-tables 3c21648 (supersedes 7149ac0, which failed the tra
 READY: engine/e9-backup-tables 0544eef (supersedes 3c21648 and 7149ac0, which failed the trace gate on the test name)
 DONE: E14 rename retried up to 40 x 25 ms on PermissionDenied (class A); u_evid_atomic_failed_write_leaves_no_temp_file, u_evid_atomic_failed_rename_leaves_no_temp_file, five evidence::tests unit tests; both cleanup removals now fail a named test; plain fs::rename in place of the retry is equivalent on Linux, windows-2022 is the check
 READY: engine/e14-rename-retry f6f5cfa
+DONE: E13 standby part (S2) u_cli_refusal_* x5 through the real binary, reachable refusals are R01, R17, R18 only; five mutations each fail named tests; the build_protective argument drop waits for K16 merged
+READY: engine/e13-refusals 0ddb62b (S2 part only, E13 proper still waits for K16)
