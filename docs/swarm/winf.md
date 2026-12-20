@@ -61,3 +61,7 @@ REQUEST: lead: W6 adds windows 0.58.0 to crates/graft-winf/Cargo.toml per D-20, 
 NOTE: W3e CI run 50648860054 on winf/w3e-errors, winf and winf-live and clippy-windows green incl. u_facts_01..06, test (windows-2022) red only for vector_gate_complete, E14 and the W3f privilege test.
 READY: winf/w7-boot 89fa510 notes only
 
+DONE: W3e
+REQUEST: lead: confirm one choice under D-17. A volume kept without label and fs (GetVolumeInformationW error 1005 or 5) gets page_file and hibernation_file false without probing, encrypted still comes from the first sector read. A failed sector read on such a volume stays an error, a locked BitLocker volume may hit that and is unverified.
+REQUEST: lead: confirm D-17 order. enumerate_disk_facts reads the extents first, so a volume skipped for error 1, 21 or 1112 is never probed for files or read.
+READY: winf/w3e-errors 71090c7

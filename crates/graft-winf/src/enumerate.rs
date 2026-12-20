@@ -1,4 +1,6 @@
-use crate::assemble::{assemble_disks, VolumeRecord};
+use crate::assemble::{
+    assemble_disks, keep_volume_without_information, skip_volume_without_disk, VolumeRecord,
+};
 use crate::disk::{enumerate_disk_identities, parsed, query};
 use crate::error::WinError;
 use crate::ffi::last_error;
@@ -7,7 +9,8 @@ use crate::parse::{
     VolumeExtent,
 };
 use crate::volume::{
-    enumerate_volume_paths, normalise_volume_path, open_device, read_volume_flags,
+    enumerate_volume_paths, normalise_volume_path, open_device, read_encryption_only,
+    read_volume_flags,
 };
 use graft_core::DiskFacts;
 use std::ptr;
@@ -170,10 +173,18 @@ fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
     )
 }
 
-fn volume_record(guid_path: &str) -> Result<VolumeRecord, WinError> {
-    let (label, fs) = label_and_file_system(guid_path)?;
-    let flags = read_volume_flags(guid_path)?;
-    Ok(VolumeRecord {
+fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
+    let Some(extents) = skip_volume_without_disk(volume_extents(guid_path))? else {
+        return Ok(None);
+    };
+    let information = keep_volume_without_information(label_and_file_system(guid_path))?;
+    let flags = if information.is_some() {
+        read_volume_flags(guid_path)?
+    } else {
+        read_encryption_only(guid_path)?
+    };
+    let (label, fs) = information.unwrap_or_default();
+    Ok(Some(VolumeRecord {
         guid_path: guid_path.to_string(),
         mount_point: first_mount_point(guid_path)?,
         label,
@@ -181,8 +192,8 @@ fn volume_record(guid_path: &str) -> Result<VolumeRecord, WinError> {
         encrypted: flags.encrypted,
         page_file: flags.page_file,
         hibernation_file: flags.hibernation_file,
-        extents: volume_extents(guid_path)?,
-    })
+        extents,
+    }))
 }
 
 pub fn enumerate_disk_facts() -> Result<Vec<DiskFacts>, WinError> {
@@ -192,7 +203,9 @@ pub fn enumerate_disk_facts() -> Result<Vec<DiskFacts>, WinError> {
         .collect();
     let mut volumes = Vec::new();
     for path in enumerate_volume_paths()? {
-        volumes.push(volume_record(&path)?);
+        if let Some(record) = volume_record(&path)? {
+            volumes.push(record);
+        }
     }
     let system = volume_of_directory(&system_directory()?)?;
     let windows = volume_of_directory(&windows_directory()?)?;

@@ -17,13 +17,25 @@ fn u_probe_not_found_and_path_not_found_mean_absent() {
 
 #[test]
 fn u_probe_every_other_failure_is_an_error_never_absent() {
-    for code in [0u32, 1, 4, 5, 21, 32, 123, 1117, 1392] {
+    for code in [0u32, 1, 4, 5, 21, 123, 1117, 1392] {
         let error = check_probe(INVALID_FILE_ATTRIBUTES, code, r"\\.\R:\pagefile.sys")
             .expect_err("a failed probe is not absence");
         assert_eq!(error.api(), "GetFileAttributesW");
         assert_eq!(error.code(), code);
         assert_eq!(error.context(), r"\\.\R:\pagefile.sys");
     }
+}
+
+#[test]
+fn u_probe_sharing_violation_means_present_for_an_in_use_file() {
+    assert_eq!(check_probe(INVALID_FILE_ATTRIBUTES, 32, "p"), Ok(true));
+    assert_eq!(ERROR_SHARING_VIOLATION, 32);
+}
+
+#[test]
+fn u_probe_access_denied_stays_an_error() {
+    let error = check_probe(INVALID_FILE_ATTRIBUTES, 5, "p").expect_err("access denied");
+    assert_eq!(error.code(), 5);
 }
 
 #[test]

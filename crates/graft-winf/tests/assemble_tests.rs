@@ -1,5 +1,11 @@
 use graft_core::{BusType, DiskFacts, PartitionStyle};
-use graft_winf::assemble::{assemble_disks, AssembleError, VolumeRecord};
+use graft_winf::assemble::{
+    assemble_disks, extents_error_means_no_disk, information_error_keeps_volume,
+    keep_volume_without_information, skip_volume_without_disk, AssembleError, VolumeRecord,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE,
+    ERROR_UNRECOGNIZED_VOLUME,
+};
+use graft_winf::error::WinError;
 use graft_winf::parse::VolumeExtent;
 
 const SYSTEM: &str = r"\\?\Volume{aaaaaaaa-0000-0000-0000-000000000001}\";
@@ -241,5 +247,88 @@ fn u_assemble_error_messages_name_the_volume_and_the_disk() {
         }
         .to_string(),
         "the windows directory is on volume V which was not enumerated"
+    );
+}
+
+fn failure(code: u32) -> WinError {
+    WinError::new("IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS", code, "volume")
+}
+
+#[test]
+fn u_assemble_policy_codes_are_the_published_values() {
+    assert_eq!(ERROR_INVALID_FUNCTION, 1);
+    assert_eq!(ERROR_ACCESS_DENIED, 5);
+    assert_eq!(ERROR_NOT_READY, 21);
+    assert_eq!(ERROR_UNRECOGNIZED_VOLUME, 1005);
+    assert_eq!(ERROR_NO_MEDIA_IN_DRIVE, 1112);
+}
+
+#[test]
+fn u_assemble_extents_errors_for_a_volume_without_a_disk_are_exactly_three() {
+    for code in [1u32, 21, 1112] {
+        assert!(extents_error_means_no_disk(code), "{code}");
+    }
+    for code in [0u32, 2, 3, 5, 32, 87, 1005, 1117, 1392] {
+        assert!(!extents_error_means_no_disk(code), "{code}");
+    }
+}
+
+#[test]
+fn u_assemble_information_errors_that_keep_a_volume_are_exactly_two() {
+    for code in [5u32, 1005] {
+        assert!(information_error_keeps_volume(code), "{code}");
+    }
+    for code in [0u32, 1, 2, 21, 32, 87, 1112, 1117, 1392] {
+        assert!(!information_error_keeps_volume(code), "{code}");
+    }
+}
+
+#[test]
+fn u_assemble_a_volume_whose_extents_call_finds_no_disk_is_skipped() {
+    for code in [1u32, 21, 1112] {
+        assert_eq!(skip_volume_without_disk::<u8>(Err(failure(code))), Ok(None));
+    }
+}
+
+#[test]
+fn u_assemble_any_other_extents_error_fails_the_whole_call() {
+    for code in [5u32, 32, 87, 1005, 1117] {
+        assert_eq!(
+            skip_volume_without_disk::<u8>(Err(failure(code))),
+            Err(failure(code))
+        );
+    }
+}
+
+#[test]
+fn u_assemble_a_successful_extents_call_keeps_its_value() {
+    assert_eq!(skip_volume_without_disk(Ok(7u8)), Ok(Some(7)));
+}
+
+#[test]
+fn u_assemble_an_unreadable_volume_is_kept_without_label_and_file_system() {
+    for code in [5u32, 1005] {
+        assert_eq!(
+            keep_volume_without_information(Err(failure(code))),
+            Ok(None)
+        );
+    }
+}
+
+#[test]
+fn u_assemble_any_other_information_error_fails_the_whole_call() {
+    for code in [1u32, 21, 32, 87, 1112, 1117] {
+        assert_eq!(
+            keep_volume_without_information(Err(failure(code))),
+            Err(failure(code))
+        );
+    }
+}
+
+#[test]
+fn u_assemble_readable_volume_information_is_returned_unchanged() {
+    assert_eq!(
+        keep_volume_without_information(Ok(("LABEL".to_string(), "NTFS".to_string()))),
+        Ok(Some(("LABEL".to_string(), "NTFS".to_string())))
     );
 }
