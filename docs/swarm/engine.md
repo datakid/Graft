@@ -34,3 +34,5 @@ NOTE: engine/e11-windows-tests is superseded by LEAD's R28 commit 4926b0f, do no
 READY: engine/e9-backup-tables 7149ac0
 READY: engine/e9-backup-tables 3c21648 (supersedes 7149ac0, which failed the trace gate on the m_ name)
 READY: engine/e9-backup-tables 0544eef (supersedes 3c21648 and 7149ac0, which failed the trace gate on the test name)
+DONE: E13 standby part (S2) u_cli_refusal_* x5 through the real binary, reachable refusals are R01, R17, R18 only; five mutations each fail named tests; the build_protective argument drop waits for K16 merged
+READY: engine/e13-refusals 0ddb62b (S2 part only, E13 proper still waits for K16)
