@@ -384,7 +384,7 @@ fn t_gpt_14_backup_relationship() {
 
 #[test]
 fn t_gpt_15_protective_mbr() {
-    let buffer = Mbr::build_protective(8_000_000_000);
+    let buffer = Mbr::build_protective();
     assert_eq!(buffer.len(), 512);
     assert_eq!(buffer[510], 0x55);
     assert_eq!(buffer[511], 0xAA);
@@ -395,9 +395,6 @@ fn t_gpt_15_protective_mbr() {
     assert_eq!(mbr.entries[0].sector_count, u32::MAX);
     assert_eq!(mbr.used_count(), 1);
     assert!(!mbr.has_extended());
-
-    let small = Mbr::parse(&Mbr::build_protective(1024)).unwrap();
-    assert_eq!(small.entries[0].sector_count, u32::MAX);
 }
 
 #[test]
@@ -594,16 +591,15 @@ fn u_gpt_sweep_header_padding_by_sector_size() {
 }
 
 #[test]
-fn u_gpt_sweep_protective_mbr_sizes() {
-    for total in [2u64, 3, 2048, 4_294_967_295, 4_294_967_296, 8_000_000_000] {
-        let bytes = graft_core::mbr::Mbr::build_protective(total);
-        let parsed = graft_core::mbr::Mbr::parse(&bytes).unwrap();
-        assert!(parsed.is_protective(), "total {total}");
-        let entry = parsed.entries[0];
-        assert_eq!(entry.start_lba, 1);
-        assert_eq!(entry.sector_count, u32::MAX, "total {total}");
-        assert!(parsed.entries[1..].iter().all(|e| e.partition_type == 0));
-    }
+fn u_gpt_protective_mbr_is_constant_and_parses() {
+    let bytes = graft_core::mbr::Mbr::build_protective();
+    assert_eq!(bytes, graft_core::mbr::Mbr::build_protective());
+    let parsed = graft_core::mbr::Mbr::parse(&bytes).unwrap();
+    assert!(parsed.is_protective());
+    let entry = parsed.entries[0];
+    assert_eq!(entry.start_lba, 1);
+    assert_eq!(entry.sector_count, u32::MAX);
+    assert!(parsed.entries[1..].iter().all(|e| e.partition_type == 0));
 }
 
 fn read_vector(name: &str) -> Vec<u8> {
@@ -621,7 +617,7 @@ fn read_vector(name: &str) -> Vec<u8> {
 fn u_gpt_protective_mbr_matches_windows_vector() {
     let vector = read_vector("protective_mbr.hex");
     assert_eq!(vector.len(), 512);
-    let built = Mbr::build_protective(262144);
+    let built = Mbr::build_protective();
     for range in [446..450, 450..451, 454..462, 510..512] {
         assert_eq!(
             built[range.clone()],

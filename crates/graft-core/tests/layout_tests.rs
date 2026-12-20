@@ -618,3 +618,339 @@ fn u_plan_4096_geometry_matches_sgdisk_vector() {
     assert!(ranges.contains(&(4096, 5 * 4096)));
     assert!(ranges.contains(&(32763 * 4096, 5 * 4096)));
 }
+
+struct XorShift(u64);
+
+impl XorShift {
+    fn next(&mut self) -> u64 {
+        let mut value = self.0;
+        value ^= value << 13;
+        value ^= value >> 7;
+        value ^= value << 17;
+        self.0 = value;
+        value
+    }
+
+    fn below(&mut self, limit: u64) -> u64 {
+        self.next() % limit.max(1)
+    }
+}
+
+struct SweepCase {
+    source: SourceFacts,
+    destination: DiskFacts,
+    plan: Result<LayoutPlan, PlanError>,
+}
+
+fn sweep_align_up(value: u64, alignment: u64) -> u64 {
+    value.div_ceil(alignment) * alignment
+}
+
+fn push_sweep_partition(
+    partitions: &mut Vec<SourcePartition>,
+    kind: PartitionKind,
+    random: &mut XorShift,
+    cursor: &mut u64,
+    sector_size: u32,
+    case_index: u64,
+) {
+    let index = partitions.len() as u32;
+    let length = 1 + random.below(2_000_000);
+    let first = *cursor;
+    let last = first + length - 1;
+    let mut built = partition(index, kind, first, last, "sweep", "");
+    if matches!(
+        kind,
+        PartitionKind::Windows | PartitionKind::Basic | PartitionKind::Other
+    ) {
+        built.type_guid = Guid::derive(&[0x11u8; 32], (case_index * 8 + index as u64) as u32);
+    }
+    built.used_bytes = random.below(length * sector_size as u64 + 1);
+    partitions.push(built);
+    *cursor = last + 1 + random.below(5000);
+}
+
+fn sweep_cases() -> Vec<SweepCase> {
+    let mut random = XorShift(0x9E37_79B9_7F4A_7C15);
+    let mut cases = Vec::with_capacity(2000);
+    for case_index in 0..2000u64 {
+        let sector_size: u32 = if random.below(2) == 0 { 512 } else { 4096 };
+        let reserved = 2 + 16384 / sector_size as u64;
+        let mut source = win11_source();
+        let mut partitions = Vec::new();
+        let mut cursor = reserved + random.below(4000);
+        let count = 1 + random.below(6) as u32;
+        if random.below(10) < 7 {
+            push_sweep_partition(
+                &mut partitions,
+                PartitionKind::Esp,
+                &mut random,
+                &mut cursor,
+                sector_size,
+                case_index,
+            );
+        }
+        if random.below(10) < 7 {
+            push_sweep_partition(
+                &mut partitions,
+                PartitionKind::Msr,
+                &mut random,
+                &mut cursor,
+                sector_size,
+                case_index,
+            );
+        }
+        while (partitions.len() as u32) < count {
+            let kind = [
+                PartitionKind::Windows,
+                PartitionKind::WinRe,
+                PartitionKind::Basic,
+                PartitionKind::Other,
+            ][random.below(4) as usize];
+            push_sweep_partition(
+                &mut partitions,
+                kind,
+                &mut random,
+                &mut cursor,
+                sector_size,
+                case_index,
+            );
+        }
+        source.windows_partition_index = partitions
+            .iter()
+            .find(|candidate| candidate.kind == PartitionKind::Windows)
+            .map(|candidate| candidate.index)
+            .unwrap_or(0);
+        source.partitions = partitions;
+        let last_end = source.last_used_lba();
+        source.disk.sector_size = sector_size;
+        source.disk.capacity_bytes = (last_end + 1 + reserved) * sector_size as u64;
+        let required = (last_end + 1) * sector_size as u64;
+        let mut destination = disk(1, 1, sector_size);
+        let alignment = 1024 * 1024 / sector_size as u64;
+        let mut ordered: Vec<&SourcePartition> = source.partitions.iter().collect();
+        ordered.sort_by_key(|candidate| candidate.first_lba);
+        let mut cursor_lba = sweep_align_up(reserved, alignment);
+        let mut placed_last = 0;
+        for candidate in ordered {
+            let first = sweep_align_up(cursor_lba, alignment);
+            placed_last = first + candidate.sector_len() - 1;
+            cursor_lba = placed_last + 1;
+        }
+        let sectors = sector_size as i64;
+        let capacity = match random.below(8) {
+            0 => required as i64 - (random.below(4 * 1024 * 1024) as i64),
+            1 => required as i64,
+            2 => required as i64 + random.below(64 * 1024 * 1024) as i64,
+            3 => required as i64 + random.below(20 * 1024 * 1024 * 1024) as i64,
+            4 => required as i64 - sectors,
+            5 => (placed_last + reserved) as i64 * sectors,
+            6 => (placed_last + reserved) as i64 * sectors - sectors,
+            _ => (placed_last + reserved) as i64 * sectors + sectors,
+        };
+        destination.capacity_bytes = capacity.max(1024 * 1024) as u64;
+        destination.sector_size = sector_size;
+        let plan = build_plan(&source, &destination, &SEED);
+        cases.push(SweepCase {
+            source,
+            destination,
+            plan,
+        });
+    }
+    cases
+}
+
+fn sweep_expected_fit(case: &SweepCase) -> bool {
+    let sector = case.destination.sector_size as u64;
+    let total = case.destination.capacity_bytes / sector;
+    let reserved = 2 + 16384 / sector;
+    if total <= reserved * 2 {
+        return false;
+    }
+    if (case.source.last_used_lba() + 1) * sector > case.destination.capacity_bytes {
+        return false;
+    }
+    let alignment = 1024 * 1024 / sector;
+    let mut ordered: Vec<&SourcePartition> = case.source.partitions.iter().collect();
+    ordered.sort_by_key(|candidate| candidate.first_lba);
+    let mut cursor = sweep_align_up(reserved, alignment);
+    for candidate in ordered {
+        let first = sweep_align_up(cursor, alignment);
+        let last = first + candidate.sector_len() - 1;
+        if last > total - reserved {
+            return false;
+        }
+        cursor = last + 1;
+    }
+    true
+}
+
+#[test]
+fn u_plan_sweep_refusal_matches_fit_oracle() {
+    let mut fits = 0;
+    let mut refused = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let expected = sweep_expected_fit(case);
+        assert_eq!(
+            case.plan.is_ok(),
+            expected,
+            "case {number}: {:?}",
+            case.plan
+        );
+        if expected {
+            fits += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    assert!(fits > 300 && refused > 300, "fits {fits} refused {refused}");
+}
+
+#[test]
+fn u_plan_sweep_partitions_ordered_disjoint_in_usable_range() {
+    let mut checked = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let Ok(plan) = &case.plan else { continue };
+        let reserved = gpt_reserved_sectors(plan.sector_size);
+        assert_eq!(plan.first_usable_lba, reserved, "case {number}");
+        assert_eq!(plan.last_usable_lba, plan.destination_sectors - reserved);
+        assert_eq!(plan.partitions.len(), case.source.partitions.len());
+        let mut previous_end: Option<u64> = None;
+        for target in &plan.partitions {
+            assert!(target.first_lba >= plan.first_usable_lba, "case {number}");
+            assert!(target.last_lba <= plan.last_usable_lba, "case {number}");
+            assert!(target.first_lba <= target.last_lba, "case {number}");
+            if let Some(end) = previous_end {
+                assert!(target.first_lba > end, "case {number} overlaps");
+            }
+            previous_end = Some(target.last_lba);
+        }
+        checked += 1;
+    }
+    assert!(checked > 300);
+}
+
+#[test]
+fn u_plan_sweep_alignment_one_mib() {
+    let mut checked = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let Ok(plan) = &case.plan else { continue };
+        let alignment = 1024 * 1024 / plan.sector_size as u64;
+        for target in &plan.partitions {
+            assert_eq!(target.first_lba % alignment, 0, "case {number}");
+        }
+        checked += 1;
+    }
+    assert!(checked > 300);
+}
+
+#[test]
+fn u_plan_sweep_type_guids_preserved() {
+    let mut checked = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let Ok(plan) = &case.plan else { continue };
+        for target in &plan.partitions {
+            let origin = case
+                .source
+                .partitions
+                .iter()
+                .find(|candidate| candidate.index == target.source_index)
+                .expect("source partition");
+            assert_eq!(target.type_guid, origin.type_guid, "case {number}");
+            assert_eq!(target.kind, origin.kind, "case {number}");
+            assert_eq!(target.attributes, origin.attributes, "case {number}");
+            assert_eq!(target.name, origin.name, "case {number}");
+            assert_eq!(target.sector_len(), origin.sector_len(), "case {number}");
+        }
+        checked += 1;
+    }
+    assert!(checked > 300);
+}
+
+#[test]
+fn u_plan_sweep_writable_ranges_exact() {
+    let mut checked = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let Ok(plan) = &case.plan else { continue };
+        let sector = plan.sector_size as u64;
+        let table = (1 + gpt_entry_sectors(plan.sector_size)) * sector;
+        let mut expected = vec![(0, sector), (sector, table)];
+        for target in &plan.partitions {
+            expected.push((target.first_lba * sector, target.sector_len() * sector));
+        }
+        expected.push((
+            backup_entries_lba(plan.destination_sectors, plan.sector_size) * sector,
+            table,
+        ));
+        expected.sort();
+        let ranges = plan.writable_ranges();
+        assert_eq!(ranges, expected, "case {number}");
+        for pair in ranges.windows(2) {
+            assert!(pair[0].0 + pair[0].1 <= pair[1].0, "case {number} overlap");
+        }
+        let last = ranges.last().unwrap();
+        assert_eq!(
+            last.0 + last.1,
+            plan.destination_sectors * sector,
+            "case {number} backup reaches the end"
+        );
+        checked += 1;
+    }
+    assert!(checked > 300);
+}
+
+#[test]
+fn u_plan_sweep_source_lbas_map_once() {
+    let mut checked = 0;
+    for (number, case) in sweep_cases().iter().enumerate() {
+        let Ok(plan) = &case.plan else { continue };
+        let sector = plan.sector_size as u64;
+        let mut images: Vec<(u64, u64)> = Vec::new();
+        let mut sources: Vec<(u64, u64)> = Vec::new();
+        for target in &plan.partitions {
+            let origin = case
+                .source
+                .partitions
+                .iter()
+                .find(|candidate| candidate.index == target.source_index)
+                .unwrap();
+            assert_eq!(target.copy_bytes % sector, 0, "case {number}");
+            match target.action {
+                graft_core::layout::TargetAction::Copy => {
+                    assert_eq!(
+                        target.copy_bytes,
+                        origin.sector_len() * sector,
+                        "case {number}"
+                    );
+                    assert!(target.copy_bytes >= origin.used_bytes, "case {number}");
+                }
+                graft_core::layout::TargetAction::CreateEmpty => {
+                    assert_eq!(target.copy_bytes, 0, "case {number}");
+                }
+            }
+            let sectors = target.copy_bytes / sector;
+            if sectors == 0 {
+                continue;
+            }
+            assert!(sectors <= target.sector_len(), "case {number}");
+            sources.push((origin.first_lba, origin.first_lba + sectors - 1));
+            images.push((target.first_lba, target.first_lba + sectors - 1));
+        }
+        sources.sort();
+        images.sort();
+        for pair in sources.windows(2) {
+            assert!(pair[0].1 < pair[1].0, "case {number} source ranges overlap");
+        }
+        for pair in images.windows(2) {
+            assert!(
+                pair[0].1 < pair[1].0,
+                "case {number} destination ranges overlap"
+            );
+        }
+        assert_eq!(sources.len(), images.len());
+        let total: u64 = images.iter().map(|range| range.1 - range.0 + 1).sum();
+        assert_eq!(total * sector, plan.total_copy_bytes(), "case {number}");
+        checked += 1;
+    }
+    assert!(checked > 300);
+}
