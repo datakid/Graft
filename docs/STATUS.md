@@ -50,8 +50,9 @@ required. If this file and any other document disagree, this file is correct.
 
 ### VSS snapshot capture
 
-Needs the `windows` crate and COM. The engine side (`SnapshotProvider`, `SnapshotBackedSource`) is
-written against a mock. The Windows side is not.
+Needs COM and `vssapi.dll`. The `windows` crate has no `IVssBackupComponents`, so the interface is
+declared by hand from `docs/WINF-VSS-ABI.md` (SWARM-PLAN D-22). The engine side
+(`SnapshotProvider`, `SnapshotBackedSource`) is written against a mock. The Windows side is not.
 
 ### The boot configuration writer
 
@@ -61,9 +62,15 @@ migration.
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.
 
+A `bcdboot` and `bcdedit` capture from `windows-2022` is in `fixtures/bcd/`. It shows that
+`bcdboot /s` leaves the firmware boot order of the PC untouched and writes the UEFI fallback loader
+`\EFI\Boot\bootx64.efi`. GRAFT therefore writes no firmware variable (SWARM-PLAN D-23): a
+destination is started from the firmware boot menu.
+
 ### Wiring `graft-winf` into `graft-cli`
 
-The CLI runs against a synthetic backend. It cannot touch a real disk.
+The CLI runs against a synthetic backend. It cannot touch a real disk. The run lock exists as a
+library facility and no run takes it yet.
 
 ---
 
