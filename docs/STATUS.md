@@ -11,19 +11,17 @@ required. If this file and any other document disagree, this file is correct.
 
 ## Summary
 
-| Layer | State | Verified |
+| Layer | State | Evidence |
 |---|---|---|
-| Specification, gates, test plan, refusal register | Complete | Yes, by reading |
-| `graft-core` source | Written | No — never compiled |
-| `graft-core` test suite | Written | No — never executed |
-| `graft-engine` source | Written | No — never compiled |
-| `graft-engine` test suite | Written | No — never executed |
-| `graft-cli` source | Written | No — never compiled |
-| Windows device layer (`graft-winf`) | Not written | No |
-| VSS snapshot provider | Not written | No |
-| BCD and boot-entry writer | Not written | No |
-| Physical hardware qualification | Not started | No |
-| Independent boot verification | Not started | No |
+| Specification, gates, test plan, refusal register | Complete | Reviewed by reading |
+| `graft-core` | Written, builds, suite runs in CI | `ubuntu-24.04` and `windows-2022`, pinned 1.83.0 and stable. Parsers are checked against bytes captured from Windows (`diskpart`) and `sgdisk` |
+| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices only | Never run against a physical disk |
+| Windows device layer (`graft-winf`) | Partly written: error mapping, aligned buffers, handles, privilege, disk and volume queries, volume lock and dismount, raw disk handles | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job. Never run against a physical disk. Not wired into the CLI |
+| VSS snapshot provider | Not written | The engine side has an interface and a mock only |
+| BCD and boot-entry writer | Not written | The engine side has an interface and a mock only |
+| Reference vectors | 7 of 8 captured from Windows and `sgdisk` | The real Windows 11 layout dump is pending |
+| Physical hardware qualification | Not started | |
+| Independent boot verification | Not started | |
 
 **Gates closed: 0 of 15.**
 **Releases: none.**
@@ -31,53 +29,42 @@ required. If this file and any other document disagree, this file is correct.
 
 ---
 
-## What "written but not compiled" means
+## What the evidence is, and what it is not
 
-The Rust source in this repository was produced in an environment with no Rust toolchain and no
-ability to execute a compiler or a test runner.
-
-That is a specific and serious limitation:
-
-- A syntax error is possible.
-- A borrow-checker rejection is possible.
-- A type mismatch is possible.
-- A test that asserts the wrong thing is possible.
-- A test that cannot fail is possible.
-
-None of the portable tests in this repository have ever run. Their existence is not evidence.
-The first action on any machine with a toolchain is `cargo test`, and the honest expectation is
-that it will fail on the first attempt.
-
-Do not describe this repository as tested, working, verified, or ready. It is a complete
-specification with a reference implementation that needs its first compile.
+- CI builds the workspace and runs every suite on each push. The result is on the CI page, it is
+  not copied into this file.
+- Tests were reviewed for teeth. Tests that could not fail were strengthened, and
+  `docs/MUTATION-LOG.md` records each deliberate breakage of the code a test guards, with the test
+  that caught it. Mutations that survived are listed there as open.
+- Running the code against bytes captured from Windows found real defects in the first
+  implementation, among them the GPT backup geometry, the protective MBR size field, the derived
+  GUID version bits, FAT32 reads of an ESP and a journal written once at the end of a run. Each is
+  recorded as a class A fix in the commit that made it.
+- A mock device run and a `diskpart` VHD run are not hardware. They show that the code does what
+  the tests say. They say nothing about a motherboard, a firmware or a real disk.
+- Nothing here has booted a machine from a destination disk.
 
 ---
 
-## What was deliberately not written
+## What is not written yet
 
-### The Windows device layer
+### VSS snapshot capture
 
-`graft-winf` is absent by choice, not by oversight.
-
-It would contain: raw disk handle acquisition, `DeviceIoControl` layout queries, sector-aligned
-overlapped I/O, volume locking and dismounting, privilege adjustment, and VSS COM interop.
-
-Every one of those is an `unsafe` FFI boundary against a moving Win32 ABI. Writing it without a
-compiler, a Windows SDK, an elevated shell, and a physical disk would produce code that looks
-authoritative and is unverifiable. A defect in that layer writes to the wrong offset on a real
-disk.
-
-The contract it must satisfy is specified in `docs/WINF-CONTRACT.md` so that it can be
-implemented and tested by someone with the environment described in `docs/ENVIRONMENT.md`.
+Needs the `windows` crate and COM. The engine side (`SnapshotProvider`, `SnapshotBackedSource`) is
+written against a mock. The Windows side is not.
 
 ### The boot configuration writer
 
-Not written. This is the difference between a copy and a migration. It requires reading and
-writing a BCD store and creating a firmware boot entry, neither of which can be validated
-without a real machine.
+Interface and mock exist in `graft-engine`. The Windows side, which reads and writes a BCD store and
+creates a firmware boot entry, is not written. This is the difference between a copy and a
+migration.
 
-The current engine reports `BOOT-CONFIG-UNVERIFIED` and therefore yields `INCOMPLETE`, never
-`PASS`. That behaviour is correct and is asserted by test `t_boot_02`.
+The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
+verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.
+
+### Wiring `graft-winf` into `graft-cli`
+
+The CLI runs against a synthetic backend. It cannot touch a real disk.
 
 ---
 
@@ -104,26 +91,25 @@ be reviewed without hardware.
 ## First commands on a machine with a toolchain
 
 ```
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 cargo run -p graft-cli -- selfcheck
 ```
 
-Expect failures. Fix them. Only then does "verified" apply to any part of this repository.
+The synthetic run, `graft run --confirm-serial DST-SYNTH-001`, ends `INCOMPLETE` with exit code 3.
 
 ---
 
 ## Honest next steps, in order
 
-1. Compile. Fix every error. This is not optional and not a formality.
-2. Run `graft selfcheck` and require `0 failure(s)`.
-3. Review every test that passed on its first attempt and ask whether it can fail at all.
-4. Implement `docs/WINF-CONTRACT.md` against a real disk with a second expendable disk attached.
-5. Close G3 to G10 on a Windows development machine.
-6. Buying or borrowing the hardware in `docs/ENVIRONMENT.md` section 4.2 is the entry price for
+1. Finish the Windows layer: snapshot capture and the boot writer, each with live tests on a VHD.
+2. Wire `graft-winf` into the CLI behind `cfg(windows)`, read-only commands first.
+3. Capture the real Windows 11 partition layout and close the reference vector set.
+4. Run the whole path against an expendable physical disk and close G3 to G10.
+5. Buying or borrowing the hardware in `docs/ENVIRONMENT.md` section 4.2 is the entry price for
    G11 to G13.
-7. Only after a machine boots with the source disk physically removed does this product exist.
+6. Only after a machine boots with the source disk physically removed does this product exist.
 
 ---
 
