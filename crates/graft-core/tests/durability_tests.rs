@@ -714,6 +714,13 @@ fn u_res_manifest_decode_rejects_each_class() {
         (format!("1\t0\t4096\t{}\tv\n", "a".repeat(65)), "bad digest"),
         (format!("1\t0\t4096\t{}\tv\n", "g".repeat(64)), "bad digest"),
         (format!("1\t0\t4096\t{digest}\tx\n"), "bad state"),
+        (format!("1\t00\t4096\t{digest}\tv\n"), "bad offset"),
+        (format!("+1\t0\t4096\t{digest}\tv\n"), "bad partition"),
+        (format!("1\t0\t4096\t{}\tv\n", "A".repeat(64)), "bad digest"),
+        (
+            format!("1\t0\t4096\t{digest}\tv"),
+            "unterminated final line",
+        ),
         (
             format!("1\t18446744073709551615\t1\t{digest}\tv\n"),
             "segment end overflows",
@@ -737,6 +744,8 @@ fn u_res_journal_decode_rejects_each_class() {
         ("-1\tPreflight\tenter\t\n", "bad sequence"),
         ("18446744073709551616\tPreflight\tenter\t\n", "bad sequence"),
         ("1\tPreflight\tenter\t\n", "sequence gap"),
+        ("00\tPreflight\tenter\t\n", "bad sequence"),
+        ("0\tPreflight\tenter\t", "unterminated final line"),
     ];
     for (text, needle) in cases {
         match Journal::parse(text) {
@@ -746,4 +755,68 @@ fn u_res_journal_decode_rejects_each_class() {
             other => panic!("accepted {text:?}: {other:?}"),
         }
     }
+}
+
+fn sweep_text<T>(
+    name: &str,
+    text: &str,
+    parse: &dyn Fn(&str) -> Result<T, GraftError>,
+    render: &dyn Fn(&T) -> String,
+) -> usize {
+    let bytes = text.as_bytes();
+    let mut accepted = 0;
+    let mut attempt = |candidate: &[u8], why: String| {
+        if let Ok(candidate_text) = std::str::from_utf8(candidate) {
+            if let Ok(value) = parse(candidate_text) {
+                accepted += 1;
+                assert_eq!(
+                    render(&value),
+                    candidate_text,
+                    "{name}: {why} accepted but not canonical"
+                );
+            }
+        }
+    };
+    for length in 0..=bytes.len() {
+        attempt(&bytes[..length], format!("truncated to {length}"));
+    }
+    for index in 0..128.min(bytes.len()) {
+        for bit in 0..8u32 {
+            let mut damaged = bytes.to_vec();
+            damaged[index] ^= 1u8 << bit;
+            attempt(&damaged, format!("byte {index} bit {bit}"));
+        }
+    }
+    accepted
+}
+
+#[test]
+fn u_sweep_journal_parse_full_run() {
+    let text = full_run().render();
+    let accepted = sweep_text("journal", &text, &|text| Journal::parse(text), &|journal| {
+        journal.render()
+    });
+    assert!(accepted >= 1, "the unmodified text must be accepted");
+}
+
+#[test]
+fn u_sweep_manifest_parse_records() {
+    let mut manifest = Manifest::new();
+    for index in 0..4u64 {
+        manifest.record(SegmentRecord {
+            partition: 1,
+            offset: index * 4096,
+            len: 4096,
+            digest: digest_bytes(&[index as u8; 4096]),
+            verified: index % 2 == 0,
+        });
+    }
+    let text = manifest.render();
+    let accepted = sweep_text(
+        "manifest",
+        &text,
+        &|text| Manifest::parse(text),
+        &|manifest| manifest.render(),
+    );
+    assert!(accepted >= 1, "the unmodified text must be accepted");
 }
