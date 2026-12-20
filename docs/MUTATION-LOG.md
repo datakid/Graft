@@ -173,6 +173,19 @@ Survived, open as E15: O12, retry on every error kind except `NotFound`. `u_evid
 
 T1 and T5 are caught only or also by the K17 sweep.
 
+## CLI run lock
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| V1 | resume gate always sees the lock free | `crates/graft-cli/src/lib.rs` | `u_cli_run_refuses_when_the_lock_is_held` |
+| V2 | a held lock read as stale | `crates/graft-cli/src/lib.rs` | `u_cli_run_refuses_when_the_lock_is_held` |
+| V3 | resume looks at another lock file name | `crates/graft-cli/src/lib.rs` | `u_cli_resume_gate_receives_the_real_lock_state` |
+| V4 | a held lock aborts the run instead of refusing | `crates/graft-cli/src/lib.rs` | `u_cli_run_refuses_a_stale_lock_without_reclaiming_it` |
+| V5 | the run lock is dropped at once | `crates/graft-cli/src/lib.rs` | `u_cli_run_takes_the_lock_and_releases_it` |
+| V7 | a held lock aborts resume instead of refusing | `crates/graft-cli/src/lib.rs` | `u_cli_resume_gate_receives_the_real_lock_state` |
+
+Survived, open as E18: V6, the resume lock dropped right after it is taken.
+
 ## Open
 
 | Id | Gap | Owner |

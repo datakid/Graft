@@ -55,4 +55,5 @@ R37: CORE. K18 added. The system disk of the windows-2022 runner was dumped with
 R38: K16 merged. CORE K16 and K17 accepted. LEAD dropped the argument at the only engine caller (`runner.rs`, `Mbr::build_protective()`), so main stays green and E13 is closed, ENGINE does not touch it. CORE order K18, then STANDBY.
 E16 merged
 R39: ENGINE. E15 and E16 accepted. LEAD removed the `///` line E16 added on `loader_present`, my job text asked for it and the no comment rule wins, the jobs file is corrected. E15 keeps the lock on `<evidence directory>/cli-run/run.lock` and a run without `--evidence` takes no lock, which E8 part 2 must close (a real destructive run needs an evidence directory). New job E18: the mock creates the BCD entry in `ensure_fallback_loader`, the live writer creates it in `install_boot_files`, the mock moves to match. ENGINE order E17, E18.
+R40: ENGINE. My mutations on the E15 lock code, V1 to V7, six caught, one survived: V6, resume drops its lock immediately and no test notices. It is the second part of E18.
 
