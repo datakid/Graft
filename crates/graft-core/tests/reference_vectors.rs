@@ -1,4 +1,9 @@
+use graft_core::facts::{
+    BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
+};
 use graft_core::fat32::parse_layout;
+use graft_core::guid::{BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
+use graft_core::layout::{backup_entries_lba, build_plan, gpt_reserved_sectors, PlanError};
 use graft_core::mbr::Mbr;
 use graft_core::{GptEntry, GptHeader, GptTable, Guid};
 use std::fmt::Write;
@@ -454,4 +459,268 @@ fn u_vec_fifty_diskpart_disk_guids_match_graft_text_for_the_same_bytes() {
         seen.insert(printed.to_string());
     }
     assert_eq!(seen.len(), 50);
+}
+
+struct RealLayout {
+    total_sectors: u64,
+    partitions: Vec<(u32, u64, u64)>,
+    head: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+fn real_layout() -> RealLayout {
+    let text = fs::read_to_string(fixture("layouts/runner-system-layout.txt")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let total_sectors = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("total_sectors "))
+        .unwrap()
+        .trim()
+        .parse::<u64>()
+        .unwrap();
+    let start = lines.iter().position(|line| *line == "partitions").unwrap() + 1;
+    let partitions: Vec<(u32, u64, u64)> = lines[start..]
+        .iter()
+        .take_while(|line| !line.trim().is_empty())
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            (
+                fields[0].parse().unwrap(),
+                fields[1].parse::<u64>().unwrap() / 512,
+                fields[2].parse::<u64>().unwrap() / 512,
+            )
+        })
+        .collect();
+    let section = |name: &str| -> Vec<u8> {
+        let start = lines.iter().position(|line| *line == name).unwrap() + 1;
+        let digits: String = lines[start..]
+            .iter()
+            .take_while(|line| {
+                line.len() == 64 && line.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .copied()
+            .collect();
+        (0..digits.len() / 2)
+            .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+            .collect()
+    };
+    let head = section("head_lba0_to_33");
+    let tail = section("tail_last_33_sectors");
+    assert_eq!(head.len(), 34 * 512);
+    assert_eq!(tail.len(), 33 * 512);
+    RealLayout {
+        total_sectors,
+        partitions,
+        head,
+        tail,
+    }
+}
+
+#[test]
+fn u_real_runner_layout_primary_header_and_entries_parse_with_both_crcs() {
+    let layout = real_layout();
+    let header = GptHeader::parse(&layout.head[512..1024]).unwrap();
+    assert_eq!(header.current_lba, 1);
+    assert_eq!(header.entries_lba, 2);
+    assert_eq!(header.entry_count, 128);
+    assert_eq!(header.entry_size, 128);
+    let entries = &layout.head[1024..1024 + 16384];
+    assert_eq!(graft_core::crc32::crc32(entries), header.entries_crc);
+    let table = GptTable::parse(&layout.head[512..1024], entries).unwrap();
+    assert_eq!(table.used_entries().len(), 4);
+    assert_eq!(header.header_crc, {
+        let mut zeroed = layout.head[512..512 + 92].to_vec();
+        zeroed[16..20].copy_from_slice(&[0u8; 4]);
+        graft_core::crc32::crc32(&zeroed)
+    });
+}
+
+#[test]
+fn u_real_runner_layout_backup_header_mirrors_the_primary() {
+    let layout = real_layout();
+    let primary = GptHeader::parse(&layout.head[512..1024]).unwrap();
+    let backup = GptHeader::parse(&layout.tail[32 * 512..33 * 512]).unwrap();
+    assert_eq!(backup.current_lba, layout.total_sectors - 1);
+    assert_eq!(primary.backup_lba, layout.total_sectors - 1);
+    assert_eq!(backup.backup_lba, primary.current_lba);
+    assert_eq!(backup.entries_lba, layout.total_sectors - 33);
+    assert_eq!(
+        backup.entries_lba,
+        backup_entries_lba(layout.total_sectors, 512)
+    );
+    assert_eq!(backup.entries_crc, primary.entries_crc);
+    assert_eq!(backup.disk_guid, primary.disk_guid);
+    assert_eq!(backup.first_usable_lba, primary.first_usable_lba);
+    assert_eq!(backup.last_usable_lba, primary.last_usable_lba);
+    assert_ne!(backup.header_crc, primary.header_crc);
+    assert_eq!(layout.tail[..16384], layout.head[1024..1024 + 16384]);
+}
+
+#[test]
+fn u_real_runner_layout_entry_type_guids_classify() {
+    let layout = real_layout();
+    let table = GptTable::parse(&layout.head[512..1024], &layout.head[1024..1024 + 16384]).unwrap();
+    let used = table.used_entries();
+    let types: Vec<Guid> = used.iter().map(|(_, entry)| entry.type_guid).collect();
+    assert_eq!(types, vec![MSR_TYPE, WINRE_TYPE, ESP_TYPE, BASIC_DATA_TYPE]);
+    for ((slot, entry), (index, offset, length)) in used.iter().zip(&layout.partitions) {
+        assert_eq!(*slot as u32 + 1, *index);
+        assert_eq!(entry.first_lba, *offset);
+        assert_eq!(entry.last_lba, offset + length - 1);
+    }
+}
+
+#[test]
+fn u_real_runner_layout_usable_range_matches_the_geometry_functions() {
+    let layout = real_layout();
+    let primary = GptHeader::parse(&layout.head[512..1024]).unwrap();
+    assert_eq!(primary.first_usable_lba, gpt_reserved_sectors(512));
+    assert_eq!(
+        primary.last_usable_lba,
+        layout.total_sectors - gpt_reserved_sectors(512)
+    );
+    assert_eq!(primary.backup_lba, layout.total_sectors - 1);
+    let last = layout.partitions.last().unwrap();
+    assert_eq!(last.1 + last.2 - 1, primary.last_usable_lba);
+}
+
+#[test]
+fn u_real_runner_layout_protective_mbr_is_the_ffffffff_form() {
+    let layout = real_layout();
+    let mbr = Mbr::parse(&layout.head[..512]).unwrap();
+    assert!(mbr.is_protective());
+    assert_eq!(mbr.entries[0].start_lba, 1);
+    assert_eq!(mbr.entries[0].sector_count, u32::MAX);
+    assert_eq!(mbr.used_count(), 1);
+    let built = Mbr::build_protective();
+    for range in [446..450, 450..451, 454..462, 510..512] {
+        assert_eq!(
+            built[range.clone()],
+            layout.head[range.clone()],
+            "{range:?}"
+        );
+    }
+}
+
+fn real_layout_source(layout: &RealLayout) -> SourceFacts {
+    let used_bytes = [0u64, 400 << 20, 40 << 20, 30 << 30];
+    let kinds = [
+        PartitionKind::Msr,
+        PartitionKind::WinRe,
+        PartitionKind::Esp,
+        PartitionKind::Windows,
+    ];
+    let types = [MSR_TYPE, WINRE_TYPE, ESP_TYPE, BASIC_DATA_TYPE];
+    let partitions = layout
+        .partitions
+        .iter()
+        .enumerate()
+        .map(|(position, (index, offset, length))| SourcePartition {
+            index: *index,
+            kind: kinds[position],
+            type_guid: types[position],
+            unique_guid: Guid::derive(&[4u8; 32], position as u32),
+            first_lba: *offset,
+            last_lba: offset + length - 1,
+            attributes: 0,
+            name: format!("real {position}"),
+            fs: String::new(),
+            used_bytes: used_bytes[position],
+        })
+        .collect();
+    SourceFacts {
+        disk: real_disk(0, layout.total_sectors * 512),
+        windows_build: 20348,
+        firmware: Firmware::Uefi,
+        secure_boot: true,
+        elevated: true,
+        partitions,
+        multi_disk: false,
+        windows_partition_index: 4,
+        virtual_machine: false,
+    }
+}
+
+fn real_disk(index: u32, capacity_bytes: u64) -> DiskFacts {
+    DiskFacts {
+        index,
+        model: "Msft Virtual Disk".to_string(),
+        serial: format!("REAL{index}"),
+        bus: BusType::Other,
+        capacity_bytes,
+        sector_size: 512,
+        partition_style: PartitionStyle::Gpt,
+        removable: false,
+        read_only: false,
+        dynamic: false,
+        storage_spaces: false,
+        system_flag: false,
+        boot_flag: false,
+        smart_flagged: false,
+        volumes: Vec::new(),
+    }
+}
+
+#[test]
+fn u_real_runner_layout_source_layout_plans_onto_three_sizes() {
+    let layout = real_layout();
+    let source = real_layout_source(&layout);
+    let sum_of_used: u64 = source.partitions.iter().map(|p| p.used_bytes).sum();
+    assert_eq!(sum_of_used, (400 << 20) + (40 << 20) + (30u64 << 30));
+    let seed = [0x77u8; 32];
+    let too_small = real_disk(1, sum_of_used - (1 << 20));
+    assert!(matches!(
+        build_plan(&source, &too_small, &seed),
+        Err(PlanError::InsufficientCapacity { .. })
+    ));
+    let one_sector_short = real_disk(1, (layout.total_sectors - 1) * 512);
+    assert_eq!(
+        build_plan(&source, &one_sector_short, &seed),
+        Err(PlanError::OutOfBounds {
+            partition: 4,
+            last_lba: layout.total_sectors - 34,
+            last_usable: layout.total_sectors - 35
+        })
+    );
+    for (label, capacity) in [
+        ("just enough", layout.total_sectors * 512),
+        ("much larger", layout.total_sectors * 512 * 4),
+    ] {
+        let plan = build_plan(&source, &real_disk(1, capacity), &seed).unwrap();
+        let sectors = capacity / 512;
+        assert_eq!(plan.first_usable_lba, gpt_reserved_sectors(512), "{label}");
+        assert_eq!(
+            plan.last_usable_lba,
+            sectors - gpt_reserved_sectors(512),
+            "{label}"
+        );
+        assert_eq!(plan.partitions.len(), 4, "{label}");
+        let kinds: Vec<PartitionKind> = plan.partitions.iter().map(|p| p.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                PartitionKind::Msr,
+                PartitionKind::WinRe,
+                PartitionKind::Esp,
+                PartitionKind::Windows
+            ],
+            "{label}"
+        );
+        let mut previous_end = None;
+        for target in &plan.partitions {
+            assert!(target.first_lba >= plan.first_usable_lba, "{label}");
+            assert!(target.last_lba <= plan.last_usable_lba, "{label}");
+            assert_eq!(target.first_lba % 2048, 0, "{label}");
+            if let Some(end) = previous_end {
+                assert!(target.first_lba > end, "{label}");
+            }
+            previous_end = Some(target.last_lba);
+        }
+        if label == "just enough" {
+            assert_eq!(plan.partitions[3].last_lba, plan.last_usable_lba);
+            assert_eq!(plan.partitions[3].first_lba, layout.partitions[3].1);
+        } else {
+            assert!(plan.partitions[3].last_lba < plan.last_usable_lba);
+        }
+    }
 }
