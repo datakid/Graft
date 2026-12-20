@@ -43,3 +43,8 @@ NOTE: run() cannot reach PASS on the mock, BCD stays Unverified until E8 part 2,
 NOTE: class C, FR-V-05 names "the destination GPT header": a flipped byte in the backup header or the protective MBR (offsets 450, last sector) is not detected, verdict stays INCOMPLETE; decision needed whether verify reads back the backup GPT and the MBR
 NOTE: class C, a failed table read-back after the destination is destroyed (bit flip at 512, read error at 512, short read at 0) returns an error with journal.tsv but no verdict.txt; T-EVID-01 only requires verdict.txt on complete runs
 READY: engine/s3-fault-matrix 9e42ae2
+DONE: E16 BootWriter::ensure_fallback_loader, mock repairs a missing bootx64.efi, a different one is never overwritten and reads back Unverified; six mutations of the mock fail named tests
+NOTE: tests are u_boot_fallback_loader_is_repaired_when_missing and u_boot_fallback_loader_mismatch_is_not_pass, not m_boot_06 and 07: the ids are not in TEST-PLAN and the trace gate rejects m_ names; ask LEAD to add T-BOOT-06 and 07 if the m_ names are wanted
+NOTE: the mock still creates the Windows BCD entry inside ensure_fallback_loader, kept so m_boot_01 and m_boot_03 stay as they were; the real bcdboot writes the BCD in install_boot_files, WINF W7 should not copy this
+NOTE: the doc line on BootReadBack.loader_present is the only comment added, ordered by E16
+READY: engine/e16-fallback-loader c5e69a7
