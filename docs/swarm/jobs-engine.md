@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E12, then E9 (K11 is merged), then STANDBY
+NOW: E13, then STANDBY. E12 and E9 are merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -21,6 +21,7 @@ NOW: E12, then E9 (K11 is merged), then STANDBY
 | E6 | `trait SnapshotProvider` and `SnapshotBackedSource` per SWARM-PLAN E6. | tests mirroring T-SNAP-02..05, named `m_snap_<nn>_<slug>` |
 | E11 | Two red tests on windows-2022, see lead.md R21 and R24. Second: `t_res_08_run_lock_stale_from_dead_process_is_reclaimable` relies on `process_is_alive`, which reads `/proc` and reports alive on every other OS, so it gets `Held`. Make the test inject `&|pid| pid != dead_pid` for the platform independent cases and keep the real `process_is_alive` check in a separate test behind `#[cfg(target_os = "linux")]` named `u_res_lock_real_liveness_check_linux`. Do not spawn `true`. The production default stays fail safe, a lock is never reclaimed automatically where liveness is unknown. First: `u_cli_evidence_on_third_device_is_not_flagged` uses `std::env::temp_dir()`, which is on C: on the runner, the demo source volume. Use a literal path on a drive no demo volume mounts, `E:\\graft-evidence-third`, never created. Also assert the same path is flagged when it is under the demo destination mount point. Class B. | `test (windows-2022, pinned and stable)` green on your branch |
 | E12 | Atomic journal write, see lead.md R21. `evidence.rs` `write_synced`: temp file in the same directory, `sync_all`, rename over the target, sync the directory on unix. A test that a leftover temp file never replaces a valid journal and `Journal::parse` accepts the result after every `reached` call. | new tests fail on the old code |
+| E13 | Wait for `K16 merged` in lead.md, then drop the argument of `Mbr::build_protective` at its callers in graft-engine and graft-cli. Until then take STANDBY S2: one `u_cli_` test for each refusal code the synthetic CLI run can reach, exact exit code and exact message. | callers updated |
 | E9 | Needs `K11 merged` in lead.md. `runner.rs:124` computes `total_sectors - 33`. Replace it with `graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size)` and write the backup header with the plan's usable range. Add `m_plan_4096_backup_tables_land_where_sgdisk_puts_them`: run the mock copy to a 4096 byte sector destination of 32768 sectors and assert the backup entry array starts at LBA 32763 and the backup header sits at LBA 32767. | new test green, 512 behaviour unchanged |
 | E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
@@ -47,3 +48,4 @@ NOW: E12, then E9 (K11 is merged), then STANDBY
 2026-12-19 E2b, E4, E7 part 1 merged, see lead.md R15. E7 part 2 is in review. Order: E8 part 1, E10, E9. Read origin/main at every job start, see lead.md R16.
 2026-12-20 E7 part 2, E8 part 1, E10 merged, see lead.md R20. Order: E11, E12, E9. E8 part 2 waits for W7 and W6.
 2026-12-20 E11 done by LEAD, see lead.md R28. K11 merged, E9 is unblocked.
+2026-12-20 E12, E9 merged, see lead.md R29.

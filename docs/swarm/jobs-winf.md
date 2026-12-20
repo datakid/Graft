@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 still waits for LEAD's approval of the `windows` crate. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W3c, then W3b system_flag and boot_flag (D-16), then W4b, then W9, then W7
+NOW: W3e, then W9, then W7
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -22,6 +22,7 @@ NOW: W3c, then W3b system_flag and boot_flag (D-16), then W4b, then W9, then W7
 | W4 | `io.rs`, `device.rs` per SWARM-PLAN W4. | `w_io_01..05`, `w_src_01` behind `live-vhd` |
 | W5 | `volume.rs` per SWARM-PLAN W5. | `w_lock_01..03` behind `live-vhd` |
 | W4c | SWARM-PLAN D-15. Under `live-vhd` add `open_destination_vhd(index, expected_bytes)`: bus type must be `FileBackedVirtual`, capacity must equal `expected_bytes`, no serial check. `device_live_tests.rs` opens through it with `GRAFT_LIVE_VHD_BYTES`. Add a live test that `open_destination(index, "")` and `open_destination(index, "X")` both return `EmptySerial` on the VHD. Production `open_destination` is unchanged. | `winf-live` device tests green |
+| W3e | SWARM-PLAN D-17, D-18, D-19. Treat error 32 as present in `read_volume_flags`, skip and keep volumes per D-17 in `enumerate_disk_facts`, portable `u_assemble_` and `u_parse_` tests for every rule, live `u_facts_` tests stay green on the real runner volume that holds the active page file. | `winf-live` green incl. `u_facts_01..06` |
 | W3c | See lead.md R26 and R27 (read 4096 bytes in `first_sector_is_encrypted`). `volume_flags_live_tests.rs` plants and removes files only on the scratch volume (`GRAFT_LIVE_VHD_SCRATCH_LETTER`, disk `GRAFT_LIVE_VHD_SCRATCH_DISK`). | `u_lock_01` green on winf-live |
 | W3b | `page_file`, `hibernation_file`, `encrypted`, `storage_spaces` per SWARM-PLAN D-11, D-12, D-13, tests `u_parse_*` for every pure part. | `w_enum_*` for the four fields |
 | W4b | `w_io_05` against the disposable VHD from `GRAFT_LIVE_VHD_DISPOSABLE_FILE` and `GRAFT_LIVE_VHD_DISPOSABLE_DISK`. `w_io_01` on 4096 is dropped, SWARM-PLAN D-14. | `w_io_05` behind `live-vhd` |
@@ -44,3 +45,4 @@ NOW: W3c, then W3b system_flag and boot_flag (D-16), then W4b, then W9, then W7
 2026-12-18 W3 decision answered in lead.md R9. W2 and W8 are in review.
 2026-12-19 D-11 to D-14 and the winf-live job answer the W3 and W4 blockers, see lead.md R18. W2 rework gates the stack, see lead.md R19. Read origin/main at every job start, see lead.md R16.
 2026-12-20 W2 rework accepted, the stack W2, W8, W5, W3, W4 merged, see lead.md R22. Order: W4c, W3b, W4b, W7.
+2026-12-20 W3c, W3d, W4b merged, see lead.md R29. D-17 to D-19 answer the W3d blockers, see lead.md R30. Order: W3e, W9, W7.

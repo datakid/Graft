@@ -178,3 +178,5 @@ partition, the security descriptors, the alternate data streams, or the boot con
 
 If the Windows layer is implemented by shelling out to a vendor cloning tool, this project becomes
 a wrapper around that tool, and its licensing and its guarantees, not GRAFT's, apply.
+
+Known gap: an EFI system partition on a different disk than the Windows directory does not set a system or boot flag, SWARM-PLAN D-18.

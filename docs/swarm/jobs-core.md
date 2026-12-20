@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K14, K15, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K13, then K14, then K15
+NOW: K13, then K16, then K14, then K15
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -25,6 +25,7 @@ NOW: K13, then K14, then K15
 | K11 | D-07. `src/layout.rs`: add `pub fn gpt_entry_sectors(sector_size: u32) -> u64`, `pub fn gpt_reserved_sectors(sector_size: u32) -> u64`, `pub fn backup_entries_lba(total_sectors: u64, sector_size: u32) -> u64`. Replace `GPT_RESERVED_SECTORS`, the `33 *` at lines 183 and 191 and the `saturating_sub(33)` at line 190 with them. Tests: for 512 every number is unchanged. Add `u_plan_4096_geometry_matches_sgdisk_vector`: parse `fixtures/vectors/gpt_header_4096.hex`, build a plan for a destination of 32768 sectors of 4096 bytes, assert first usable 6, last usable 32762, backup entries LBA 32763 and the backup writable range is the last 5 sectors. Then REQUEST: engine: use `backup_entries_lba` at `runner.rs:124`. | `t_plan_04` unchanged and green, new test green |
 | K12 | Rename `t_res_01`, `t_res_03`, `t_res_05`, `t_res_07`, `t_res_08`, `t_res_09`, `t_res_10` in `durability_tests.rs` to `u_res_<slug>`. These ids belong to ENGINE. Rename only, no assertion changes, one commit. Then the T-GPT-01, 03, 09, 12 tests per lead.md R13. | zero CORE lines in the trace gate, gate lines for T-GPT closed |
 | K13 | Mutations N5 and N8 in docs/MUTATION-LOG.md survived. `fat32.rs` `parse_layout`: total sectors zero is `Fat32Corrupt`. The FAT region plus one cluster must fit in the volume, so `reserved + fat_count * fat_size + sectors_per_cluster > total_sectors` is `Fat32Corrupt`. Triple test at the boundary: one sector short, exact, one sector over, exact error text asserted. Class A in the commit body. | the two mutations fail a named test |
+| K16 | `Mbr::build_protective` takes no argument, update every caller in graft-core and its tests, ENGINE drops the argument at `runner.rs` after this merges (lead.md R29). | callers compile, tests green |
 | K14 | No-panic sweeps. For `Mbr::parse`, `GptHeader::parse`, `GptTable::decode_entries`, `parse_layout`, `Journal::parse`, `Manifest::parse`: truncate a valid vector to every length from 0 to its size, and flip every bit of the first 128 bytes, assert each call returns without panic and that a returned `Ok` re-encodes or re-reads to the same value. Vectors from `fixtures/vectors`. Any panic or any accepted corruption is class A with the fix. `u_sweep_<parser>_<slug>` names. | all sweeps green |
 | K15 | Refusal and warning coverage matrix. For every `Code` in `policy.rs` (R01 to R17, W01 to W09) one test `u_pol_code_<code>` that builds the smallest request producing exactly that one finding and asserts the code, the severity and `allowed`. One more test that the list of codes the tests cover equals `Code::ALL`. Check `docs/REFUSALS.md` names every code. | a new `Code` without a test fails the suite |
 | K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
@@ -48,3 +49,4 @@ NOW: K13, then K14, then K15
 2026-12-18 K12 added, see lead.md R13 and R14. Decisions D-08, D-09, D-10 are in SWARM-PLAN section 5.
 2026-12-19 K7, K8, K9 merged, see lead.md R15. core/s3-sweeps minus one rejected, see lead.md R17. Order: K10, K11, K12. Read origin/main at every job start, see lead.md R16.
 2026-12-20 K10, K11, K12 merged, see lead.md R23. Order: K13, K14, K15.
+2026-12-20 K16 added from the ENGINE REQUEST, see lead.md R29.
