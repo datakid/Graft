@@ -137,7 +137,27 @@ Equivalent: persisting the journal inside `Stage::destroyed` is also done by the
 | N6 | writable table range fixed at 33 sectors | `crates/graft-core/src/layout.rs` | `u_plan_4096_geometry_matches_sgdisk_vector` |
 | N7 | entry sector count fixed to 512 byte sectors | `crates/graft-core/src/layout.rs` | `u_plan_4096_geometry_matches_sgdisk_vector`, `u_plan_gpt_geometry_by_sector_size` |
 
-Survived, open as K13: N5 FAT region `>` to `>=` total sectors, N8 the `total_sectors != 0` guard removed. The FAT32 geometry boundary has no test.
+Survived, open as K13: N5 FAT region `>` to `>=` total sectors, N8 the `total_sectors != 0` guard removed. The FAT32 geometry boundary has no test. Closed by K13, see the next section.
+
+## Core K13 to K14 and engine E14
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| O1 | total sectors zero check removed | `crates/graft-core/src/fat32.rs` | `u_fat_total_sectors_boundary` |
+| O2 | FAT region plus first cluster `>` to `>=` the volume | `crates/graft-core/src/fat32.rs` | `u_fat_total_sectors_boundary` |
+| O3 | first cluster dropped from the FAT region bound | `crates/graft-core/src/fat32.rs` | `u_fat_total_sectors_boundary` |
+| O4 | leading zero rule removed from `canonical_decimal` | `crates/graft-core/src/manifest.rs` | `u_res_journal_decode_rejects_each_class`, `u_res_manifest_decode_rejects_each_class`, `u_sweep_manifest_parse_records` |
+| O5 | unterminated final line accepted in the journal | `crates/graft-core/src/journal.rs` | `u_res_journal_decode_rejects_each_class`, `u_sweep_journal_parse_full_run` |
+| O6 | unterminated final line accepted in the manifest | `crates/graft-core/src/manifest.rs` | `u_res_manifest_decode_rejects_each_class`, `u_sweep_manifest_parse_records` |
+| O7 | cleanup of the temp file removed after a failed rename | `crates/graft-engine/src/evidence.rs` | `u_evid_atomic_failed_rename_leaves_no_temp_file` |
+| O8 | cleanup of the temp file removed after a failed write | `crates/graft-engine/src/evidence.rs` | `u_evid_atomic_failed_write_leaves_no_temp_file` |
+| O9 | one retry more, `attempt <=` for `attempt <` | `crates/graft-engine/src/evidence.rs` | `u_evid_retry_gives_up_after_forty_permission_denied`, `u_evid_retry_sleeps_between_attempts` |
+| O10 | retry budget 39 instead of 40 | `crates/graft-engine/src/evidence.rs` | `u_evid_retry_budget_is_forty_attempts_of_25_ms` |
+| O11 | retry sleep removed | `crates/graft-engine/src/evidence.rs` | `u_evid_retry_sleeps_between_attempts` |
+
+Equivalent: `canonical_decimal` accepting hex digits or a leading zero past 20 digits, the next `parse::<u64>` rejects the same inputs with the same error.
+
+Survived, open as E15: O12, retry on every error kind except `NotFound`. `u_evid_retry_does_not_retry_other_errors` tries `NotFound` only.
 
 ## Open
 

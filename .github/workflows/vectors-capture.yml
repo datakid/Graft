@@ -35,9 +35,24 @@ jobs:
           name: captured-linux
           path: captured/linux
 
+  bcd:
+    name: capture bcdboot and bcdedit on windows-2022
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: capture
+        shell: powershell
+        run: ./scripts/capture-bcd.ps1 -Out captured/bcd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captured-bcd
+          path: captured/bcd
+
   publish:
     name: publish captures to branch captured/vectors
-    needs: [windows, linux]
+    needs: [windows, linux, bcd]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -51,6 +66,11 @@ jobs:
         with:
           name: captured-linux
           path: captured/linux
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: captured-bcd
+          path: captured/bcd
       - name: push
         shell: bash
         run: |

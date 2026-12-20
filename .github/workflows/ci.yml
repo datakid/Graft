@@ -123,9 +123,8 @@ jobs:
         run: bash scripts/ci-run.sh "live-fat" cargo test -p graft-core --locked --features live-fat --test fat32_tests live
 
   winf-live:
-    name: winf-live (windows-2022, VHD, non-blocking until first verified)
+    name: winf-live (windows-2022, VHD)
     runs-on: windows-2022
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: toolchain

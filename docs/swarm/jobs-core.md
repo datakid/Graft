@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K13, then K16, then K14, then K15, then K17
+NOW: K16, then K17
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -51,3 +51,4 @@ NOW: K13, then K16, then K14, then K15, then K17
 2026-12-19 K7, K8, K9 merged, see lead.md R15. core/s3-sweeps minus one rejected, see lead.md R17. Order: K10, K11, K12. Read origin/main at every job start, see lead.md R16.
 2026-12-20 K10, K11, K12 merged, see lead.md R23. Order: K13, K14, K15.
 2026-12-20 K16 added from the ENGINE REQUEST, see lead.md R29.
+2026-12-20 K13, K14, K15 merged, see lead.md R33. Order: K16, K17, then STANDBY.

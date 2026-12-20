@@ -18,6 +18,7 @@ authors = ["GRAFT contributors"]
 [workspace.dependencies]
 graft-core = { path = "crates/graft-core", version = "0.1.0" }
 graft-engine = { path = "crates/graft-engine", version = "0.1.0" }
+graft-winf = { path = "crates/graft-winf", version = "0.1.0" }
 blake3 = "1.5.4"
 windows-sys = { version = "0.59", default-features = false }
 

@@ -89,7 +89,8 @@ whether it writes.
 Minimum viable implementation: `IVssBackupComponents`, `InitializeForBackup`,
 `SetContext(VSS_CTX_BACKUP)`, `GatherWriterMetadata`, `AddToSnapshotSet`,
 `PrepareForBackup`, `DoSnapshotSet`, then resolve the snapshot device object with
-`IVssExamineWriterMetadata` and `GetSnapshotDeviceObject`.
+`GetSnapshotProperties` (`m_pwszSnapshotDeviceObject`). The calls and the vtable layout are in
+`docs/WINF-VSS-ABI.md`.
 
 ---
 
