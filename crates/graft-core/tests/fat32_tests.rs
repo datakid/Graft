@@ -361,7 +361,9 @@ fn u_fat_geometry_classes_rejected() {
         (
             "FAT region beyond the volume",
             Box::new(|image| image[36..40].copy_from_slice(&1_000_000u32.to_le_bytes())),
-            GraftError::Fat32Corrupt("FAT region extends beyond the volume".to_string()),
+            GraftError::Fat32Corrupt(
+                "FAT region and first cluster do not fit in the volume".to_string(),
+            ),
         ),
         (
             "unsupported sector size",
@@ -551,5 +553,36 @@ mod live_fat {
         .unwrap()
         .is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn u_fat_total_sectors_boundary() {
+    let fit = || {
+        GraftError::Fat32Corrupt(
+            "FAT region and first cluster do not fit in the volume".to_string(),
+        )
+    };
+    let cases: [(u32, Result<(), GraftError>); 5] = [
+        (
+            0,
+            Err(GraftError::Fat32Corrupt(
+                "total sectors is zero".to_string(),
+            )),
+        ),
+        (2, Err(fit())),
+        (3, Ok(())),
+        (4, Ok(())),
+        (17, Ok(())),
+    ];
+    for (total, expected) in cases {
+        let mut image = image_with_loader();
+        image[32..36].copy_from_slice(&total.to_le_bytes());
+        let mut source: &[u8] = &image;
+        assert_eq!(
+            parse_layout(&mut source).map(|_| ()),
+            expected,
+            "total sectors {total}"
+        );
     }
 }
