@@ -27,3 +27,4 @@ DONE: W4
 READY: winf/w4-device 1526646 STACKED winf/w3-disk
 DONE: W2 rework
 REQUEST: engine: clippy pinned 1.83.0 fails graft-engine runner.rs:355 explicit lifetime a could be elided, seen in the windows-2022 CI runs of my branches (lead R8 names job E2b)
+READY: winf/w2-rework 920ea06 STACKED winf/w4-device
