@@ -4,3 +4,27 @@ Owner: winf lane. Entries: BLOCKED, REQUEST, READY, DONE. One line each.
 BLOCKED: Windows-only code (ffi.rs, handle.rs, error_codes_windows_tests.rs, handle unit tests) never compiled or run here, windows target install denied by network policy — need windows-2022 CI result on winf/w1-foundation
 DONE: W1
 READY: winf/w1-foundation 0bd187a
+DONE: W2
+READY: winf/w2-privilege a923802
+BLOCKED: W3 disk.rs — IOCTL buffer parsers and decision functions cannot be tested on Linux while every non-align, non-error module is cfg(windows) — need decision on REQUEST below
+REQUEST: lead: allow a portable module parse.rs (declared in lib.rs without cfg, no FFI, no unsafe) for STORAGE_DEVICE_DESCRIPTOR, DISK_GEOMETRY_EX, PARTITION_INFORMATION_EX parsing, bus type mapping, serial trimming and the serial-mismatch decision; Linux tests named u_parse_*; disk.rs and device.rs stay cfg(windows) and call it
+DONE: W8
+READY: winf/w8-safety 39c8f14 STACKED winf/w2-privilege
+REQUEST: lead: job winf-live for tests/volume_live_tests.rs: create and format a VHD with diskpart, assign a drive letter, export GRAFT_LIVE_VHD_LETTER=<letter>, run cargo test -p graft-winf --locked --features live-vhd; the tests fail when the variable is missing
+DONE: W5
+READY: winf/w5-volume 21aba53 STACKED winf/w8-safety
+REQUEST: lead: winf-live also exports GRAFT_LIVE_VHD_DISK=<disk index of the attached VHD> and GRAFT_LIVE_VHD_BYTES=<its size in bytes> for tests/disk_live_tests.rs; the tests fail when they are missing
+BLOCKED: W3b page_file and hibernation_file — WINF-CONTRACT names GetSystemFileCacheSize, which is not a page file API, and EnumPageFilesW needs the Win32_System_ProcessStatus feature, which is not in the section 8 list — need decision: add that feature, or detect pagefile.sys and swapfile.sys at the volume root
+BLOCKED: W3b encrypted — WINF-CONTRACT names FSCTL_GET_ENCRYPTION or BitLocker WMI, neither reports BitLocker without COM — need decision: read the volume boot sector and test for the -FVE-FS- signature at byte 3, or approve the windows crate
+BLOCKED: W3b storage_spaces member detection — only the BusTypeSpaces virtual disk is detected, no Storage Spaces partition type GUID could be confirmed from Microsoft documentation — need the GUID or a method
+REQUEST: lead: confirm three W3 choices: an absent serial becomes the empty string, which guarded.rs already refuses; only ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED from IOCTL_STORAGE_PREDICT_FAILURE mean not flagged; BusTypeAta and BusTypeAtapi map to Sata
+DONE: W3
+READY: winf/w3-disk 7a7dc6a STACKED winf/w5-volume
+BLOCKED: W4b w_io_01 on a 4096 byte sector device — diskpart creates 512 byte sector VHDs only and the live tests cover 512 — need decision: winf-live creates a 4096 sector VHD and exports GRAFT_LIVE_VHD4K_DISK, or the case is dropped
+BLOCKED: W4b w_io_05 device removal mid write — needs a disposable VHD that the test detaches with diskpart, without breaking the shared test VHD — need decision: winf-live exports GRAFT_LIVE_VHD_DISPOSABLE_FILE=<vhd path> and GRAFT_LIVE_VHD_DISPOSABLE_DISK=<disk index>
+REQUEST: lead: open_destination refuses an empty serial; if a diskpart VHD reports no serial, every live destination test fails with EmptySerial — confirm the VHD serial from the first winf-live run, or tell me how a test disk should be identified
+DONE: W4
+READY: winf/w4-device 1526646 STACKED winf/w3-disk
+DONE: W2 rework
+REQUEST: engine: clippy pinned 1.83.0 fails graft-engine runner.rs:355 explicit lifetime a could be elided, seen in the windows-2022 CI runs of my branches (lead R8 names job E2b)
+READY: winf/w2-rework 920ea06 STACKED winf/w4-device

@@ -1,15 +1,34 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod align;
+#[cfg(windows)]
+pub mod device;
+#[cfg(windows)]
+pub mod disk;
 pub mod error;
 #[cfg(windows)]
 mod ffi;
 #[cfg(windows)]
 pub mod handle;
+pub mod parse;
+#[cfg(windows)]
+pub mod privilege;
+#[cfg(windows)]
+pub mod volume;
 
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
-pub use error::WinError;
+#[cfg(windows)]
+pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
+#[cfg(windows)]
+pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
+pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
+#[cfg(windows)]
+pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
+#[cfg(windows)]
+pub use volume::{
+    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, AutoMountGuard, VolumeLock,
+};
