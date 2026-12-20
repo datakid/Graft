@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod platform;
+
 use graft_core::error::GraftError;
 use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
@@ -14,6 +16,8 @@ use graft_engine::mock::MockDevice;
 use graft_engine::run;
 use graft_engine::runner::{environment_text, write_full_environment, RunConfig};
 use std::collections::BTreeMap;
+
+pub const RUN_ID: &str = "cli-run";
 
 pub const EXIT_PASS: i32 = 0;
 pub const EXIT_FAIL: i32 = 1;
@@ -295,7 +299,25 @@ fn request_for(options: &Options) -> Request {
         destination_index: options.destination.unwrap_or(1),
         destination_serial_expected: options.confirm_serial.clone().unwrap_or_default(),
         evidence_on_source_or_destination: evidence_on_target(options),
-        run_lock_held: false,
+        run_lock_held: run_lock_is_held(options),
+    }
+}
+
+pub fn run_lock_path(options: &Options) -> Option<std::path::PathBuf> {
+    options.evidence.as_ref().map(|directory| {
+        std::path::Path::new(directory)
+            .join(RUN_ID)
+            .join("run.lock")
+    })
+}
+
+fn run_lock_is_held(options: &Options) -> bool {
+    match run_lock_path(options) {
+        Some(path) => matches!(
+            platform::inspect_run_lock(&path),
+            Ok(graft_engine::lock::LockState::Held(_))
+        ),
+        None => false,
     }
 }
 
@@ -496,6 +518,19 @@ pub fn resume_with<D: BlockDevice>(
             }
         };
     }
+    let _run_lock = match platform::acquire_run_lock(
+        &std::path::Path::new(journal_path).with_file_name("run.lock"),
+    ) {
+        Ok(lock) => lock,
+        Err(GraftError::Refused(reasons)) => {
+            eprintln!("resume refused: {}", reasons.join("; "));
+            return EXIT_REFUSED;
+        }
+        Err(error) => {
+            eprintln!("run lock unusable: {error}");
+            return EXIT_ABORTED;
+        }
+    };
     if !destination.info().serial.eq_ignore_ascii_case(typed_serial) {
         eprintln!(
             "resume refused: typed serial {typed_serial} does not match destination {}",
@@ -560,7 +595,7 @@ fn execute_run(options: &Options) -> i32 {
     );
     source.fill(0x9A);
     let config = RunConfig {
-        run_id: "cli-run".to_string(),
+        run_id: RUN_ID.to_string(),
         typed_serial: serial,
         chunk_bytes: graft_engine::CHUNK_BYTES,
         seed,
@@ -573,6 +608,20 @@ fn execute_run(options: &Options) -> i32 {
             Ok(value) => Some(value),
             Err(error) => {
                 eprintln!("evidence directory unusable: {error}");
+                return EXIT_ABORTED;
+            }
+        },
+        None => None,
+    };
+    let _run_lock = match run_lock_path(options) {
+        Some(path) => match platform::acquire_run_lock(&path) {
+            Ok(lock) => Some(lock),
+            Err(GraftError::Refused(reasons)) => {
+                eprintln!("refused: {}", reasons.join("; "));
+                return EXIT_REFUSED;
+            }
+            Err(error) => {
+                eprintln!("run lock unusable: {error}");
                 return EXIT_ABORTED;
             }
         },
