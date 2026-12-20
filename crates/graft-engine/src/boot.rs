@@ -27,7 +27,6 @@ pub struct BootReadBack {
     pub windows_entry_count: usize,
     pub device_disk_guid: Guid,
     pub device_partition_guid: Guid,
-    /// True only when `bootmgfw.efi` and the fallback `bootx64.efi` are both present on the destination ESP and equal.
     pub loader_present: bool,
     pub source_bcd_digest_unchanged: bool,
 }
