@@ -43,3 +43,8 @@ NOTE: run() cannot reach PASS on the mock, BCD stays Unverified until E8 part 2,
 NOTE: class C, FR-V-05 names "the destination GPT header": a flipped byte in the backup header or the protective MBR (offsets 450, last sector) is not detected, verdict stays INCOMPLETE; decision needed whether verify reads back the backup GPT and the MBR
 NOTE: class C, a failed table read-back after the destination is destroyed (bit flip at 512, read error at 512, short read at 0) returns an error with journal.tsv but no verdict.txt; T-EVID-01 only requires verdict.txt on complete runs
 READY: engine/s3-fault-matrix 9e42ae2
+DONE: E15 part 1 retry test over eight kinds, three mutations of the retry predicate fail it
+DONE: E15 parts 2 and 3 run and resume take the run lock, platform.rs, R19 from the real lock state; eight mutations fail named tests, graft-cli keeps forbid(unsafe_code)
+NOTE: the windows branches of platform.rs (graft_winf::process_is_alive, boot_id) are not compiled here, only windows-2022 CI shows them; u_cli_run_* execute tests are cfg(unix) because the windows temp dir is the demo source volume and R17 refuses first
+NOTE: run without --evidence takes no lock, there is no directory to put it in
+READY: engine/e15-lock 22c83a5
