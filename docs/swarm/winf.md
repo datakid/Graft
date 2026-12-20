@@ -49,3 +49,8 @@ READY: winf/w4b-removal 68a61e0
 DONE: W3f
 NOTE: W3f race. w_priv_01 calls enable_manage_volume and drops its guard at once, which restores SeManageVolumePrivilege. u_priv_guard_restores_the_previous_state_on_drop reads previous.is_some() on its first enable and compares it with the second enable. If w_priv_01 enables or restores between those two calls in the shared process token, the two reads differ and left is true, right is false, as in lead.md R31. Fix: one static Mutex in the test module held by w_priv_01, the guard test and u_priv_unheld, a poisoned lock is reused. Race not reproduced on Linux, argued from the code only.
 READY: winf/w3f-priv-race 9ad1392
+DONE: W9
+REQUEST: lead: boot_id is the boot time rounded to the nearest minute, hex. A boot whose computed time sits within about 16 ms of a half minute can yield two different ids across two calls, GetTickCount64 steps in 10 to 16 ms. Confirm the minute rounding is acceptable for ENGINE's stale lock check, or name a coarser unit.
+REQUEST: lead: process_is_alive reads OpenProcess error 87 as process gone, error 5 as alive, every other error is an Err. Confirm.
+READY: winf/w9-process 8364e0a
+

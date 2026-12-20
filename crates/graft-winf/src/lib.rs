@@ -13,10 +13,13 @@ pub mod error;
 mod ffi;
 #[cfg(windows)]
 pub mod handle;
+pub mod liveness;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
 pub mod probe;
+#[cfg(windows)]
+pub mod process;
 #[cfg(windows)]
 pub mod volume;
 
@@ -36,6 +39,8 @@ pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 pub use handle::Handle;
 #[cfg(windows)]
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
+#[cfg(windows)]
+pub use process::{boot_id, process_is_alive};
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,
