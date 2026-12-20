@@ -42,4 +42,4 @@ DONE: S3 u_res_every_destination_fault_*, u_res_every_source_fault_*, u_res_canc
 NOTE: run() cannot reach PASS on the mock, BCD stays Unverified until E8 part 2, so "never PASS" is only meaningful after that; the pinned outcomes carry the weight now
 NOTE: class C, FR-V-05 names "the destination GPT header": a flipped byte in the backup header or the protective MBR (offsets 450, last sector) is not detected, verdict stays INCOMPLETE; decision needed whether verify reads back the backup GPT and the MBR
 NOTE: class C, a failed table read-back after the destination is destroyed (bit flip at 512, read error at 512, short read at 0) returns an error with journal.tsv but no verdict.txt; T-EVID-01 only requires verdict.txt on complete runs
-READY: engine/s3-fault-matrix
+READY: engine/s3-fault-matrix 9e42ae2
