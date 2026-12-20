@@ -96,6 +96,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-13 | Storage Spaces member: `BusTypeSpaces`, or a GPT partition type GUID `E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D` (listed as the Storage Spaces partition type). The GUID lives as a constant in `parse.rs` with a `u_parse_` test. |
 | D-14 | `w_io_01` on a 4096 byte sector device is dropped from the live job, diskpart cannot create one. The 4096 geometry is covered by the sgdisk vector tests and the mock. The plan row stays and is marked as dropped in the traceability table. |
 | D-15 | The first winf-live run shows a diskpart VHD reports an empty serial, bus type `FileBackedVirtual`, 512 byte sectors. Production `open_destination` keeps refusing an empty serial, a live test asserts `OpenError::EmptySerial` for the VHD. Under feature `live-vhd` only, `open_destination_vhd(index, expected_bytes)` identifies the disk by index, bus type `FileBackedVirtual` and exact capacity, and refuses anything else. The live job exports `GRAFT_LIVE_VHD_DISK` and `GRAFT_LIVE_VHD_BYTES` for it. No other path accepts an empty serial. |
+| D-16 | `windows-sys` feature `Win32_System_SystemInformation` is allowed for `GetSystemDirectoryW` and `GetWindowsDirectoryW`. The system and boot flags come from those calls, never from environment variables. Section 8 lists it. |
 
 ## 5. Ownership
 
@@ -171,7 +172,7 @@ Live tests need a VHD created by CI with `diskpart`. They sit behind feature `li
 
 | Topic | Decision |
 |---|---|
-| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`. Any `Win32_Networking*` feature fails `audit_13`. |
+| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`. Any `Win32_Networking*` feature fails `audit_13`. |
 | Errors | every failing call returns `WinError` carrying API name and `GetLastError`. No defaults, no `unwrap`, no `expect` outside tests. |
 | Source safety | no function in the crate can open a physical disk with write access except `open_destination`, which takes the expected serial. |
 | Alignment | buffers allocated with `std::alloc::Layout` at 4096 alignment, lengths multiples of the sector size, checked before the syscall. |
