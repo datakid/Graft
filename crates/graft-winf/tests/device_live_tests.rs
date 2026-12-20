@@ -1,7 +1,10 @@
 #![cfg(all(windows, feature = "live-vhd"))]
 
 use graft_engine::device::{BlockDevice, DeviceError};
-use graft_winf::{open_destination, open_source, read_disk_identity, OpenError, IO_CHUNK_BYTES};
+use graft_winf::{
+    open_destination, open_destination_vhd, open_source, read_disk_identity, OpenError, WinDisk,
+    IO_CHUNK_BYTES,
+};
 use std::sync::{Mutex, MutexGuard};
 
 static SERIAL: Mutex<()> = Mutex::new(());
@@ -19,10 +22,15 @@ fn index() -> u32 {
         .expect("GRAFT_LIVE_VHD_DISK must be a disk index")
 }
 
-fn serial() -> String {
-    read_disk_identity(index())
-        .expect("read the test vhd")
-        .serial
+fn bytes() -> u64 {
+    std::env::var("GRAFT_LIVE_VHD_BYTES")
+        .expect("GRAFT_LIVE_VHD_BYTES must be set by the live job")
+        .parse()
+        .expect("GRAFT_LIVE_VHD_BYTES must be a byte count")
+}
+
+fn open_vhd() -> WinDisk {
+    open_destination_vhd(index(), bytes()).expect("open the destination")
 }
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {
@@ -34,7 +42,7 @@ fn pattern(len: usize, seed: u8) -> Vec<u8> {
 #[test]
 fn u_io_01_aligned_multi_chunk_write_then_read_round_trips_through_a_second_handle() {
     let _serial = serialised();
-    let mut destination = open_destination(index(), &serial()).expect("open the destination");
+    let mut destination = open_vhd();
     let sector = destination.sector_size() as usize;
     let offset = 17 * 4096u64;
     let len = IO_CHUNK_BYTES * 2 + IO_CHUNK_BYTES / 2 + sector;
@@ -58,7 +66,7 @@ fn u_io_01_aligned_multi_chunk_write_then_read_round_trips_through_a_second_hand
 #[test]
 fn u_io_02_unaligned_requests_are_rejected_before_the_device() {
     let _serial = serialised();
-    let mut destination = open_destination(index(), &serial()).expect("open the destination");
+    let mut destination = open_vhd();
     let sector = destination.sector_size() as usize;
     let before = vec![0xA5u8; sector];
     destination.write_at(0, &before).expect("seed sector zero");
@@ -83,7 +91,7 @@ fn u_io_02_unaligned_requests_are_rejected_before_the_device() {
 #[test]
 fn u_io_03_a_write_past_the_end_fails_and_leaves_the_device_unchanged() {
     let _serial = serialised();
-    let mut destination = open_destination(index(), &serial()).expect("open the destination");
+    let mut destination = open_vhd();
     let sector = destination.sector_size() as usize;
     let capacity = destination.capacity();
     let last = capacity - sector as u64;
@@ -113,24 +121,51 @@ fn u_io_03_a_write_past_the_end_fails_and_leaves_the_device_unchanged() {
 #[test]
 fn u_io_04_flush_succeeds_after_writes() {
     let _serial = serialised();
-    let mut destination = open_destination(index(), &serial()).expect("open the destination");
+    let mut destination = open_vhd();
     let sector = destination.sector_size() as usize;
     destination.write_at(0, &pattern(sector, 9)).expect("write");
     assert_eq!(destination.flush(), Ok(()));
 }
 
 #[test]
-fn u_io_destination_with_the_wrong_serial_is_refused() {
+fn u_io_the_vhd_reports_no_serial_and_production_open_refuses_every_serial() {
     let _serial = serialised();
-    let outcome = open_destination(index(), "not-the-serial-of-this-disk");
-    let error = outcome.err().expect("a wrong serial must be refused");
-    assert!(
-        matches!(
+    for expected in ["", "X"] {
+        let error = open_destination(index(), expected)
+            .err()
+            .expect("a disk without a serial must be refused");
+        assert_eq!(
             error,
-            OpenError::SerialMismatch { .. } | OpenError::EmptySerial
-        ),
-        "{error}"
-    );
+            OpenError::EmptySerial,
+            "expected serial {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn u_io_vhd_open_refuses_a_capacity_that_is_not_the_exact_size() {
+    let _serial = serialised();
+    for wrong in [bytes() - 512, bytes() + 512] {
+        let error = open_destination_vhd(index(), wrong)
+            .err()
+            .expect("a wrong capacity must be refused");
+        assert_eq!(
+            error,
+            OpenError::CapacityMismatch {
+                expected: wrong,
+                actual: bytes(),
+            }
+        );
+    }
+}
+
+#[test]
+fn u_io_vhd_open_succeeds_on_the_file_backed_virtual_disk() {
+    let _serial = serialised();
+    let _destination = open_vhd();
+    let identity = read_disk_identity(index()).expect("read the test vhd");
+    assert_eq!(identity.bus_raw, 15);
+    assert_eq!(identity.capacity_bytes, bytes());
 }
 
 #[test]

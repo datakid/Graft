@@ -20,6 +20,8 @@ pub mod volume;
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
+#[cfg(all(windows, feature = "live-vhd"))]
+pub use device::open_destination_vhd;
 #[cfg(windows)]
 pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
 #[cfg(windows)]
