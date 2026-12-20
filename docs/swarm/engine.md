@@ -26,3 +26,7 @@ READY: engine/e8-resume d38e853 STACKED on engine/e7-trace
 READY: engine/e8-resume 86b929f STACKED on engine/e7-trace (supersedes d38e853, which had two clippy errors in cli_tests.rs)
 DONE: E10 all eight REQUEST lines applied as class B; ten mutations each fail the named test (t_copy_02 x2, t_copy_07 x2, t_verify_04 x2 on runner.rs read_partition_table, u_write_backup, u_boot_missing, u_res_journal, u_res_destroyed, u_res_manifest); t_res_02 text says false before PartitionTable but the marker is written in LockDestination before any write, the test pins that
 READY: engine/e10-teeth 23a05e8 STACKED on engine/e8-resume
+DONE: E9 backup_entries_lba in write_partition_table; protective MBR padded to the sector size (class A, a 4096 byte sector destination refused it as Unaligned); m_plan_4096_backup_tables_land_where_sgdisk_puts_them and u_plan_512_*; four mutations each fail the new test
+REQUEST: core: Mbr::build_protective takes no argument, then ENGINE drops it at runner.rs:148 (R23 and R28 ask for the drop but the signature on main still has one)
+NOTE: engine/e11-windows-tests is superseded by LEAD's R28 commit 4926b0f, do not merge it
+READY: engine/e9-backup-tables 7149ac0
