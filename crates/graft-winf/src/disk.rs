@@ -2,9 +2,9 @@ use crate::error::{WinError, ERROR_WRITE_PROTECT};
 use crate::ffi::last_error;
 use crate::handle::Handle;
 use crate::parse::{
-    bus_is_storage_spaces, bus_type_from_raw, layout_is_dynamic, parse_device_descriptor,
-    parse_disk_partition_style, parse_drive_layout, parse_geometry, parse_length_info,
-    parse_predict_failure, smart_report_unsupported, ParseError,
+    bus_is_storage_spaces, bus_type_from_raw, layout_has_storage_spaces_member, layout_is_dynamic,
+    parse_device_descriptor, parse_disk_partition_style, parse_drive_layout, parse_geometry,
+    parse_length_info, parse_predict_failure, smart_report_unsupported, ParseError,
 };
 use crate::volume::open_device;
 use graft_core::facts::{BusType, PartitionStyle};
@@ -34,6 +34,7 @@ pub struct DiskIdentity {
     pub model: String,
     pub serial: String,
     pub bus: BusType,
+    pub bus_raw: u32,
     pub capacity_bytes: u64,
     pub sector_size: u32,
     pub partition_style: PartitionStyle,
@@ -165,8 +166,8 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
         )?),
     )?;
 
-    let dynamic = if partition_style == PartitionStyle::Unknown {
-        false
+    let (dynamic, storage_spaces_member) = if partition_style == PartitionStyle::Unknown {
+        (false, false)
     } else {
         let layout = parsed(
             "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
@@ -176,7 +177,10 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
                 "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
             )?),
         )?;
-        layout_is_dynamic(&layout)
+        (
+            layout_is_dynamic(&layout),
+            layout_has_storage_spaces_member(&layout),
+        )
     };
 
     let read_only = match query::<()>(
@@ -211,13 +215,14 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
         model,
         serial: descriptor.serial.clone().unwrap_or_default(),
         bus: bus_type_from_raw(descriptor.bus_type),
+        bus_raw: descriptor.bus_type,
         capacity_bytes,
         sector_size: geometry.bytes_per_sector,
         partition_style,
         removable: descriptor.removable,
         read_only,
         dynamic,
-        storage_spaces: bus_is_storage_spaces(descriptor.bus_type),
+        storage_spaces: bus_is_storage_spaces(descriptor.bus_type) || storage_spaces_member,
         smart_flagged,
     })
 }

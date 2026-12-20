@@ -1,5 +1,7 @@
 use crate::align::AlignedBuf;
 use crate::disk::{identity_from_handle, physical_drive_path, DiskIdentity};
+#[cfg(feature = "live-vhd")]
+use crate::error::check_vhd;
 use crate::error::{check_serial, OpenError, WinError};
 use crate::ffi::last_error;
 use crate::handle::Handle;
@@ -116,6 +118,19 @@ pub fn open_destination(index: u32, expected_serial: &str) -> Result<WinDisk, Op
     let handle = open_device(&path, GENERIC_READ | GENERIC_WRITE)?;
     let identity = identity_from_handle(index, &handle)?;
     check_serial(expected_serial, &identity.serial)?;
+    Ok(WinDisk::new(handle, identity, true)?)
+}
+
+#[cfg(feature = "live-vhd")]
+pub fn open_destination_vhd(index: u32, expected_bytes: u64) -> Result<WinDisk, OpenError> {
+    let path = physical_drive_path(index);
+    let probe = open_device(&path, GENERIC_READ)?;
+    let probed = identity_from_handle(index, &probe)?;
+    check_vhd(probed.bus_raw, probed.capacity_bytes, expected_bytes)?;
+    drop(probe);
+    let handle = open_device(&path, GENERIC_READ | GENERIC_WRITE)?;
+    let identity = identity_from_handle(index, &handle)?;
+    check_vhd(identity.bus_raw, identity.capacity_bytes, expected_bytes)?;
     Ok(WinDisk::new(handle, identity, true)?)
 }
 

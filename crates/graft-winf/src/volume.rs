@@ -1,16 +1,20 @@
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::handle::Handle;
+use crate::parse::sector_is_bitlocker;
+use crate::probe::{
+    any_present, check_probe, root_file_path, HIBERNATION_FILE_NAMES, PAGE_FILE_NAMES,
+};
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 use windows_sys::Win32::Foundation::{
-    ERROR_INVALID_DATA, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES,
-    GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    ERROR_HANDLE_EOF, ERROR_INVALID_DATA, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER,
+    ERROR_NO_MORE_FILES, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, FILE_SHARE_READ,
-    FILE_SHARE_WRITE, OPEN_EXISTING,
+    CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetFileAttributesW, ReadFile,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, FSCTL_UNLOCK_VOLUME,
@@ -315,6 +319,74 @@ impl Drop for AutoMountGuard {
     fn drop(&mut self) {
         let _ = self.restore_once();
     }
+}
+
+const VOLUME_SECTOR_PROBE_BYTES: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VolumeFlags {
+    pub page_file: bool,
+    pub hibernation_file: bool,
+    pub encrypted: bool,
+}
+
+fn file_present(path: &str) -> Result<bool, WinError> {
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let attributes = unsafe { GetFileAttributesW(wide.as_ptr()) };
+    check_probe(attributes, last_error(), path)
+}
+
+fn names_present(device_path: &str, names: &[&str]) -> Result<bool, WinError> {
+    any_present(
+        names
+            .iter()
+            .map(|name| file_present(&root_file_path(device_path, name))),
+    )
+}
+
+fn first_sector_is_encrypted(device_path: &str) -> Result<bool, WinError> {
+    let handle = open_device(device_path, GENERIC_READ)?;
+    let mut sector = [0u8; VOLUME_SECTOR_PROBE_BYTES];
+    let mut read = 0u32;
+    let done = unsafe {
+        ReadFile(
+            handle.raw(),
+            sector.as_mut_ptr(),
+            VOLUME_SECTOR_PROBE_BYTES as u32,
+            &mut read,
+            ptr::null_mut(),
+        )
+    };
+    if done == 0 {
+        return Err(WinError::new(
+            "ReadFile",
+            last_error(),
+            "first volume sector",
+        ));
+    }
+    if read as usize != VOLUME_SECTOR_PROBE_BYTES {
+        return Err(WinError::new(
+            "ReadFile",
+            ERROR_HANDLE_EOF,
+            "short read of the first volume sector",
+        ));
+    }
+    sector_is_bitlocker(&sector).map_err(|error| {
+        WinError::new(
+            "ReadFile",
+            ERROR_INVALID_DATA,
+            format!("first volume sector: {error}"),
+        )
+    })
+}
+
+pub fn read_volume_flags(path: &str) -> Result<VolumeFlags, WinError> {
+    let device_path = normalise_volume_path(path)?;
+    Ok(VolumeFlags {
+        page_file: names_present(&device_path, &PAGE_FILE_NAMES)?,
+        hibernation_file: names_present(&device_path, &HIBERNATION_FILE_NAMES)?,
+        encrypted: first_sector_is_encrypted(&device_path)?,
+    })
 }
 
 #[cfg(test)]

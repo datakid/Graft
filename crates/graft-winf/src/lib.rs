@@ -13,12 +13,15 @@ pub mod handle;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
+pub mod probe;
 #[cfg(windows)]
 pub mod volume;
 
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
+#[cfg(all(windows, feature = "live-vhd"))]
+pub use device::open_destination_vhd;
 #[cfg(windows)]
 pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
 #[cfg(windows)]
@@ -30,5 +33,6 @@ pub use handle::Handle;
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
 pub use volume::{
-    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, AutoMountGuard, VolumeLock,
+    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,
+    AutoMountGuard, VolumeFlags, VolumeLock,
 };

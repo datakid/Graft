@@ -453,3 +453,81 @@ fn u_parse_smart_unsupported_codes_are_exactly_invalid_function_and_not_supporte
         assert!(!smart_report_unsupported(code), "{code}");
     }
 }
+
+#[test]
+fn u_parse_storage_spaces_constant_equals_the_published_canonical_guid() {
+    assert_eq!(
+        Guid::parse("E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D").expect("guid"),
+        STORAGE_SPACES_PARTITION_TYPE
+    );
+}
+
+#[test]
+fn u_parse_layout_detects_a_storage_spaces_member_only_on_gpt_with_that_type() {
+    let member = parse_drive_layout(&layout(
+        STYLE_GPT,
+        &[
+            gpt(0, 1, 1, &BASIC_DATA_TYPE),
+            gpt(1, 1, 2, &STORAGE_SPACES_PARTITION_TYPE),
+        ],
+    ))
+    .expect("parse");
+    assert!(layout_has_storage_spaces_member(&member));
+    let plain = parse_drive_layout(&layout(
+        STYLE_GPT,
+        &[gpt(0, 1, 1, &BASIC_DATA_TYPE), gpt(1, 1, 2, &ESP_TYPE)],
+    ))
+    .expect("parse");
+    assert!(!layout_has_storage_spaces_member(&plain));
+    let ldm =
+        parse_drive_layout(&layout(STYLE_GPT, &[gpt(0, 1, 1, &LDM_DATA_TYPE)])).expect("parse");
+    assert!(!layout_has_storage_spaces_member(&ldm));
+    let mbr = parse_drive_layout(&layout(
+        STYLE_MBR,
+        &[entry(STYLE_MBR, 0, 1, 1, &[0x07], &[0u8; 16])],
+    ))
+    .expect("parse");
+    assert!(!layout_has_storage_spaces_member(&mbr));
+}
+
+#[test]
+fn u_parse_bitlocker_signature_is_read_at_byte_three() {
+    let mut sector = vec![0u8; 512];
+    sector[3..11].copy_from_slice(b"-FVE-FS-");
+    assert_eq!(sector_is_bitlocker(&sector), Ok(true));
+    let mut ntfs = vec![0u8; 512];
+    ntfs[3..11].copy_from_slice(b"NTFS    ");
+    assert_eq!(sector_is_bitlocker(&ntfs), Ok(false));
+    assert_eq!(BITLOCKER_SIGNATURE_OFFSET, 3);
+    assert_eq!(&BITLOCKER_SIGNATURE, b"-FVE-FS-");
+}
+
+#[test]
+fn u_parse_bitlocker_signature_one_byte_off_either_side_is_not_encrypted() {
+    let mut early = vec![0u8; 512];
+    early[2..10].copy_from_slice(b"-FVE-FS-");
+    assert_eq!(sector_is_bitlocker(&early), Ok(false));
+    let mut late = vec![0u8; 512];
+    late[4..12].copy_from_slice(b"-FVE-FS-");
+    assert_eq!(sector_is_bitlocker(&late), Ok(false));
+    let mut changed = vec![0u8; 512];
+    changed[3..11].copy_from_slice(b"-FVE-FS.");
+    assert_eq!(sector_is_bitlocker(&changed), Ok(false));
+}
+
+#[test]
+fn u_parse_bitlocker_signature_needs_eleven_bytes_and_a_short_sector_is_an_error() {
+    let mut exact = vec![0u8; 11];
+    exact[3..11].copy_from_slice(b"-FVE-FS-");
+    assert_eq!(sector_is_bitlocker(&exact), Ok(true));
+    for len in [0usize, 1, 3, 10] {
+        assert_eq!(
+            sector_is_bitlocker(&vec![0u8; len]),
+            Err(ParseError::TooShort {
+                what: "volume boot sector",
+                needed: 11,
+                have: len,
+            })
+        );
+    }
+}

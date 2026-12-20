@@ -60,6 +60,13 @@ pub const LDM_DATA_TYPE: Guid = Guid::from_bytes([
     0xA0, 0x60, 0x9B, 0xAF, 0x31, 0x14, 0x62, 0x4F, 0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD,
 ]);
 
+pub const STORAGE_SPACES_PARTITION_TYPE: Guid = Guid::from_bytes([
+    0x8F, 0xAF, 0x5C, 0xE7, 0x80, 0xF6, 0xEE, 0x4C, 0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D,
+]);
+
+pub const BITLOCKER_SIGNATURE: [u8; 8] = *b"-FVE-FS-";
+pub const BITLOCKER_SIGNATURE_OFFSET: usize = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     TooShort {
@@ -388,6 +395,23 @@ pub fn parse_predict_failure(buffer: &[u8]) -> Result<bool, ParseError> {
         });
     }
     Ok(u32_at(buffer, 0, "predict failure")? != 0)
+}
+
+pub fn layout_has_storage_spaces_member(layout: &DriveLayout) -> bool {
+    layout.entries.iter().any(|entry| match &entry.kind {
+        EntryKind::Gpt { type_guid, .. } => *type_guid == STORAGE_SPACES_PARTITION_TYPE,
+        EntryKind::Mbr { .. } | EntryKind::Raw => false,
+    })
+}
+
+pub fn sector_is_bitlocker(sector: &[u8]) -> Result<bool, ParseError> {
+    let signature = slice_at(
+        sector,
+        BITLOCKER_SIGNATURE_OFFSET,
+        BITLOCKER_SIGNATURE.len(),
+        "volume boot sector",
+    )?;
+    Ok(signature == BITLOCKER_SIGNATURE)
 }
 
 pub fn bus_type_from_raw(raw: u32) -> BusType {

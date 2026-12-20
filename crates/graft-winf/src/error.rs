@@ -1,4 +1,5 @@
 use crate::align::AlignError;
+use crate::parse::BUS_FILE_BACKED_VIRTUAL;
 use graft_engine::DeviceError;
 use std::fmt;
 
@@ -131,6 +132,21 @@ pub enum OpenError {
     Win(WinError),
     EmptySerial,
     SerialMismatch { expected: String, actual: String },
+    NotFileBackedVirtual { bus: u32 },
+    CapacityMismatch { expected: u64, actual: u64 },
+}
+
+pub fn check_vhd(bus: u32, capacity_bytes: u64, expected_bytes: u64) -> Result<(), OpenError> {
+    if bus != BUS_FILE_BACKED_VIRTUAL {
+        return Err(OpenError::NotFileBackedVirtual { bus });
+    }
+    if expected_bytes == 0 || capacity_bytes != expected_bytes {
+        return Err(OpenError::CapacityMismatch {
+            expected: expected_bytes,
+            actual: capacity_bytes,
+        });
+    }
+    Ok(())
 }
 
 pub fn check_serial(expected: &str, actual: &str) -> Result<(), OpenError> {
@@ -157,6 +173,15 @@ impl fmt::Display for OpenError {
                 write!(
                     f,
                     "serial mismatch: expected {expected}, disk reports {actual}"
+                )
+            }
+            OpenError::NotFileBackedVirtual { bus } => {
+                write!(f, "disk bus type {bus} is not a file backed virtual disk")
+            }
+            OpenError::CapacityMismatch { expected, actual } => {
+                write!(
+                    f,
+                    "capacity mismatch: expected {expected} bytes, disk reports {actual}"
                 )
             }
         }
