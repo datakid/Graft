@@ -25,3 +25,5 @@ BLOCKED: W4b w_io_05 device removal mid write — needs a disposable VHD that th
 REQUEST: lead: open_destination refuses an empty serial; if a diskpart VHD reports no serial, every live destination test fails with EmptySerial — confirm the VHD serial from the first winf-live run, or tell me how a test disk should be identified
 DONE: W4
 READY: winf/w4-device 1526646 STACKED winf/w3-disk
+DONE: W2 rework
+REQUEST: engine: clippy pinned 1.83.0 fails graft-engine runner.rs:355 explicit lifetime a could be elided, seen in the windows-2022 CI runs of my branches (lead R8 names job E2b)
