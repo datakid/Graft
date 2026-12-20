@@ -101,6 +101,31 @@ Baseline before every row: audit 14 of 14 pass.
 | H6 | manifest segment end overflow accepted | `crates/graft-core/src/manifest.rs` | `u_res_manifest_decode_rejects_each_class` |
 | H7 | FAT region allowed beyond the volume | `crates/graft-core/src/fat32.rs` | `u_fat_geometry_classes_rejected`, `u_fat_truncated_image_reports_short_read` |
 
+## Core policy boundaries
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| J1 | R05 capacity compare `<` to `<=` | `crates/graft-core/src/policy.rs` | `u_pol_capacity_boundary_r05`, `u_pol_single_code_helper_is_exact` |
+| J2 | R12 build compare `<` to `<=` | `crates/graft-core/src/policy.rs` | `u_pol_windows_build_boundary_r12` |
+| J3 | W04 ratio `> 80` to `>= 80` | `crates/graft-core/src/policy.rs` | `u_pol_used_ratio_boundary_w04` |
+| J4 | W09 build `>` to `>=` | `crates/graft-core/src/policy.rs` | `u_pol_windows_build_boundary_w09` |
+| J5 | W06 capacity `>` to `>=` | `crates/graft-core/src/policy.rs` | `u_pol_capacity_boundary_w06` |
+
+## Engine resume, lock and failpoints
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| I1 | journal not persisted at a phase boundary | `crates/graft-engine/src/runner.rs` | `t_res_01`, `t_res_03`, `t_res_05` x2, `t_res_07`, `t_res_09` |
+| I2 | failpoint ignores the boundary | `crates/graft-engine/src/runner.rs` | `t_res_05` x2, `t_res_07` |
+| I3 | `classify_journal` treats a destroyed destination as restartable | `crates/graft-engine/src/runner.rs` | `t_res_03`, `t_res_05` x2, `t_res_07`, `t_res_09` |
+| I4 | `resume_gate` skips the table comparison | `crates/graft-engine/src/runner.rs` | `t_res_05_resume_refuses_valid_table_that_differs_from_plan` |
+| I5 | `resume_gate` ignores a capacity change | `crates/graft-engine/src/runner.rs` | `t_res_09_resume_against_shrunken_destination_refused` |
+| I6 | lock held when boot id matches or pid alive | `crates/graft-engine/src/lock.rs` | `t_res_08_run_lock_stale_from_dead_process_is_reclaimable` |
+| I7 | lock file not removed on drop | `crates/graft-engine/src/lock.rs` | `t_res_08_run_lock_refuses_second_holder_and_records_pid_and_boot` |
+| I8 | lock created with truncate instead of create_new | `crates/graft-engine/src/lock.rs` | three `t_res_08` tests |
+
+Equivalent: persisting the journal inside `Stage::destroyed` is also done by the `close` that follows it with no code between, so removing the first write changes nothing observable.
+
 ## Open
 
 | Id | Gap | Owner |

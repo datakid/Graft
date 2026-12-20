@@ -8,7 +8,7 @@ status=${PIPESTATUS[0]}
 if [ "$status" -ne 0 ]; then
   clean=$(mktemp)
   sed 's/\x1b\[[0-9;]*m//g; s/\r//g' "$log" > "$clean"
-  picked=$(grep -E '^(test .* FAILED|error(\[E[0-9]+\])?:|warning: |\s+--> |---- .* stdout ----|thread .* panicked|\s+left:|\s+right:)' "$clean" | head -60)
+  picked=$({ grep -E '^(test .* FAILED|error(\[E[0-9]+\])?:|warning: |\s+--> |---- .* stdout ----|\s+left:|\s+right:)' "$clean"; grep -A2 -E '^thread .* panicked' "$clean"; } | head -80)
   if [ -z "$picked" ]; then
     picked=$(tail -30 "$clean")
   fi

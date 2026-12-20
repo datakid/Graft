@@ -4,6 +4,7 @@ pub mod boot;
 pub mod device;
 pub mod evidence;
 pub mod guarded;
+pub mod lock;
 pub mod mock;
 pub mod runner;
 pub mod snapshot;
@@ -13,6 +14,7 @@ pub use boot::{boot_checks_from_read_back, BootError, BootReadBack, BootWriter};
 pub use device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
 pub use evidence::Evidence;
 pub use guarded::GuardedWriter;
+pub use lock::{LockHolder, LockState, RunLock};
 pub use mock::{
     MockBootStore, MockBootWriter, MockDevice, MockFault, MockSnapshotFault, MockSnapshotProvider,
 };
