@@ -13,6 +13,7 @@ pub mod handle;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
+pub mod probe;
 #[cfg(windows)]
 pub mod volume;
 
@@ -30,5 +31,6 @@ pub use handle::Handle;
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
 pub use volume::{
-    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, AutoMountGuard, VolumeLock,
+    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,
+    AutoMountGuard, VolumeFlags, VolumeLock,
 };
