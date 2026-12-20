@@ -26,3 +26,5 @@ READY: engine/e8-resume d38e853 STACKED on engine/e7-trace
 READY: engine/e8-resume 86b929f STACKED on engine/e7-trace (supersedes d38e853, which had two clippy errors in cli_tests.rs)
 DONE: E10 all eight REQUEST lines applied as class B; ten mutations each fail the named test (t_copy_02 x2, t_copy_07 x2, t_verify_04 x2 on runner.rs read_partition_table, u_write_backup, u_boot_missing, u_res_journal, u_res_destroyed, u_res_manifest); t_res_02 text says false before PartitionTable but the marker is written in LockDestination before any write, the test pins that
 READY: engine/e10-teeth 23a05e8 STACKED on engine/e8-resume
+DONE: E12 write_synced writes a temp file in the same directory, syncs, renames over the target, syncs the directory on unix (class A); u_evid_atomic_* x4, three fail on the old code; windows-2022 not seen here
+READY: engine/e12-atomic-journal 9363501
