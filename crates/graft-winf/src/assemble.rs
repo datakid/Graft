@@ -1,6 +1,42 @@
+use crate::error::WinError;
 use crate::parse::VolumeExtent;
 use graft_core::{DiskFacts, VolumeFacts};
 use std::fmt;
+
+pub const ERROR_INVALID_FUNCTION: u32 = 1;
+pub const ERROR_ACCESS_DENIED: u32 = 5;
+pub const ERROR_NOT_READY: u32 = 21;
+pub const ERROR_UNRECOGNIZED_VOLUME: u32 = 1005;
+pub const ERROR_NO_MEDIA_IN_DRIVE: u32 = 1112;
+
+pub fn extents_error_means_no_disk(code: u32) -> bool {
+    matches!(
+        code,
+        ERROR_NOT_READY | ERROR_INVALID_FUNCTION | ERROR_NO_MEDIA_IN_DRIVE
+    )
+}
+
+pub fn information_error_keeps_volume(code: u32) -> bool {
+    matches!(code, ERROR_UNRECOGNIZED_VOLUME | ERROR_ACCESS_DENIED)
+}
+
+pub fn skip_volume_without_disk<T>(extents: Result<T, WinError>) -> Result<Option<T>, WinError> {
+    match extents {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if extents_error_means_no_disk(error.code()) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn keep_volume_without_information(
+    information: Result<(String, String), WinError>,
+) -> Result<Option<(String, String)>, WinError> {
+    match information {
+        Ok(pair) => Ok(Some(pair)),
+        Err(error) if information_error_keeps_volume(error.code()) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeRecord {

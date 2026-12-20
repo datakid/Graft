@@ -381,6 +381,15 @@ fn first_sector_is_encrypted(device_path: &str) -> Result<bool, WinError> {
     })
 }
 
+pub(crate) fn read_encryption_only(path: &str) -> Result<VolumeFlags, WinError> {
+    let device_path = normalise_volume_path(path)?;
+    Ok(VolumeFlags {
+        page_file: false,
+        hibernation_file: false,
+        encrypted: first_sector_is_encrypted(&device_path)?,
+    })
+}
+
 pub fn read_volume_flags(path: &str) -> Result<VolumeFlags, WinError> {
     let device_path = normalise_volume_path(path)?;
     Ok(VolumeFlags {

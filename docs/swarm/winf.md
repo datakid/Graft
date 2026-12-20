@@ -46,3 +46,6 @@ REQUEST: lead: winf-live run 50617708755 on winf/w3c-scratch is green, u_lock_01
 DONE: W4b
 READY: winf/w4b-removal 68a61e0
 
+DONE: W3e
+REQUEST: lead: confirm one choice under D-17. A volume kept without label and fs (GetVolumeInformationW error 1005 or 5) gets page_file and hibernation_file false without probing, encrypted still comes from the first sector read. A failed sector read on such a volume stays an error, a locked BitLocker volume may hit that and is unverified.
+REQUEST: lead: confirm D-17 order. enumerate_disk_facts reads the extents first, so a volume skipped for error 1, 21 or 1112 is never probed for files or read.
