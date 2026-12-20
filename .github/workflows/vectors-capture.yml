@@ -49,10 +49,32 @@ jobs:
         with:
           name: captured-bcd
           path: captured/bcd
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: captured-layout
+          path: captured/layout
+
+  layout:
+    name: dump the runner system disk layout
+    runs-on: windows-2022
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: dump
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path captured/layout | Out-Null
+          ./scripts/dump-real-layout.ps1 -Out captured/layout/runner-system-layout.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captured-layout
+          path: captured/layout
 
   publish:
     name: publish captures to branch captured/vectors
-    needs: [windows, linux, bcd]
+    needs: [windows, linux, bcd, layout]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -71,6 +93,11 @@ jobs:
         with:
           name: captured-bcd
           path: captured/bcd
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: captured-layout
+          path: captured/layout
       - name: push
         shell: bash
         run: |
