@@ -1,0 +1,7 @@
+runner-system-layout.txt was produced by scripts/dump-real-layout.ps1 in .github/workflows/vectors-capture.yml job layout, run 50683525072, on the system disk of a GitHub windows-2022 runner (Windows Server 2022, build 20348, Hyper-V disk 0, SAS, GPT, 512 byte logical sectors, 256 GiB).
+
+It is a real Windows installation layout. It is not a Windows 11 layout and does not replace the PENDING `real_layout` row of fixtures/reference-vectors.tsv.
+
+Partition order on disk is MSR, Recovery, ESP, Basic (C:), which differs from the usual ESP, MSR, Basic, Recovery order.
+
+Format: header lines, a `partitions` table (index, offset bytes, size bytes, type GUID, partition GUID, type name, is boot/system flags as printed by the script), `head_lba0_to_33` (34 sectors, 16 lines of 32 bytes each per sector, lowercase hex), `tail_last_33_sectors` (33 sectors in the same form).
