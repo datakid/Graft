@@ -2321,7 +2321,7 @@ fn assert_backup_tables(
 }
 
 #[test]
-fn t_plan_4096_backup_tables_land_where_sgdisk_puts_them() {
+fn u_plan_4096_backup_tables_land_where_sgdisk_puts_them() {
     let (mut source, mut destination, plan) = plan_with_sector_size(4096, 8);
     assert_eq!(plan.destination_sectors, 32768);
     assert_eq!(plan.sector_size, 4096);
