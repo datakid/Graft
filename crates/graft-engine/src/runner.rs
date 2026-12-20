@@ -145,7 +145,8 @@ pub fn write_partition_table<D: BlockDevice>(
     let sector = plan.sector_size as u64;
     let total_sectors = plan.destination_sectors;
 
-    let protective = Mbr::build_protective(total_sectors);
+    let mut protective = Mbr::build_protective(total_sectors);
+    protective.resize(plan.sector_size as usize, 0);
     writer.write(device, 0, &protective)?;
 
     let mut entries = vec![GptEntry::unused(); GPT_ENTRY_COUNT as usize];
@@ -176,7 +177,8 @@ pub fn write_partition_table<D: BlockDevice>(
     writer.write(device, sector, &primary_bytes)?;
     writer.write(device, 2 * sector, &entries_bytes)?;
 
-    let backup_entries_lba = total_sectors - 33;
+    let backup_entries_lba =
+        graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size);
     let backup = GptHeader::new(
         total_sectors - 1,
         1,

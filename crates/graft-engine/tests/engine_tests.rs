@@ -2389,3 +2389,85 @@ fn u_evid_atomic_reader_never_sees_an_unparsable_journal_during_a_run() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn plan_with_sector_size(
+    sector_size: u32,
+    scale: u64,
+) -> (MockDevice, MockDevice, graft_core::layout::LayoutPlan) {
+    let mut source_facts = source_facts();
+    source_facts.disk.sector_size = sector_size;
+    for partition in &mut source_facts.partitions {
+        partition.first_lba /= scale;
+        partition.last_lba = (partition.last_lba + 1) / scale - 1;
+    }
+    let mut destination = destination_disk();
+    destination.sector_size = sector_size;
+    let plan = build_plan(&source_facts, &destination, &SEED).unwrap();
+    let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, sector_size);
+    source.fill(0x41);
+    let destination_device =
+        MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, sector_size);
+    (source, destination_device, plan)
+}
+
+fn assert_backup_tables(
+    destination: &mut MockDevice,
+    plan: &graft_core::layout::LayoutPlan,
+    entries_lba: u64,
+    header_lba: u64,
+) {
+    let sector = plan.sector_size as u64;
+    let mut backup_header = vec![0u8; plan.sector_size as usize];
+    destination
+        .read_at(header_lba * sector, &mut backup_header)
+        .unwrap();
+    let header = graft_core::gpt::GptHeader::parse(&backup_header).unwrap();
+    assert_eq!(header.current_lba, header_lba);
+    assert_eq!(header.backup_lba, 1);
+    assert_eq!(header.entries_lba, entries_lba);
+    assert_eq!(header.first_usable_lba, plan.first_usable_lba);
+    assert_eq!(header.last_usable_lba, plan.last_usable_lba);
+    let mut backup_entries = vec![0u8; 128 * 128];
+    destination
+        .read_at(entries_lba * sector, &mut backup_entries)
+        .unwrap();
+    assert_eq!(
+        graft_core::crc32::crc32(&backup_entries),
+        header.entries_crc
+    );
+    let mut primary_entries = vec![0u8; 128 * 128];
+    destination
+        .read_at(2 * sector, &mut primary_entries)
+        .unwrap();
+    assert_eq!(backup_entries, primary_entries);
+    assert_eq!(entries_lba + 128 * 128 / sector, header_lba);
+    let table = read_partition_table(destination, plan.sector_size).unwrap();
+    assert_eq!(
+        table.verify_backup_relationship(plan.destination_sectors),
+        Ok(())
+    );
+    assert_eq!(table.header.backup_lba, header_lba);
+}
+
+#[test]
+fn u_plan_4096_backup_tables_land_where_sgdisk_puts_them() {
+    let (mut source, mut destination, plan) = plan_with_sector_size(4096, 8);
+    assert_eq!(plan.destination_sectors, 32768);
+    assert_eq!(plan.sector_size, 4096);
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    assert_eq!(report.verdict, Verdict::Incomplete);
+    assert_backup_tables(&mut destination, &plan, 32763, 32767);
+    let mut first_sector = vec![0u8; 4096];
+    destination.read_at(0, &mut first_sector).unwrap();
+    assert!(graft_core::mbr::Mbr::parse(&first_sector[..512]).is_ok());
+    assert!(first_sector[512..].iter().all(|byte| *byte == 0));
+}
+
+#[test]
+fn u_plan_512_backup_tables_land_where_sgdisk_puts_them() {
+    let (mut source, mut destination, plan) = plan_with_sector_size(512, 1);
+    assert_eq!(plan.destination_sectors, 262144);
+    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    assert_eq!(report.verdict, Verdict::Incomplete);
+    assert_backup_tables(&mut destination, &plan, 262111, 262143);
+}

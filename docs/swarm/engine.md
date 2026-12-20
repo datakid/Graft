@@ -28,3 +28,9 @@ DONE: E10 all eight REQUEST lines applied as class B; ten mutations each fail th
 READY: engine/e10-teeth 23a05e8 STACKED on engine/e8-resume
 DONE: E12 write_synced writes a temp file in the same directory, syncs, renames over the target, syncs the directory on unix (class A); u_evid_atomic_* x4, three fail on the old code; windows-2022 not seen here
 READY: engine/e12-atomic-journal 9363501
+DONE: E9 backup_entries_lba in write_partition_table; protective MBR padded to the sector size (class A, a 4096 byte sector destination refused it as Unaligned); u_plan_4096_backup_tables_land_where_sgdisk_puts_them (the job text says m_, the gate requires u_ for ids not in TEST-PLAN) and u_plan_512_*; four mutations each fail the new test
+REQUEST: core: Mbr::build_protective takes no argument, then ENGINE drops it at runner.rs:148 (R23 and R28 ask for the drop but the signature on main still has one)
+NOTE: engine/e11-windows-tests is superseded by LEAD's R28 commit 4926b0f, do not merge it
+READY: engine/e9-backup-tables 7149ac0
+READY: engine/e9-backup-tables 3c21648 (supersedes 7149ac0, which failed the trace gate on the m_ name)
+READY: engine/e9-backup-tables 0544eef (supersedes 3c21648 and 7149ac0, which failed the trace gate on the test name)
