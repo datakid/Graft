@@ -38,3 +38,8 @@ DONE: E14 rename retried up to 40 x 25 ms on PermissionDenied (class A); u_evid_
 READY: engine/e14-rename-retry f6f5cfa
 DONE: E13 standby part (S2) u_cli_refusal_* x5 through the real binary, reachable refusals are R01, R17, R18 only; five mutations each fail named tests; the build_protective argument drop waits for K16 merged
 READY: engine/e13-refusals 0ddb62b (S2 part only, E13 proper still waits for K16)
+DONE: S3 u_res_every_destination_fault_*, u_res_every_source_fault_*, u_res_cancel_at_every_phase_boundary_*: 45 destination cells, 12 source cells, 20 failpoint cells, outcome pinned per cell, journal parses, never complete, never PASS; 9 of 10 mutations fail named tests, the survivor (table read-back compare removed) needs a valid but different table, t_res_05 covers it
+NOTE: run() cannot reach PASS on the mock, BCD stays Unverified until E8 part 2, so "never PASS" is only meaningful after that; the pinned outcomes carry the weight now
+NOTE: class C, FR-V-05 names "the destination GPT header": a flipped byte in the backup header or the protective MBR (offsets 450, last sector) is not detected, verdict stays INCOMPLETE; decision needed whether verify reads back the backup GPT and the MBR
+NOTE: class C, a failed table read-back after the destination is destroyed (bit flip at 512, read error at 512, short read at 0) returns an error with journal.tsv but no verdict.txt; T-EVID-01 only requires verdict.txt on complete runs
+READY: engine/s3-fault-matrix 9e42ae2
