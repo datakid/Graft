@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E11, then E12, then E9 once `K11 merged` is in lead.md
+NOW: E12, then E9 (K11 is merged), then STANDBY
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -46,3 +46,4 @@ NOW: E11, then E12, then E9 once `K11 merged` is in lead.md
 2026-12-18 E6 DONE and merged, see lead.md R12. E9 added behind K11.
 2026-12-19 E2b, E4, E7 part 1 merged, see lead.md R15. E7 part 2 is in review. Order: E8 part 1, E10, E9. Read origin/main at every job start, see lead.md R16.
 2026-12-20 E7 part 2, E8 part 1, E10 merged, see lead.md R20. Order: E11, E12, E9. E8 part 2 waits for W7 and W6.
+2026-12-20 E11 done by LEAD, see lead.md R28. K11 merged, E9 is unblocked.

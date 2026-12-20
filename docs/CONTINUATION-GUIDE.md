@@ -28,13 +28,12 @@ Everything else in this guide is procedure. This is the ethics.
 | Item | State |
 |---|---|
 | Specification, gates, test plan, refusal register | Complete and frozen |
-| `graft-core` source | Written, never compiled |
-| `graft-engine` source | Written, never compiled |
-| `graft-cli` source | Written, never compiled |
-| Test suites | Written, never executed |
-| Windows device layer `graft-winf` | Absent by design |
-| Boot configuration writer | Absent by design |
-| VSS snapshot provider | Absent by design |
+| `graft-core` source | Written, builds, suite runs in CI |
+| `graft-engine` source | Written, builds, suite runs in CI against mock devices |
+| `graft-cli` source | Written, builds, runs against a synthetic backend only |
+| Windows device layer `graft-winf` | Partly written, exercised on VHDs only |
+| Boot configuration writer | Not written |
+| VSS snapshot provider | Not written |
 | Gates closed | 0 of 15 |
 
 The specification is frozen. You may not add requirements to close a gate. You may only satisfy

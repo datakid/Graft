@@ -135,13 +135,12 @@ fn u_cli_evidence_on_source_volume_is_refused_before_any_write() {
 
 #[test]
 fn u_cli_evidence_on_third_device_is_not_flagged() {
-    let directory = std::env::temp_dir().join("graft-third-device");
     let options = parse(&args(&[
         "run",
         "--confirm-serial",
         "DST-SYNTH-001",
         "--evidence",
-        directory.to_str().unwrap(),
+        "E:\\graft-evidence-third",
     ]))
     .unwrap();
     assert!(!graft_cli::evidence_on_target(&options));

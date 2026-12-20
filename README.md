@@ -10,14 +10,16 @@ MIT licensed. No network, no telemetry, no accounts, no driver, no service.
 
 ## Read this before anything else
 
-This repository is a **specification with a reference implementation that has never been
-compiled**. It is not a working product, it is not tested, and it is not releasable.
+This repository is a **specification with a reference implementation that is partly written**.
+The portable code builds and its suites run in CI against mock devices and bytes captured from
+Windows. The Windows layer is partly written and has only ever touched `diskpart` VHDs. Nothing
+has been run against a physical disk, and no machine has booted from a destination disk.
 
 | | |
 |---|---|
 | Gates closed | **0 of 15** |
-| Portable tests ever executed | **0** |
-| Windows device layer | **absent, by choice** |
+| Windows device layer | **partly written, VHD only** |
+| Snapshot capture and boot writer | **not written** |
 | Releases | **none** |
 
 The accurate sentence is: **the product does not work yet**.
@@ -137,19 +139,13 @@ Details in `docs/SAFETY.md`.
 
 ---
 
-## Why the Windows layer is missing
+## What is not written yet
 
-`docs/WINF-CONTRACT.md` specifies it completely. It is not implemented, and that is a deliberate
-decision rather than an oversight.
-
-It would contain raw disk handle acquisition, `DeviceIoControl` layout queries, sector-aligned
-overlapped I/O, volume locking and dismounting, privilege adjustment, and VSS COM interop. Every
-one of those is an `unsafe` FFI boundary against a moving ABI. Written without a compiler, a
-Windows SDK, an elevated shell and a physical disk, it would look authoritative and be
-unverifiable. A defect in that layer writes to the wrong offset on a real disk.
-
-The same applies to the boot configuration writer, which is the difference between a copy and a
-migration.
+`docs/WINF-CONTRACT.md` specifies the Windows layer. Raw disk handles, layout queries,
+sector-aligned I/O, volume locking and privilege adjustment are written and exercised on VHDs.
+Volume Shadow Copy capture and the boot configuration writer are not written. A defect in that
+layer writes to the wrong offset on a real disk, so each piece waits for a live test before it
+counts for anything.
 
 ---
 
@@ -174,6 +170,6 @@ MIT. See `LICENSE`. Every dependency is MIT, Apache-2.0, BSD, ISC, Zlib or Unlic
 
 ## One sentence
 
-GRAFT's specification is finished, its portable code is written but unproven, its device layer is
-deliberately absent, and zero of fifteen gates are closed. It has not earned a release, and this
-repository does not pretend otherwise.
+GRAFT's specification is finished, its portable code builds and runs in CI, its Windows layer is
+partly written and has only touched VHDs, and zero of fifteen gates are closed. It has not earned a
+release, and this repository does not pretend otherwise.

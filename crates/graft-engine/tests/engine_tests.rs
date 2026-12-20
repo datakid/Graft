@@ -2103,9 +2103,8 @@ fn t_res_08_run_lock_stale_from_dead_process_is_reclaimable() {
     use graft_engine::lock::{current_boot_id, LockHolder, LockState, RunLock};
     let directory = lock_directory("res08b");
     let path = directory.join("run.lock");
-    let mut child = std::process::Command::new("true").spawn().unwrap();
-    let dead_pid = child.id();
-    child.wait().unwrap();
+    let dead_pid = u32::MAX - 1;
+    let alive = move |pid: u32| pid != dead_pid;
     std::fs::write(
         &path,
         format!("pid {dead_pid}\nboot_id {}\n", current_boot_id()),
@@ -2116,25 +2115,15 @@ fn t_res_08_run_lock_stale_from_dead_process_is_reclaimable() {
         boot_id: current_boot_id(),
     };
     assert_eq!(
-        RunLock::inspect(
-            &path,
-            &graft_engine::lock::process_is_alive,
-            &current_boot_id()
-        )
-        .unwrap(),
+        RunLock::inspect(&path, &alive, &current_boot_id()).unwrap(),
         LockState::Stale(stale.clone())
     );
     assert!(matches!(
-        RunLock::acquire(&path),
+        RunLock::acquire_with(&path, &alive, &current_boot_id()),
         Err(GraftError::Refused(reasons)) if reasons[0].contains("dead process")
     ));
     assert_eq!(
-        RunLock::reclaim_stale(
-            &path,
-            &graft_engine::lock::process_is_alive,
-            &current_boot_id()
-        )
-        .unwrap(),
+        RunLock::reclaim_stale(&path, &alive, &current_boot_id()).unwrap(),
         stale
     );
     assert!(RunLock::acquire(&path).is_ok());
@@ -2144,6 +2133,17 @@ fn t_res_08_run_lock_stale_from_dead_process_is_reclaimable() {
         LockState::Stale(_)
     ));
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn u_res_lock_real_liveness_check_linux() {
+    use graft_engine::lock::process_is_alive;
+    assert!(process_is_alive(std::process::id()));
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let finished_pid = child.id();
+    child.wait().unwrap();
+    assert!(!process_is_alive(finished_pid));
 }
 
 #[test]

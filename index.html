@@ -414,19 +414,17 @@
 
     <div class="state-grid">
       <div class="state-main">
-        <p class="state-verdict">Not releasable. Not compiled. Not tested.</p>
+        <p class="state-verdict">Not releasable. Never run on a physical disk.</p>
         <p>
           The specification, gates, test plan and refusal register are complete. The portable Rust
-          source and its test suite are written. Neither has ever been compiled or executed: this
-          repository was produced in an environment with no Rust toolchain and no ability to run a
-          test.
+          source builds and its suites run in CI against mock devices and bytes captured from
+          Windows. The Windows layer is partly written: raw disk handles, layout queries, aligned
+          I/O and volume locking, exercised on virtual disks only.
         </p>
         <p>
-          The Windows device layer, the VSS snapshot provider and the boot configuration writer are
-          deliberately absent. Each is an unsafe boundary against a moving ABI. Writing them
-          without a compiler, an SDK, an elevated shell and a physical disk would produce code that
-          looks authoritative and is unverifiable. A defect there writes to the wrong offset on a
-          real disk.
+          Volume Shadow Copy capture and the boot configuration writer are not written. Each is an
+          unsafe boundary against a moving ABI. A defect there writes to the wrong offset on a real
+          disk, so each waits for a live test before it counts.
         </p>
         <p class="state-strong">
           The product does not work yet. That is the accurate sentence.
@@ -439,10 +437,10 @@
             <tr><td>Specification</td><td class="ok">complete</td></tr>
             <tr><td>Gate register</td><td class="ok">complete</td></tr>
             <tr><td>Test plan</td><td class="ok">complete</td></tr>
-            <tr><td>Portable source</td><td class="warn">written, uncompiled</td></tr>
-            <tr><td>Portable tests</td><td class="warn">written, unexecuted</td></tr>
-            <tr><td>Windows device layer</td><td class="bad">absent, by choice</td></tr>
-            <tr><td>Boot writer</td><td class="bad">absent, by choice</td></tr>
+            <tr><td>Portable source</td><td class="warn">builds, suites run in CI</td></tr>
+            <tr><td>Mock device runs</td><td class="warn">synthetic only</td></tr>
+            <tr><td>Windows device layer</td><td class="warn">partly written, VHD only</td></tr>
+            <tr><td>Snapshot and boot writer</td><td class="bad">not written</td></tr>
             <tr><td>Hardware qualification</td><td class="bad">not started</td></tr>
             <tr><td>Releases</td><td class="bad">none</td></tr>
           </tbody>
@@ -451,12 +449,12 @@
     </div>
 
     <div class="next-steps">
-      <h3>First four commands on a machine with a toolchain</h3>
-      <pre class="cmd"><code>cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+      <h3>First four commands</h3>
+      <pre class="cmd"><code>cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 cargo run -p graft-cli -- selfcheck</code></pre>
-      <p class="mono-note">Expect failures. Fix them. Only then does "verified" apply to any part of this repository.</p>
+      <p class="mono-note">The synthetic run ends INCOMPLETE. Nothing here has booted a machine.</p>
     </div>
   </section>
 
