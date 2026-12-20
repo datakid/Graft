@@ -43,3 +43,6 @@ REQUEST: lead: confirm W3d choices, system_flag is the disk of the volume of Get
 READY: winf/w3d-facts 8b0fb5d STACKED winf/w3c-scratch
 BLOCKED: W3d D-11 on a real OS volume — winf-live run 50618266571, GetFileAttributesW on the active pagefile.sys returns error 32 (sharing violation), so read_volume_flags and enumerate_disk_facts fail on every host with a page file, u_facts_01..06 fail on it — need decision: treat error 32 as present (the file exists and the system holds it open), or probe with FindFirstFileW, which lists in-use files
 REQUEST: lead: winf-live run 50617708755 on winf/w3c-scratch is green, u_lock_01 passes with the scratch volume, device, flags and lock tests all pass
+DONE: W4b
+READY: winf/w4b-removal 68a61e0
+
