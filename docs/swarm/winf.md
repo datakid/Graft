@@ -31,3 +31,4 @@ READY: winf/w2-rework 920ea06 STACKED winf/w4-device
 DONE: W3b
 BLOCKED: W3b system_flag, boot_flag and the volumes list of DiskFacts — GetSystemDirectoryW and GetWindowsDirectoryW need windows-sys feature Win32_System_SystemInformation, R18 says no new feature — need decision: enable that feature, or read the SystemRoot environment variable
 REQUEST: lead: add u_flags_01..07 (volume_flags_live_tests.rs) to the traceability table as the live tests for the page file, hibernation file, encryption and Storage Spaces fields, the plan has no w_enum id for them
+READY: winf/w3b-facts 664596a STACKED winf/w2-rework
