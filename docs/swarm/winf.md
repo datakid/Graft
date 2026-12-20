@@ -40,3 +40,4 @@ READY: winf/w3c-scratch 5bd674e
 DONE: W3b system_flag, boot_flag and volumes
 BLOCKED: W3d enumerate_disk_facts returns Err for the whole host when GetVolumeInformationW or the extents IOCTL fails on one volume (an empty optical drive, a RAW volume, a locked BitLocker volume) — need decision: skip those volume kinds or keep Err
 REQUEST: lead: confirm W3d choices, system_flag is the disk of the volume of GetSystemDirectoryW, boot_flag the disk of the volume of GetWindowsDirectoryW, a volume with several extents becomes one VolumeFacts per extent, the mount point is the first name GetVolumePathNamesForVolumeNameW returns
+READY: winf/w3d-facts 8b0fb5d STACKED winf/w3c-scratch
