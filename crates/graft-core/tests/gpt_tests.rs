@@ -705,12 +705,14 @@ fn u_gpt_entry_name_rejects_unpaired_surrogates() {
     );
 }
 
+type AcceptFn<T> = dyn Fn(&[u8], &T) -> Result<(), String>;
+
 fn sweep_bytes<T: PartialEq + std::fmt::Debug>(
     name: &str,
     vector: &[u8],
     window: usize,
     parse: &dyn Fn(&[u8]) -> Result<T, GraftError>,
-    accept: &dyn Fn(&[u8], &T) -> Result<(), String>,
+    accept: &AcceptFn<T>,
 ) -> usize {
     let mut accepted = 0;
     for length in 0..=vector.len() {
