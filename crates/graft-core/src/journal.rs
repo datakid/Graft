@@ -146,9 +146,10 @@ impl JournalEntry {
                 "malformed line `{line}`"
             )));
         }
-        let seq = fields[0]
-            .parse::<u64>()
-            .map_err(|_| GraftError::JournalCorrupt(format!("bad sequence `{}`", fields[0])))?;
+        let seq = crate::manifest::canonical_decimal(fields[0])
+            .then(|| fields[0].parse::<u64>().ok())
+            .flatten()
+            .ok_or_else(|| GraftError::JournalCorrupt(format!("bad sequence `{}`", fields[0])))?;
         let phase = Phase::parse(fields[1])?;
         let event = Event::parse(fields[2])?;
         Ok(JournalEntry {
@@ -212,6 +213,11 @@ impl Journal {
     }
 
     pub fn parse(text: &str) -> Result<Journal, GraftError> {
+        if !text.is_empty() && !text.ends_with('\n') {
+            return Err(GraftError::JournalCorrupt(
+                "unterminated final line".to_string(),
+            ));
+        }
         let mut journal = Journal::new();
         let mut expected = 0u64;
         for line in text.lines() {

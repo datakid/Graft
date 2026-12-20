@@ -361,7 +361,9 @@ fn u_fat_geometry_classes_rejected() {
         (
             "FAT region beyond the volume",
             Box::new(|image| image[36..40].copy_from_slice(&1_000_000u32.to_le_bytes())),
-            GraftError::Fat32Corrupt("FAT region extends beyond the volume".to_string()),
+            GraftError::Fat32Corrupt(
+                "FAT region and first cluster do not fit in the volume".to_string(),
+            ),
         ),
         (
             "unsupported sector size",
@@ -552,4 +554,79 @@ mod live_fat {
         .is_some());
         let _ = fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn u_fat_total_sectors_boundary() {
+    let fit = || {
+        GraftError::Fat32Corrupt(
+            "FAT region and first cluster do not fit in the volume".to_string(),
+        )
+    };
+    let cases: [(u32, Result<(), GraftError>); 5] = [
+        (
+            0,
+            Err(GraftError::Fat32Corrupt(
+                "total sectors is zero".to_string(),
+            )),
+        ),
+        (2, Err(fit())),
+        (3, Ok(())),
+        (4, Ok(())),
+        (17, Ok(())),
+    ];
+    for (total, expected) in cases {
+        let mut image = image_with_loader();
+        image[32..36].copy_from_slice(&total.to_le_bytes());
+        let mut source: &[u8] = &image;
+        assert_eq!(
+            parse_layout(&mut source).map(|_| ()),
+            expected,
+            "total sectors {total}"
+        );
+    }
+}
+
+#[test]
+fn u_sweep_fat32_parse_layout_vector() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/vectors/fat32_esp_boot.hex");
+    let text = std::fs::read_to_string(path).unwrap();
+    let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let vector: Vec<u8> = (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+        .collect();
+    assert_eq!(vector.len(), 512);
+    let mut accepted = 0;
+    let mut check = |bytes: &[u8], why: &str| {
+        let mut source: &[u8] = bytes;
+        if let Ok(layout) = parse_layout(&mut source) {
+            accepted += 1;
+            assert!(bytes.len() >= 512, "{why}: short image accepted");
+            assert!(
+                matches!(layout.bytes_per_sector, 512 | 1024 | 2048 | 4096),
+                "{why}"
+            );
+            assert!(layout.sectors_per_cluster.is_power_of_two(), "{why}");
+            assert!(layout.root_cluster >= 2, "{why}");
+            assert!(layout.total_sectors > 0, "{why}");
+            for cluster in [0u32, 1, 2, u32::MAX] {
+                let _ = layout.fat_offset(cluster);
+                let _ = layout.cluster_offset(cluster);
+            }
+            let mut again: &[u8] = bytes;
+            assert_eq!(parse_layout(&mut again).unwrap(), layout, "{why}");
+        }
+    };
+    for length in 0..=vector.len() {
+        check(&vector[..length], &format!("truncated to {length}"));
+    }
+    for index in 0..128 {
+        for bit in 0..8u32 {
+            let mut damaged = vector.clone();
+            damaged[index] ^= 1u8 << bit;
+            check(&damaged, &format!("byte {index} bit {bit}"));
+        }
+    }
+    assert!(accepted >= 1, "the unmodified boot sector must be accepted");
 }

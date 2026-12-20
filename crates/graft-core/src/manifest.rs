@@ -28,15 +28,18 @@ impl SegmentRecord {
                 "malformed line `{line}`"
             )));
         }
-        let partition = fields[0]
-            .parse::<u32>()
-            .map_err(|_| GraftError::ManifestCorrupt(format!("bad partition `{}`", fields[0])))?;
-        let offset = fields[1]
-            .parse::<u64>()
-            .map_err(|_| GraftError::ManifestCorrupt(format!("bad offset `{}`", fields[1])))?;
-        let len = fields[2]
-            .parse::<u64>()
-            .map_err(|_| GraftError::ManifestCorrupt(format!("bad length `{}`", fields[2])))?;
+        let partition = canonical_decimal(fields[0])
+            .then(|| fields[0].parse::<u32>().ok())
+            .flatten()
+            .ok_or_else(|| GraftError::ManifestCorrupt(format!("bad partition `{}`", fields[0])))?;
+        let offset = canonical_decimal(fields[1])
+            .then(|| fields[1].parse::<u64>().ok())
+            .flatten()
+            .ok_or_else(|| GraftError::ManifestCorrupt(format!("bad offset `{}`", fields[1])))?;
+        let len = canonical_decimal(fields[2])
+            .then(|| fields[2].parse::<u64>().ok())
+            .flatten()
+            .ok_or_else(|| GraftError::ManifestCorrupt(format!("bad length `{}`", fields[2])))?;
         if offset.checked_add(len).is_none() {
             return Err(GraftError::ManifestCorrupt(format!(
                 "segment end overflows at offset {offset} length {len}"
@@ -46,7 +49,7 @@ impl SegmentRecord {
         if digest.len() != 64
             || !digest
                 .chars()
-                .all(|character| character.is_ascii_hexdigit())
+                .all(|character| matches!(character, '0'..='9' | 'a'..='f'))
         {
             return Err(GraftError::ManifestCorrupt(format!(
                 "bad digest `{digest}`"
@@ -61,7 +64,7 @@ impl SegmentRecord {
             partition,
             offset,
             len,
-            digest: digest.to_ascii_lowercase(),
+            digest,
             verified,
         })
     }
@@ -119,6 +122,11 @@ impl Manifest {
     }
 
     pub fn parse(text: &str) -> Result<Manifest, GraftError> {
+        if !text.is_empty() && !text.ends_with('\n') {
+            return Err(GraftError::ManifestCorrupt(
+                "unterminated final line".to_string(),
+            ));
+        }
         let mut manifest = Manifest::new();
         for line in text.lines() {
             if line.trim().is_empty() {
@@ -148,4 +156,10 @@ impl Manifest {
 
 pub fn digest_bytes(data: &[u8]) -> String {
     blake3::hash(data).to_hex().to_string()
+}
+
+pub(crate) fn canonical_decimal(text: &str) -> bool {
+    !text.is_empty()
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && (text.len() == 1 || !text.starts_with('0'))
 }

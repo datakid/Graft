@@ -42,3 +42,7 @@ DONE: K11 gpt_entry_sectors, gpt_reserved_sectors, backup_entries_lba, 4096 vect
 DONE: K12 T-GPT-01, 03, 09, 12 per D-08 to D-10, D-09 InvalidName; the seven ENGINE ids were already u_res in K7; trace gate shows zero CORE lines, six MISSING T-RES lines are ENGINE ids
 DONE: fat32.rs FAT region bound now uses the boot sector volume size (K8 check broke u_vec_windows_fat32_boot_sector)
 READY: core/k12-gpt-ids bae42af STACKED core/k10-mbr STACKED core/s3-sweeps STACKED core/s2-boundaries STACKED core/s1-review STACKED core/k9-live-fat STACKED core/k8-harden STACKED core/k7-trace STACKED core/k6-teeth
+DONE: K13 FAT32 total sectors zero and region plus one cluster, triple boundary test, N5 and N8 now fail u_fat_total_sectors_boundary
+DONE: K14 seven sweeps over the six parsers, found and fixed class A leniency in journal and manifest: unterminated final line, leading zero decimals, uppercase digests
+DONE: K15 u_pol_code_r01 to w09 for all 29 codes (Code::ALL has R01 to R20, the task text says R17), matrix test ties tests, Code::ALL and REFUSALS.md
+READY: core/k15-matrix 8275dc6 STACKED core/k14-sweeps STACKED core/k13-geometry

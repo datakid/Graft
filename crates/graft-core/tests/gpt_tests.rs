@@ -704,3 +704,122 @@ fn u_gpt_entry_name_rejects_unpaired_surrogates() {
         Err(GraftError::InvalidName)
     );
 }
+
+type AcceptFn<'a, T> = dyn Fn(&[u8], &T) -> Result<(), String> + 'a;
+
+fn sweep_bytes<T: PartialEq + std::fmt::Debug>(
+    name: &str,
+    vector: &[u8],
+    window: usize,
+    parse: &dyn Fn(&[u8]) -> Result<T, GraftError>,
+    accept: &AcceptFn<'_, T>,
+) -> usize {
+    let mut accepted = 0;
+    for length in 0..=vector.len() {
+        let bytes = &vector[..length];
+        if let Ok(value) = parse(bytes) {
+            accepted += 1;
+            if let Err(why) = accept(bytes, &value) {
+                panic!("{name}: truncated to {length} accepted: {why}");
+            }
+        }
+    }
+    for index in 0..window.min(vector.len()) {
+        for bit in 0..8u32 {
+            let mut damaged = vector.to_vec();
+            damaged[index] ^= 1u8 << bit;
+            if let Ok(value) = parse(&damaged) {
+                accepted += 1;
+                if let Err(why) = accept(&damaged, &value) {
+                    panic!("{name}: byte {index} bit {bit} accepted: {why}");
+                }
+            }
+        }
+    }
+    accepted
+}
+
+#[test]
+fn u_sweep_mbr_parse_protective_vector() {
+    let vector = read_vector("protective_mbr.hex");
+    let accepted = sweep_bytes(
+        "mbr",
+        &vector,
+        512,
+        &|bytes| graft_core::mbr::Mbr::parse(bytes),
+        &|bytes, value| {
+            if bytes.len() < 512 || bytes[510] != 0x55 || bytes[511] != 0xAA {
+                return Err("signature missing".to_string());
+            }
+            if graft_core::mbr::Mbr::parse(bytes).as_ref() != Ok(value) {
+                return Err("second read differs".to_string());
+            }
+            Ok(())
+        },
+    );
+    assert!(accepted >= 1, "the unmodified vector must be accepted");
+}
+#[test]
+fn u_sweep_gpt_header_parse_vector() {
+    let vector = read_vector("gpt_header_512.hex");
+    let original = GptHeader::parse(&vector).unwrap();
+    let accepted = sweep_bytes(
+        "gpt header",
+        &vector,
+        128,
+        &|bytes| GptHeader::parse(bytes),
+        &|bytes, value| {
+            if bytes.len() < 92 {
+                return Err("shorter than a header".to_string());
+            }
+            if *value != original {
+                return Err(format!("value changed to {value:?}"));
+            }
+            Ok(())
+        },
+    );
+    assert!(accepted >= 1, "the unmodified vector must be accepted");
+}
+#[test]
+fn u_sweep_gpt_decode_entries_vector() {
+    let vector = read_vector("gpt_entries_512.hex");
+    let accepted = sweep_bytes(
+        "gpt entries",
+        &vector,
+        128,
+        &|bytes| GptTable::decode_entries(bytes),
+        &|bytes, value| {
+            if bytes.len() < 16384 {
+                return Err("shorter than the entry array".to_string());
+            }
+            let again = GptTable::decode_entries(&GptTable::encode_entries(value));
+            if again.as_ref() != Ok(value) {
+                return Err("re-encode differs".to_string());
+            }
+            Ok(())
+        },
+    );
+    assert!(accepted >= 1, "the unmodified vector must be accepted");
+}
+#[test]
+fn u_sweep_gpt_table_parse_vectors() {
+    let header = read_vector("gpt_header_512.hex");
+    let entries = read_vector("gpt_entries_512.hex");
+    let original = GptTable::parse(&header, &entries).unwrap();
+    let accepted = sweep_bytes(
+        "gpt table entries",
+        &entries,
+        128,
+        &|bytes| GptTable::parse(&header, bytes),
+        &|bytes, value| {
+            if bytes.len() < 16384 {
+                return Err("shorter than the entry array".to_string());
+            }
+            if *value != original {
+                return Err("value changed".to_string());
+            }
+            Ok(())
+        },
+    );
+    assert!(accepted >= 1, "the unmodified vector must be accepted");
+}
