@@ -38,16 +38,43 @@ impl Evidence {
 
     fn write_synced(&self, name: &str, contents: &str) -> Result<(), GraftError> {
         let path = self.path(name);
-        let mut file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&path)
-            .map_err(|error| GraftError::Io(format!("open {}: {error}", path.display())))?;
-        file.write_all(contents.as_bytes())
-            .map_err(|error| GraftError::Io(format!("write {}: {error}", path.display())))?;
-        file.sync_all()
-            .map_err(|error| GraftError::Io(format!("sync {}: {error}", path.display())))?;
+        let temporary = self.path(&format!("{name}.tmp"));
+        let written = (|| -> Result<(), GraftError> {
+            let mut file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&temporary)
+                .map_err(|error| {
+                    GraftError::Io(format!("open {}: {error}", temporary.display()))
+                })?;
+            file.write_all(contents.as_bytes()).map_err(|error| {
+                GraftError::Io(format!("write {}: {error}", temporary.display()))
+            })?;
+            file.sync_all()
+                .map_err(|error| GraftError::Io(format!("sync {}: {error}", temporary.display())))
+        })();
+        if let Err(error) = written {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+        if let Err(error) = fs::rename(&temporary, &path) {
+            let _ = fs::remove_file(&temporary);
+            return Err(GraftError::Io(format!(
+                "rename {} to {}: {error}",
+                temporary.display(),
+                path.display()
+            )));
+        }
+        #[cfg(unix)]
+        {
+            let directory = File::open(&self.root).map_err(|error| {
+                GraftError::Io(format!("open {}: {error}", self.root.display()))
+            })?;
+            directory.sync_all().map_err(|error| {
+                GraftError::Io(format!("sync {}: {error}", self.root.display()))
+            })?;
+        }
         Ok(())
     }
 
