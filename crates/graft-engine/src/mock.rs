@@ -244,11 +244,19 @@ pub enum MockBootStore {
     Missing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MockFallbackLoader {
+    Matching,
+    Missing,
+    Different,
+}
+
 #[derive(Debug)]
 pub struct MockBootWriter {
     store: MockBootStore,
     files_installed: bool,
     loader_installed: bool,
+    fallback: MockFallbackLoader,
     entries: Vec<(Guid, Guid)>,
     entry_target: Option<(Guid, Guid)>,
     source_bcd: Vec<u8>,
@@ -261,6 +269,7 @@ impl MockBootWriter {
             store: MockBootStore::Readable,
             files_installed: false,
             loader_installed: true,
+            fallback: MockFallbackLoader::Matching,
             entries: Vec::new(),
             entry_target: None,
             source_bcd: b"source-bcd".to_vec(),
@@ -275,6 +284,16 @@ impl MockBootWriter {
 
     pub fn without_loader(mut self) -> MockBootWriter {
         self.loader_installed = false;
+        self
+    }
+
+    pub fn with_missing_fallback_loader(mut self) -> MockBootWriter {
+        self.fallback = MockFallbackLoader::Missing;
+        self
+    }
+
+    pub fn with_different_fallback_loader(mut self) -> MockBootWriter {
+        self.fallback = MockFallbackLoader::Different;
         self
     }
 
@@ -311,9 +330,18 @@ impl BootWriter for MockBootWriter {
         Ok(())
     }
 
-    fn register_firmware_entry(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
         if !self.files_installed {
             return Err(BootError::Install("boot files not installed".to_string()));
+        }
+        match self.fallback {
+            MockFallbackLoader::Matching => {}
+            MockFallbackLoader::Missing => self.fallback = MockFallbackLoader::Matching,
+            MockFallbackLoader::Different => {
+                return Err(BootError::Install(
+                    "bootx64.efi differs from bootmgfw.efi, not overwritten".to_string(),
+                ));
+            }
         }
         let windows = plan
             .partitions
@@ -336,6 +364,14 @@ impl BootWriter for MockBootWriter {
                 "destination BCD store access denied".to_string(),
             )),
             MockBootStore::Readable => {
+                if self.files_installed
+                    && self.loader_installed
+                    && self.fallback == MockFallbackLoader::Different
+                {
+                    return Err(BootError::StoreUnreadable(
+                        "bootx64.efi differs from bootmgfw.efi".to_string(),
+                    ));
+                }
                 let (disk, partition) = self
                     .entries
                     .first()
@@ -345,7 +381,9 @@ impl BootWriter for MockBootWriter {
                     windows_entry_count: self.entries.len(),
                     device_disk_guid: disk,
                     device_partition_guid: partition,
-                    loader_present: self.files_installed && self.loader_installed,
+                    loader_present: self.files_installed
+                        && self.loader_installed
+                        && self.fallback == MockFallbackLoader::Matching,
                     source_bcd_digest_unchanged: self.source_bcd == self.source_bcd_baseline,
                 })
             }
