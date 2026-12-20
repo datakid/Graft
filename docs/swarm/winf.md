@@ -54,3 +54,10 @@ REQUEST: lead: boot_id is the boot time rounded to the nearest minute, hex. A bo
 REQUEST: lead: process_is_alive reads OpenProcess error 87 as process gone, error 5 as alive, every other error is an Err. Confirm.
 READY: winf/w9-process 8364e0a
 
+BLOCKED: W7 read-back — the plan reads the destination BCD by parsing `bcdedit /store <path> /enum all /v`, and no captured output of it is in the repo. For a store written onto another disk the device element may print a drive letter or `unknown` and never the disk and partition GUIDs that BootReadBack needs — need a real sample as fixtures/bcd/enum_all_v.txt (a winf-live step that runs bcdboot onto the scratch volume, then bcdedit /store ... /enum all /v, and uploads the text), or a decision to read the BCD hive directly
+BLOCKED: W7 register_firmware_entry — bcdboot /f UEFI already writes a firmware boot entry on the host, WINF-CONTRACT section 6 names bcdedit /copy or SetFirmwareEnvironmentVariableExW as the alternatives — need decision which call creates the entry, and whether the windows-2022 runner may change its firmware boot variables
+REQUEST: lead: confirm WinBootWriter inputs, LayoutPlan carries none of them. Constructor takes the destination ESP root, the destination Windows volume root and the source BCD path, the CLI supplies them from the mounted destination.
+REQUEST: lead: W6 adds windows 0.58.0 to crates/graft-winf/Cargo.toml per D-20, so Cargo.lock needs the new entries and R7 forbids me editing it. Regenerate Cargo.lock on main once winf/w6-snapshot carries the dependency, or tell me to commit the lock change with that branch.
+NOTE: W3e CI run 50648860054 on winf/w3e-errors, winf and winf-live and clippy-windows green incl. u_facts_01..06, test (windows-2022) red only for vector_gate_complete, E14 and the W3f privilege test.
+READY: winf/w7-boot 89fa510 notes only
+
