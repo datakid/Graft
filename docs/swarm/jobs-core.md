@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K16, then K17, then K18
+NOW: K18, then STANDBY
 
 | Job | Start here | Done when |
 |---|---|---|

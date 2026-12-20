@@ -145,7 +145,7 @@ pub fn write_partition_table<D: BlockDevice>(
     let sector = plan.sector_size as u64;
     let total_sectors = plan.destination_sectors;
 
-    let mut protective = Mbr::build_protective(total_sectors);
+    let mut protective = Mbr::build_protective();
     protective.resize(plan.sector_size as usize, 0);
     writer.write(device, 0, &protective)?;
 
