@@ -321,7 +321,8 @@ impl Drop for AutoMountGuard {
     }
 }
 
-const VOLUME_SECTOR_PROBE_BYTES: usize = 512;
+const VOLUME_SECTOR_PROBE_BYTES: usize = 4096;
+const VOLUME_SIGNATURE_WINDOW_BYTES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VolumeFlags {
@@ -371,7 +372,7 @@ fn first_sector_is_encrypted(device_path: &str) -> Result<bool, WinError> {
             "short read of the first volume sector",
         ));
     }
-    sector_is_bitlocker(&sector).map_err(|error| {
+    sector_is_bitlocker(&sector[..VOLUME_SIGNATURE_WINDOW_BYTES]).map_err(|error| {
         WinError::new(
             "ReadFile",
             ERROR_INVALID_DATA,

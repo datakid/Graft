@@ -13,8 +13,9 @@ fn serialised() -> MutexGuard<'static, ()> {
 }
 
 fn letter() -> String {
-    std::env::var("GRAFT_LIVE_VHD_LETTER")
-        .expect("GRAFT_LIVE_VHD_LETTER must name the drive letter of the formatted test VHD volume")
+    std::env::var("GRAFT_LIVE_VHD_SCRATCH_LETTER").expect(
+        "GRAFT_LIVE_VHD_SCRATCH_LETTER must name the drive letter of the formatted scratch VHD volume",
+    )
 }
 
 fn device_path() -> String {
@@ -121,12 +122,12 @@ fn u_flags_06_a_path_that_is_not_a_volume_is_refused_before_any_call() {
 }
 
 #[test]
-fn u_flags_07_the_test_vhd_is_not_a_storage_spaces_member() {
+fn u_flags_07_the_scratch_vhd_is_not_a_storage_spaces_member() {
     let _serial = serialised();
-    let index: u32 = std::env::var("GRAFT_LIVE_VHD_DISK")
-        .expect("GRAFT_LIVE_VHD_DISK must hold the disk index of the test VHD")
+    let index: u32 = std::env::var("GRAFT_LIVE_VHD_SCRATCH_DISK")
+        .expect("GRAFT_LIVE_VHD_SCRATCH_DISK must hold the disk index of the scratch VHD")
         .parse()
-        .expect("GRAFT_LIVE_VHD_DISK must be a number");
-    let identity = read_disk_identity(index).expect("read the test vhd");
+        .expect("GRAFT_LIVE_VHD_SCRATCH_DISK must be a number");
+    let identity = read_disk_identity(index).expect("read the scratch vhd");
     assert!(!identity.storage_spaces);
 }
