@@ -440,3 +440,137 @@ fn u_cli_resume_command_on_blank_demo_destination_is_refused() {
     assert_eq!(execute(&missing), EXIT_USAGE);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
+
+struct Output {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn graft(arguments: &[&str]) -> Output {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_graft"))
+        .args(arguments)
+        .output()
+        .unwrap();
+    Output {
+        code: output.status.code().unwrap(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+fn refusal_lines(output: &Output) -> Vec<&str> {
+    output
+        .stdout
+        .lines()
+        .filter(|line| line.contains("  REFUSAL  "))
+        .collect()
+}
+
+#[test]
+fn u_cli_refusal_r01_same_disk_exact_output() {
+    let output = graft(&[
+        "run",
+        "--source",
+        "0",
+        "--destination",
+        "0",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+    ]);
+    assert_eq!(output.code, 2);
+    assert_eq!(
+        refusal_lines(&output),
+        vec!["R01  REFUSAL   Same disk selected — source disk 0 and destination disk 0"]
+    );
+    assert!(output
+        .stdout
+        .contains("1 refusal(s), 2 warning(s), allowed: false\n"));
+    assert_eq!(output.stderr, "refused: no device was written\n");
+}
+
+#[test]
+fn u_cli_refusal_r18_wrong_serial_exact_output() {
+    let output = graft(&["run", "--confirm-serial", "WRONG"]);
+    assert_eq!(output.code, 2);
+    assert_eq!(
+        refusal_lines(&output),
+        vec![
+            "R18  REFUSAL   Destination identity changed — expected `WRONG`, found `DST-SYNTH-001`"
+        ]
+    );
+    assert!(output
+        .stdout
+        .contains("1 refusal(s), 2 warning(s), allowed: false\n"));
+    assert_eq!(output.stderr, "refused: no device was written\n");
+}
+
+#[test]
+fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
+    let directory = "C:\\graft-r17-exact";
+    let output = graft(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--evidence",
+        directory,
+    ]);
+    assert_eq!(output.code, 2);
+    assert_eq!(
+        refusal_lines(&output),
+        vec!["R17  REFUSAL   Evidence on a target disk"]
+    );
+    assert!(output
+        .stdout
+        .contains("1 refusal(s), 2 warning(s), allowed: false\n"));
+    assert_eq!(output.stderr, "refused: no device was written\n");
+    assert!(!std::path::Path::new(directory).exists());
+}
+
+#[test]
+fn u_cli_refusal_missing_serial_exact_message() {
+    let output = graft(&["run"]);
+    assert_eq!(output.code, 2);
+    assert_eq!(output.stdout, "");
+    assert_eq!(
+        output.stderr,
+        "refused: --confirm-serial <destination serial> is required\n"
+    );
+}
+
+#[test]
+fn u_cli_refusal_sweep_reaches_only_r01_r17_r18() {
+    let mut seen = std::collections::BTreeSet::new();
+    for source in ["0", "1", "2"] {
+        for destination in ["0", "1", "2"] {
+            for serial in ["DST-SYNTH-001", "WRONG"] {
+                for evidence in [None, Some("C:\\graft-sweep")] {
+                    let mut arguments = vec![
+                        "plan",
+                        "--source",
+                        source,
+                        "--destination",
+                        destination,
+                        "--confirm-serial",
+                        serial,
+                    ];
+                    if let Some(path) = evidence {
+                        arguments.push("--evidence");
+                        arguments.push(path);
+                    }
+                    let output = graft(&arguments);
+                    let lines = refusal_lines(&output);
+                    let expected_code = if lines.is_empty() { 0 } else { 2 };
+                    assert_eq!(output.code, expected_code, "{arguments:?}");
+                    for line in lines {
+                        seen.insert(line[..3].to_string());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        seen.into_iter().collect::<Vec<_>>(),
+        vec!["R01".to_string(), "R17".to_string(), "R18".to_string()]
+    );
+}
