@@ -1,0 +1,201 @@
+use crate::assemble::{assemble_disks, VolumeRecord};
+use crate::disk::{enumerate_disk_identities, parsed, query};
+use crate::error::WinError;
+use crate::ffi::last_error;
+use crate::parse::{
+    drive_root, parse_multi_sz, parse_volume_extents, wide_returned, wide_until_nul, ParseError,
+    VolumeExtent,
+};
+use crate::volume::{
+    enumerate_volume_paths, normalise_volume_path, open_device, read_volume_flags,
+};
+use graft_core::DiskFacts;
+use std::ptr;
+use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_MORE_DATA};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNamesForVolumeNameW,
+    IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+};
+use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
+
+const DIRECTORY_CHARS: usize = 1024;
+const VOLUME_NAME_CHARS: usize = 64;
+const VOLUME_TEXT_CHARS: usize = 261;
+const PATH_NAMES_CHARS: usize = 1024;
+const EXTENTS_CAPACITY: usize = 65536;
+
+fn invalid(api: &'static str, error: ParseError) -> WinError {
+    WinError::new(api, ERROR_INVALID_DATA, error.to_string())
+}
+
+fn to_wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn volume_root(guid_path: &str) -> String {
+    format!("{}\\", guid_path.trim_end_matches('\\'))
+}
+
+fn system_directory() -> Result<String, WinError> {
+    let mut buffer = [0u16; DIRECTORY_CHARS];
+    let returned = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), DIRECTORY_CHARS as u32) };
+    if returned == 0 {
+        return Err(WinError::new(
+            "GetSystemDirectoryW",
+            last_error(),
+            "system directory",
+        ));
+    }
+    wide_returned(&buffer, returned, "system directory")
+        .map_err(|error| invalid("GetSystemDirectoryW", error))
+}
+
+fn windows_directory() -> Result<String, WinError> {
+    let mut buffer = [0u16; DIRECTORY_CHARS];
+    let returned = unsafe { GetWindowsDirectoryW(buffer.as_mut_ptr(), DIRECTORY_CHARS as u32) };
+    if returned == 0 {
+        return Err(WinError::new(
+            "GetWindowsDirectoryW",
+            last_error(),
+            "windows directory",
+        ));
+    }
+    wide_returned(&buffer, returned, "windows directory")
+        .map_err(|error| invalid("GetWindowsDirectoryW", error))
+}
+
+fn volume_of_directory(directory: &str) -> Result<String, WinError> {
+    let root = drive_root(directory)
+        .map_err(|error| invalid("GetVolumeNameForVolumeMountPointW", error))?;
+    let wide_root = to_wide(&root);
+    let mut buffer = [0u16; VOLUME_NAME_CHARS];
+    let done = unsafe {
+        GetVolumeNameForVolumeMountPointW(
+            wide_root.as_ptr(),
+            buffer.as_mut_ptr(),
+            VOLUME_NAME_CHARS as u32,
+        )
+    };
+    if done == 0 {
+        return Err(WinError::new(
+            "GetVolumeNameForVolumeMountPointW",
+            last_error(),
+            root,
+        ));
+    }
+    wide_until_nul(&buffer, "volume name")
+        .map_err(|error| invalid("GetVolumeNameForVolumeMountPointW", error))
+}
+
+fn label_and_file_system(guid_path: &str) -> Result<(String, String), WinError> {
+    let root = to_wide(&volume_root(guid_path));
+    let mut label = [0u16; VOLUME_TEXT_CHARS];
+    let mut file_system = [0u16; VOLUME_TEXT_CHARS];
+    let done = unsafe {
+        GetVolumeInformationW(
+            root.as_ptr(),
+            label.as_mut_ptr(),
+            VOLUME_TEXT_CHARS as u32,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            file_system.as_mut_ptr(),
+            VOLUME_TEXT_CHARS as u32,
+        )
+    };
+    if done == 0 {
+        return Err(WinError::new(
+            "GetVolumeInformationW",
+            last_error(),
+            guid_path,
+        ));
+    }
+    Ok((
+        wide_until_nul(&label, "volume label")
+            .map_err(|error| invalid("GetVolumeInformationW", error))?,
+        wide_until_nul(&file_system, "file system name")
+            .map_err(|error| invalid("GetVolumeInformationW", error))?,
+    ))
+}
+
+fn first_mount_point(guid_path: &str) -> Result<Option<String>, WinError> {
+    let name = to_wide(&volume_root(guid_path));
+    let mut capacity = PATH_NAMES_CHARS;
+    for _ in 0..2 {
+        let mut buffer = vec![0u16; capacity];
+        let mut needed = 0u32;
+        let done = unsafe {
+            GetVolumePathNamesForVolumeNameW(
+                name.as_ptr(),
+                buffer.as_mut_ptr(),
+                capacity as u32,
+                &mut needed,
+            )
+        };
+        if done != 0 {
+            let names = parse_multi_sz(&buffer)
+                .map_err(|error| invalid("GetVolumePathNamesForVolumeNameW", error))?;
+            return Ok(names.into_iter().next());
+        }
+        let code = last_error();
+        if code != ERROR_MORE_DATA || needed as usize <= capacity {
+            return Err(WinError::new(
+                "GetVolumePathNamesForVolumeNameW",
+                code,
+                guid_path,
+            ));
+        }
+        capacity = needed as usize;
+    }
+    Err(WinError::new(
+        "GetVolumePathNamesForVolumeNameW",
+        ERROR_MORE_DATA,
+        guid_path,
+    ))
+}
+
+fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
+    let device = normalise_volume_path(guid_path)?;
+    let handle = open_device(&device, 0)?;
+    let raw = query::<()>(
+        &handle,
+        IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+        None,
+        EXTENTS_CAPACITY,
+        "IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS",
+    )?;
+    parsed(
+        "IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS",
+        parse_volume_extents(&raw),
+    )
+}
+
+fn volume_record(guid_path: &str) -> Result<VolumeRecord, WinError> {
+    let (label, fs) = label_and_file_system(guid_path)?;
+    let flags = read_volume_flags(guid_path)?;
+    Ok(VolumeRecord {
+        guid_path: guid_path.to_string(),
+        mount_point: first_mount_point(guid_path)?,
+        label,
+        fs,
+        encrypted: flags.encrypted,
+        page_file: flags.page_file,
+        hibernation_file: flags.hibernation_file,
+        extents: volume_extents(guid_path)?,
+    })
+}
+
+pub fn enumerate_disk_facts() -> Result<Vec<DiskFacts>, WinError> {
+    let disks: Vec<DiskFacts> = enumerate_disk_identities()?
+        .iter()
+        .map(|identity| identity.facts())
+        .collect();
+    let mut volumes = Vec::new();
+    for path in enumerate_volume_paths()? {
+        volumes.push(volume_record(&path)?);
+    }
+    let system = volume_of_directory(&system_directory()?)?;
+    let windows = volume_of_directory(&windows_directory()?)?;
+    assemble_disks(disks, &volumes, &system, &windows)
+        .map_err(|error| WinError::new("assemble_disks", ERROR_INVALID_DATA, error.to_string()))
+}

@@ -64,6 +64,11 @@ pub const STORAGE_SPACES_PARTITION_TYPE: Guid = Guid::from_bytes([
     0x8F, 0xAF, 0x5C, 0xE7, 0x80, 0xF6, 0xEE, 0x4C, 0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D,
 ]);
 
+pub const VOLUME_DISK_EXTENTS_HEADER_BYTES: usize = 8;
+pub const DISK_EXTENT_BYTES: usize = 24;
+pub const DISK_EXTENT_START_OFFSET: usize = 8;
+pub const DISK_EXTENT_LENGTH_OFFSET: usize = 16;
+
 pub const BITLOCKER_SIGNATURE: [u8; 8] = *b"-FVE-FS-";
 pub const BITLOCKER_SIGNATURE_OFFSET: usize = 3;
 
@@ -395,6 +400,109 @@ pub fn parse_predict_failure(buffer: &[u8]) -> Result<bool, ParseError> {
         });
     }
     Ok(u32_at(buffer, 0, "predict failure")? != 0)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VolumeExtent {
+    pub disk_number: u32,
+    pub offset_bytes: u64,
+    pub len_bytes: u64,
+}
+
+pub fn parse_volume_extents(buffer: &[u8]) -> Result<Vec<VolumeExtent>, ParseError> {
+    let count = u32_at(buffer, 0, "volume extent count")? as usize;
+    let total = count
+        .checked_mul(DISK_EXTENT_BYTES)
+        .and_then(|bytes| bytes.checked_add(VOLUME_DISK_EXTENTS_HEADER_BYTES))
+        .ok_or(ParseError::Invalid {
+            what: "volume extent count",
+            value: count as u64,
+        })?;
+    if buffer.len() < total {
+        return Err(ParseError::TooShort {
+            what: "volume extents",
+            needed: total,
+            have: buffer.len(),
+        });
+    }
+    let mut extents = Vec::with_capacity(count);
+    for position in 0..count {
+        let base = VOLUME_DISK_EXTENTS_HEADER_BYTES + position * DISK_EXTENT_BYTES;
+        extents.push(VolumeExtent {
+            disk_number: u32_at(buffer, base, "extent disk number")?,
+            offset_bytes: non_negative(
+                i64_at(buffer, base + DISK_EXTENT_START_OFFSET, "extent start")?,
+                "extent start",
+            )?,
+            len_bytes: non_negative(
+                i64_at(buffer, base + DISK_EXTENT_LENGTH_OFFSET, "extent length")?,
+                "extent length",
+            )?,
+        });
+    }
+    Ok(extents)
+}
+
+pub fn parse_multi_sz(buffer: &[u16]) -> Result<Vec<String>, ParseError> {
+    let mut strings = Vec::new();
+    let mut start = 0usize;
+    loop {
+        let Some(relative) = buffer
+            .get(start..)
+            .and_then(|rest| rest.iter().position(|&unit| unit == 0))
+        else {
+            return Err(ParseError::Unterminated {
+                what: "multi string",
+            });
+        };
+        if relative == 0 {
+            return Ok(strings);
+        }
+        let end = start + relative;
+        let text = String::from_utf16(&buffer[start..end]).map_err(|_| ParseError::NotText {
+            what: "multi string",
+        })?;
+        strings.push(text);
+        start = end + 1;
+    }
+}
+
+pub fn wide_until_nul(buffer: &[u16], what: &'static str) -> Result<String, ParseError> {
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .ok_or(ParseError::Unterminated { what })?;
+    String::from_utf16(&buffer[..end]).map_err(|_| ParseError::NotText { what })
+}
+
+pub fn wide_returned(
+    buffer: &[u16],
+    returned: u32,
+    what: &'static str,
+) -> Result<String, ParseError> {
+    let count = returned as usize;
+    if count == 0 {
+        return Err(ParseError::Invalid { what, value: 0 });
+    }
+    if count >= buffer.len() {
+        return Err(ParseError::TooShort {
+            what,
+            needed: count.saturating_add(1),
+            have: buffer.len(),
+        });
+    }
+    String::from_utf16(&buffer[..count]).map_err(|_| ParseError::NotText { what })
+}
+
+pub fn drive_root(path: &str) -> Result<String, ParseError> {
+    let bytes = path.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes[2] != b'\\' {
+        return Err(ParseError::Invalid {
+            what: "directory path",
+            value: path.len() as u64,
+        });
+    }
+    Ok(format!("{}:\\", bytes[0] as char))
 }
 
 pub fn layout_has_storage_spaces_member(layout: &DriveLayout) -> bool {

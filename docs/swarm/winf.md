@@ -35,3 +35,11 @@ READY: winf/w3b-facts 664596a STACKED winf/w2-rework
 DONE: W4c
 READY: winf/w4c-vhd f48da2b STACKED winf/w3b-facts
 READY: winf/w4c-vhd 095d799 STACKED winf/w3b-facts
+DONE: W3c
+READY: winf/w3c-scratch 5bd674e
+DONE: W3b system_flag, boot_flag and volumes
+BLOCKED: W3d enumerate_disk_facts returns Err for the whole host when GetVolumeInformationW or the extents IOCTL fails on one volume (an empty optical drive, a RAW volume, a locked BitLocker volume) — need decision: skip those volume kinds or keep Err
+REQUEST: lead: confirm W3d choices, system_flag is the disk of the volume of GetSystemDirectoryW, boot_flag the disk of the volume of GetWindowsDirectoryW, a volume with several extents becomes one VolumeFacts per extent, the mount point is the first name GetVolumePathNamesForVolumeNameW returns
+READY: winf/w3d-facts 8b0fb5d STACKED winf/w3c-scratch
+BLOCKED: W3d D-11 on a real OS volume — winf-live run 50618266571, GetFileAttributesW on the active pagefile.sys returns error 32 (sharing violation), so read_volume_flags and enumerate_disk_facts fail on every host with a page file, u_facts_01..06 fail on it — need decision: treat error 32 as present (the file exists and the system holds it open), or probe with FindFirstFileW, which lists in-use files
+REQUEST: lead: winf-live run 50617708755 on winf/w3c-scratch is green, u_lock_01 passes with the scratch volume, device, flags and lock tests all pass

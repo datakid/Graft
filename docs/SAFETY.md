@@ -110,6 +110,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/align.rs` | Aligned allocation and slice views | Layout mismatch on free, view longer than the allocation | 4 |
 | `graft-winf/src/handle.rs` | Raw handle close, 10 of the 12 blocks are in its tests | Double close, use after close | 12 |
 | `graft-winf/src/privilege.rs` | Token query and adjustment | Privilege not restored, wrong token access mask | 6 |
+| `graft-winf/src/enumerate.rs` | System and Windows directory lookup, volume name, label, file system and mount point queries | Wrong volume attributed to a disk, a truncated name or buffer trusted, a failed call treated as empty | 5 |
 | `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent | 8 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
 | `graft-winf/src/device.rs` | Positioned reads, writes and flush on the physical handle, 1 of the 4 blocks is in a live test | Transfer length passed to the driver larger than the aligned scratch buffer, write through a source handle | 4 |

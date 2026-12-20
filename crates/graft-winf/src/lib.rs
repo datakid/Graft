@@ -1,10 +1,13 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod align;
+pub mod assemble;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
 pub mod disk;
+#[cfg(windows)]
+pub mod enumerate;
 pub mod error;
 #[cfg(windows)]
 mod ffi;
@@ -26,6 +29,8 @@ pub use device::open_destination_vhd;
 pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
 #[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
+#[cfg(windows)]
+pub use enumerate::enumerate_disk_facts;
 pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
