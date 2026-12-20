@@ -280,13 +280,24 @@ mod tests {
 
     #[test]
     fn u_evid_retry_does_not_retry_other_errors() {
-        let mut calls = 0;
-        let result = retry_permission_denied(40, Duration::ZERO, &mut || {
-            calls += 1;
-            Err(Error::from(ErrorKind::NotFound))
-        });
-        assert_eq!(result.unwrap_err().kind(), ErrorKind::NotFound);
-        assert_eq!(calls, 1);
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::AlreadyExists,
+            ErrorKind::InvalidInput,
+            ErrorKind::InvalidData,
+            ErrorKind::Other,
+            ErrorKind::TimedOut,
+            ErrorKind::Interrupted,
+            ErrorKind::WouldBlock,
+        ] {
+            let mut calls = 0;
+            let result = retry_permission_denied(40, Duration::ZERO, &mut || {
+                calls += 1;
+                Err(Error::from(kind))
+            });
+            assert_eq!(result.unwrap_err().kind(), kind);
+            assert_eq!(calls, 1, "{kind:?}");
+        }
     }
 
     #[test]

@@ -574,3 +574,137 @@ fn u_cli_refusal_sweep_reaches_only_r01_r17_r18() {
         vec!["R01".to_string(), "R17".to_string(), "R18".to_string()]
     );
 }
+
+fn lock_scratch(tag: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("graft-cli-lock-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("cli-run")).unwrap();
+    directory
+}
+
+#[cfg(unix)]
+fn run_options(directory: &std::path::Path) -> graft_cli::Options {
+    parse(&args(&[
+        "run",
+        "--confirm-serial",
+        &demo_serial(),
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_run_takes_the_lock_and_releases_it() {
+    let directory = lock_scratch("takes");
+    let lock_path = directory.join("cli-run").join("run.lock");
+    let options = run_options(&directory);
+    let worker = std::thread::spawn(move || execute(&options));
+    let mut observed = None;
+    let journal_path = directory.join("cli-run").join("journal.tsv");
+    while !worker.is_finished() {
+        let journal = std::fs::read_to_string(&journal_path).unwrap_or_default();
+        if journal.contains("Copy") {
+            observed = Some(std::fs::read_to_string(&lock_path));
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let code = worker.join().unwrap();
+    let text = observed
+        .expect("the run never reached the copy phase")
+        .expect("the lock was not held while the copy phase ran");
+    assert!(
+        text.starts_with(&format!("pid {}\n", std::process::id())),
+        "{text}"
+    );
+    assert_ne!(code, graft_cli::EXIT_USAGE);
+    assert_ne!(code, EXIT_REFUSED);
+    assert!(!lock_path.exists(), "lock not released after the run");
+    assert!(directory.join("cli-run").join("journal.tsv").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_run_refuses_when_the_lock_is_held() {
+    let directory = lock_scratch("held");
+    let lock_path = directory.join("cli-run").join("run.lock");
+    let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
+    let before = std::fs::read_to_string(&lock_path).unwrap();
+    let options = run_options(&directory);
+    assert!(decide(&options).has(graft_core::policy::Code::R19));
+    assert_eq!(execute(&options), EXIT_REFUSED);
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), before);
+    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    drop(held);
+    assert!(!lock_path.exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_run_refuses_a_stale_lock_without_reclaiming_it() {
+    let directory = lock_scratch("stale");
+    let lock_path = directory.join("cli-run").join("run.lock");
+    let stale = "pid 4194303\nboot_id some-other-boot\n";
+    std::fs::write(&lock_path, stale).unwrap();
+    let options = run_options(&directory);
+    assert_eq!(execute(&options), EXIT_REFUSED);
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), stale);
+    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_gate_receives_the_real_lock_state() {
+    let mut state = interrupted_at("lockstate", Phase::Copy, Boundary::Enter);
+    let lock_path = std::path::Path::new(&state.journal_path).with_file_name("run.lock");
+    let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
+    let before = state.destination.stats();
+    let code = resume_with(
+        &state.journal_path,
+        &demo_serial(),
+        &mut state.destination,
+        &state.plan,
+    );
+    assert_eq!(code, EXIT_REFUSED);
+    assert_eq!(state.destination.stats(), before);
+    assert!(lock_path.exists());
+    drop(held);
+    assert!(!lock_path.exists());
+    let code = resume_with(
+        &state.journal_path,
+        &demo_serial(),
+        &mut state.destination,
+        &state.plan,
+    );
+    assert_eq!(code, EXIT_PASS);
+    assert!(!lock_path.exists(), "resume did not release the lock");
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_platform_lock_round_trip_reports_this_process() {
+    use graft_engine::lock::LockState;
+    let directory = lock_scratch("platform");
+    let lock_path = directory.join("cli-run").join("run.lock");
+    assert_eq!(
+        graft_cli::platform::inspect_run_lock(&lock_path).unwrap(),
+        LockState::Free
+    );
+    let lock = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
+    match graft_cli::platform::inspect_run_lock(&lock_path).unwrap() {
+        LockState::Held(holder) => assert_eq!(holder.pid, std::process::id()),
+        other => panic!("expected Held, got {other:?}"),
+    }
+    assert!(graft_cli::platform::acquire_run_lock(&lock_path).is_err());
+    drop(lock);
+    assert_eq!(
+        graft_cli::platform::inspect_run_lock(&lock_path).unwrap(),
+        LockState::Free
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
