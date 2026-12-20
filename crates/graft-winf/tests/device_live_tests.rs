@@ -22,6 +22,13 @@ fn index() -> u32 {
         .expect("GRAFT_LIVE_VHD_DISK must be a disk index")
 }
 
+fn disposable() -> u32 {
+    std::env::var("GRAFT_LIVE_VHD_DISPOSABLE_DISK")
+        .expect("GRAFT_LIVE_VHD_DISPOSABLE_DISK must be set by the live job")
+        .parse()
+        .expect("GRAFT_LIVE_VHD_DISPOSABLE_DISK must be a disk index")
+}
+
 fn bytes() -> u64 {
     std::env::var("GRAFT_LIVE_VHD_BYTES")
         .expect("GRAFT_LIVE_VHD_BYTES must be set by the live job")
@@ -30,7 +37,7 @@ fn bytes() -> u64 {
 }
 
 fn open_vhd() -> WinDisk {
-    open_destination_vhd(index(), bytes()).expect("open the destination")
+    open_destination_vhd(disposable(), bytes()).expect("open the destination")
 }
 
 fn pattern(len: usize, seed: u8) -> Vec<u8> {
@@ -51,7 +58,7 @@ fn u_io_01_aligned_multi_chunk_write_then_read_round_trips_through_a_second_hand
     destination.write_at(offset, &data).expect("write");
     destination.flush().expect("flush");
 
-    let mut source = open_source(index()).expect("open the source");
+    let mut source = open_source(disposable()).expect("open the source");
     let mut back = vec![0u8; len];
     source.read_at(offset, &mut back).expect("read");
     assert!(back == data);
@@ -163,7 +170,7 @@ fn u_io_vhd_open_refuses_a_capacity_that_is_not_the_exact_size() {
 fn u_io_vhd_open_succeeds_on_the_file_backed_virtual_disk() {
     let _serial = serialised();
     let _destination = open_vhd();
-    let identity = read_disk_identity(index()).expect("read the test vhd");
+    let identity = read_disk_identity(disposable()).expect("read the disposable vhd");
     assert_eq!(identity.bus_raw, 15);
     assert_eq!(identity.capacity_bytes, bytes());
 }
