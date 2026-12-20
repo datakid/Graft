@@ -90,3 +90,4 @@ S2 Win32 calls, failure value and WinError context (api, code, context) as of ma
 | GetExitCodeProcess | process.rs | 0 | GetLastError, "process <pid>"; exit code 259 is alive |
 | GetTickCount64, GetSystemTimeAsFileTime | process.rs | cannot fail | none; uptime longer than the clock is ERROR_INVALID_DATA |
 | CloseHandle | handle.rs | 0 | GetLastError, "handle close" |
+READY: winf/standby-s3 7e879c2 notes only, S2
