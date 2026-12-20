@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use graft_core::error::GraftError;
 use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
     VolumeFacts,
@@ -7,7 +8,7 @@ use graft_core::facts::{
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::policy::{evaluate, Decision, Request};
-use graft_engine::device::CancelToken;
+use graft_engine::device::{BlockDevice, CancelToken};
 use graft_engine::evidence::Evidence;
 use graft_engine::mock::MockDevice;
 use graft_engine::run;
@@ -428,6 +429,29 @@ fn resume_command(options: &Options) -> i32 {
             return EXIT_USAGE;
         }
     };
+    let plan = match plan_for(options) {
+        Ok(plan) => plan,
+        Err(error) => {
+            eprintln!("refused: {error}");
+            return EXIT_REFUSED;
+        }
+    };
+    let destination_facts = destination_for(options);
+    let mut destination = MockDevice::new(
+        "destination",
+        &destination_facts.serial,
+        plan.destination_sectors * plan.sector_size as u64,
+        plan.sector_size,
+    );
+    resume_with(journal_path, serial, &mut destination, &plan)
+}
+
+pub fn resume_with<D: BlockDevice>(
+    journal_path: &str,
+    typed_serial: &str,
+    destination: &mut D,
+    plan: &LayoutPlan,
+) -> i32 {
     let text = match std::fs::read_to_string(journal_path) {
         Ok(value) => value,
         Err(error) => {
@@ -442,10 +466,51 @@ fn resume_command(options: &Options) -> i32 {
             return EXIT_ABORTED;
         }
     };
-    match graft_engine::runner::classify_resume(&journal, serial, serial) {
+    let class = match graft_engine::runner::classify_journal(&journal) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("journal unreadable: {error}");
+            return EXIT_ABORTED;
+        }
+    };
+    if class == graft_engine::runner::RunClass::Complete {
+        let verdict_path = std::path::Path::new(journal_path).with_file_name("verdict.txt");
+        let verdict_text = match std::fs::read_to_string(&verdict_path) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("cannot read {}: {error}", verdict_path.display());
+                return EXIT_ABORTED;
+            }
+        };
+        return match graft_engine::runner::recorded_verdict_text(&journal, &verdict_text) {
+            Ok(verdict) => {
+                println!(
+                    "run already complete; recorded verdict {}",
+                    verdict.as_str()
+                );
+                verdict.exit_code()
+            }
+            Err(error) => {
+                eprintln!("recorded verdict unreadable: {error}");
+                EXIT_ABORTED
+            }
+        };
+    }
+    if !destination.info().serial.eq_ignore_ascii_case(typed_serial) {
+        eprintln!(
+            "resume refused: typed serial {typed_serial} does not match destination {}",
+            destination.info().serial
+        );
+        return EXIT_REFUSED;
+    }
+    match graft_engine::runner::resume_gate(&journal, destination, plan) {
         Ok(phase) => {
             println!("resume permitted from phase {}", phase.as_str());
             EXIT_PASS
+        }
+        Err(GraftError::JournalCorrupt(message)) => {
+            eprintln!("journal unreadable: {message}");
+            EXIT_ABORTED
         }
         Err(error) => {
             eprintln!("resume refused: {error}");
@@ -500,6 +565,7 @@ fn execute_run(options: &Options) -> i32 {
         chunk_bytes: graft_engine::CHUNK_BYTES,
         seed,
         evidence_dir: options.evidence.clone().map(std::path::PathBuf::from),
+        failpoint: None,
         windows_build: source_facts.windows_build,
     };
     let store = match &config.evidence_dir {
@@ -601,6 +667,7 @@ pub fn selfcheck() -> String {
             chunk_bytes: graft_engine::CHUNK_BYTES,
             seed,
             evidence_dir: None,
+            failpoint: None,
             windows_build: source.windows_build,
         };
         match run(
