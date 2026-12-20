@@ -2507,3 +2507,264 @@ fn u_evid_atomic_failed_rename_leaves_no_temp_file() {
     assert!(target.join("occupant").exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+type MatrixCell = (
+    Option<Verdict>,
+    graft_core::journal::Journal,
+    bool,
+    Option<String>,
+);
+
+fn matrix_cell(
+    tag: &str,
+    source_fault: MockFault,
+    destination_fault: MockFault,
+    failpoint: Option<graft_engine::runner::Failpoint>,
+) -> MatrixCell {
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
+    let mut source =
+        MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512).with_fault(source_fault);
+    source.fill(0x41);
+    let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+        .with_fault(destination_fault);
+    let mut settings = config();
+    settings.failpoint = failpoint;
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+    );
+    let text = std::fs::read_to_string(store.root().join("journal.tsv")).unwrap();
+    let journal = graft_core::journal::Journal::parse(&text).unwrap();
+    let verdict = result.as_ref().ok().map(|report| report.verdict);
+    let in_memory_valid = match &result {
+        Ok(report) => report.journal.render() == journal.render() && report.journal.state().is_ok(),
+        Err(_) => true,
+    };
+    let recorded = std::fs::read_to_string(store.root().join("verdict.txt"))
+        .ok()
+        .map(|text| text.lines().next().unwrap_or("").to_string());
+    let _ = std::fs::remove_dir_all(&directory);
+    (verdict, journal, in_memory_valid, recorded)
+}
+
+fn assert_cell_is_never_pass(tag: &str, cell: MatrixCell) {
+    let (verdict, journal, in_memory_valid, recorded) = cell;
+    assert_ne!(recorded.as_deref(), Some("PASS"), "{tag} recorded PASS");
+    if let Some(returned) = verdict {
+        assert_eq!(recorded.as_deref(), Some(returned.as_str()), "{tag}");
+    }
+    assert_ne!(verdict, Some(Verdict::Pass), "{tag} passed");
+    assert!(in_memory_valid, "{tag} report journal differs from disk");
+    let state = journal
+        .state()
+        .unwrap_or_else(|error| panic!("{tag} {error:?}"));
+    assert!(!state.complete, "{tag} journal says complete");
+    assert!(
+        graft_engine::runner::classify_journal(&journal).is_ok(),
+        "{tag} journal is not classifiable"
+    );
+}
+
+type Expected = (Option<Verdict>, Option<&'static str>);
+
+const ABORT_RECORDED: Expected = (None, Some("ABORTED"));
+const ABORT_UNRECORDED: Expected = (None, None);
+const ABORT_INCOMPLETE: Expected = (None, Some("INCOMPLETE"));
+const UNTOUCHED: Expected = (Some(Verdict::Incomplete), Some("INCOMPLETE"));
+const CAUGHT_FAIL: Expected = (Some(Verdict::Fail), Some("FAIL"));
+
+fn check_matrix(
+    side: &str,
+    cells: Vec<(&str, u64, MockFault, Expected)>,
+    source_side: bool,
+) -> usize {
+    let mut count = 0;
+    for (kind, point, fault, expected) in cells {
+        let tag = format!("matrix-{side}-{kind}-{point}");
+        let (source_fault, destination_fault) = if source_side {
+            (fault, MockFault::None)
+        } else {
+            (MockFault::None, fault)
+        };
+        let cell = matrix_cell(&tag, source_fault, destination_fault, None);
+        assert_eq!((cell.0, cell.3.as_deref()), expected, "{tag}");
+        assert_cell_is_never_pass(&tag, cell);
+        count += 1;
+    }
+    count
+}
+
+#[test]
+fn u_res_every_destination_fault_has_its_pinned_outcome_and_journal_stays_valid() {
+    let mib = 1024 * 1024u64;
+    let last = 128 * mib - 512;
+    let points = [0, 450, 512, mib, 20 * mib, 60 * mib, 127 * mib, last];
+    let short_write = [
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        UNTOUCHED,
+    ];
+    let fail_writes = [ABORT_RECORDED; 8];
+    let bit_flip = [
+        UNTOUCHED,
+        UNTOUCHED,
+        ABORT_UNRECORDED,
+        CAUGHT_FAIL,
+        CAUGHT_FAIL,
+        CAUGHT_FAIL,
+        UNTOUCHED,
+        UNTOUCHED,
+    ];
+    let read_error = [
+        UNTOUCHED,
+        UNTOUCHED,
+        ABORT_UNRECORDED,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        UNTOUCHED,
+        UNTOUCHED,
+    ];
+    let short_read = [
+        ABORT_UNRECORDED,
+        ABORT_UNRECORDED,
+        ABORT_UNRECORDED,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        UNTOUCHED,
+        UNTOUCHED,
+    ];
+    let mut cells: Vec<(&str, u64, MockFault, Expected)> = Vec::new();
+    for (index, point) in points.iter().copied().enumerate() {
+        cells.push((
+            "short-write",
+            point,
+            MockFault::ShortWriteAfter(point),
+            short_write[index],
+        ));
+        cells.push((
+            "fail-writes",
+            point,
+            MockFault::FailAllWritesAfter(point),
+            fail_writes[index],
+        ));
+        cells.push((
+            "bit-flip",
+            point,
+            MockFault::BitFlipAt(point),
+            bit_flip[index],
+        ));
+        cells.push((
+            "read-error",
+            point,
+            MockFault::ReadErrorAt(point),
+            read_error[index],
+        ));
+        cells.push((
+            "short-read",
+            point,
+            MockFault::ShortReadAfter(point),
+            short_read[index],
+        ));
+    }
+    for (written, expected) in [
+        (0, ABORT_RECORDED),
+        (512, ABORT_RECORDED),
+        (3 * mib, ABORT_RECORDED),
+        (40 * mib, ABORT_RECORDED),
+        (100 * mib, UNTOUCHED),
+    ] {
+        cells.push((
+            "disconnect",
+            written,
+            MockFault::DisconnectAfter(written),
+            expected,
+        ));
+    }
+    assert_eq!(check_matrix("dst", cells, false), 45);
+}
+
+#[test]
+fn u_res_every_source_fault_has_its_pinned_outcome_and_journal_stays_valid() {
+    let mib = 1024 * 1024u64;
+    let points = [0, 512, mib, 20 * mib, 63 * mib, 64 * mib - 512];
+    let read_error = [
+        UNTOUCHED,
+        UNTOUCHED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        UNTOUCHED,
+    ];
+    let short_read = [
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        ABORT_RECORDED,
+        UNTOUCHED,
+        UNTOUCHED,
+    ];
+    let mut cells: Vec<(&str, u64, MockFault, Expected)> = Vec::new();
+    for (index, point) in points.iter().copied().enumerate() {
+        cells.push((
+            "read-error",
+            point,
+            MockFault::ReadErrorAt(point),
+            read_error[index],
+        ));
+        cells.push((
+            "short-read",
+            point,
+            MockFault::ShortReadAfter(point),
+            short_read[index],
+        ));
+    }
+    assert_eq!(check_matrix("src", cells, true), 12);
+}
+
+#[test]
+fn u_res_cancel_at_every_phase_boundary_never_passes_and_journal_stays_valid() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let phases = [
+        Phase::Preflight,
+        Phase::Plan,
+        Phase::Confirm,
+        Phase::LockDestination,
+        Phase::PartitionTable,
+        Phase::Copy,
+        Phase::Flush,
+        Phase::Verify,
+        Phase::BootConfig,
+        Phase::Report,
+    ];
+    let mut cells = 0;
+    for phase in phases {
+        for boundary in [Boundary::Enter, Boundary::Exit] {
+            let tag = format!("matrix-cancel-{}-{:?}", phase.as_str(), boundary);
+            let cell = matrix_cell(
+                &tag,
+                MockFault::None,
+                MockFault::None,
+                Some(Failpoint { phase, boundary }),
+            );
+            assert_eq!(cell.0, None, "{tag} returned a verdict");
+            assert_cell_is_never_pass(&tag, cell);
+            cells += 1;
+        }
+    }
+    assert_eq!(cells, 20);
+}
