@@ -126,6 +126,19 @@ Baseline before every row: audit 14 of 14 pass.
 
 Equivalent: persisting the journal inside `Stage::destroyed` is also done by the `close` that follows it with no code between, so removing the first write changes nothing observable.
 
+## Core geometry and GPT names
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| N1 | protective MBR size field 0 | `crates/graft-core/src/mbr.rs` | `t_gpt_15`, `u_gpt_protective_mbr_matches_windows_vector`, `u_gpt_sweep_protective_mbr_sizes` |
+| N2 | reserved sectors `1 +` instead of `2 +` entry sectors | `crates/graft-core/src/layout.rs` | five plan tests |
+| N3 | backup entries LBA one sector too early | `crates/graft-core/src/layout.rs` | eleven engine and core tests |
+| N4 | GPT name decoded lossily | `crates/graft-core/src/gpt.rs` | `u_gpt_entry_name_rejects_unpaired_surrogates` |
+| N6 | writable table range fixed at 33 sectors | `crates/graft-core/src/layout.rs` | `u_plan_4096_geometry_matches_sgdisk_vector` |
+| N7 | entry sector count fixed to 512 byte sectors | `crates/graft-core/src/layout.rs` | `u_plan_4096_geometry_matches_sgdisk_vector`, `u_plan_gpt_geometry_by_sector_size` |
+
+Survived, open as K13: N5 FAT region `>` to `>=` total sectors, N8 the `total_sectors != 0` guard removed. The FAT32 geometry boundary has no test.
+
 ## Open
 
 | Id | Gap | Owner |

@@ -142,9 +142,8 @@ jobs:
         run: bash scripts/ci-run.sh "winf live" cargo test -p graft-winf --locked --features live-vhd --no-fail-fast -- --test-threads=1
 
   clippy-windows:
-    name: clippy-windows (non-blocking until W2 is DONE)
+    name: clippy-windows (windows-2022)
     runs-on: windows-2022
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
@@ -228,9 +227,8 @@ jobs:
           ! echo "$OUT" | grep -qE '^verdict +PASS'
 
   traceability:
-    name: traceability (non-blocking until K7 and E7 are DONE)
+    name: traceability (every plan id has one t_ test)
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
