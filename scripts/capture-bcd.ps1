@@ -24,19 +24,28 @@ Note ("os: " + (Get-CimInstance Win32_OperatingSystem).Caption)
 $vhd = Join-Path $work 'graft-bcd-capture.vhd'
 $lines = @(
     "create vdisk file=`"$vhd`" maximum=256 type=expandable",
-    'select vdisk file="' + $vhd + '"',
-    'attach vdisk',
-    'convert gpt',
-    'create partition efi size=100',
-    'format fs=fat32 quick label=GRAFTESP',
-    'assign letter=T'
+    "select vdisk file=`"$vhd`"",
+    'attach vdisk'
 )
 $script = Join-Path $work 'diskpart-bcd-capture.txt'
 Set-Content -Path $script -Value $lines -Encoding ascii
-diskpart /s $script
+$dpOut = Join-Path $Out 'diskpart.txt'
+cmd /c "diskpart /s `"$script`" > `"$dpOut`" 2>&1"
 Note "diskpart: exit $LASTEXITCODE"
+$disk = Get-DiskImage -ImagePath $vhd | Get-Disk
+Note ("esp disk before: number={0} style={1} bus={2}" -f $disk.Number, $disk.PartitionStyle, $disk.BusType)
+try {
+    Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+    $esp = New-Partition -DiskNumber $disk.Number -Size 100MB -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+    Format-Volume -Partition $esp -FileSystem FAT32 -NewFileSystemLabel GRAFTESP -Confirm:$false | Out-Null
+    Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $esp.PartitionNumber -AccessPath 'T:\'
+} catch {
+    Note ("partitioning failed: " + $_.Exception.Message)
+}
 if (-not (Test-Path 'T:\')) {
     Note 'ESP letter T: missing, stopping'
+    Get-Disk | Out-String | Add-Content -Path $result -Encoding ascii
+    Get-Partition -DiskNumber $disk.Number | Out-String | Add-Content -Path $result -Encoding ascii
     exit 0
 }
 
