@@ -29,7 +29,7 @@ NOW: W3e, then W3f, then W9, then W7
 | W4b | `w_io_05` against the disposable VHD from `GRAFT_LIVE_VHD_DISPOSABLE_FILE` and `GRAFT_LIVE_VHD_DISPOSABLE_DISK`. `w_io_01` on 4096 is dropped, SWARM-PLAN D-14. | `w_io_05` behind `live-vhd` |
 | W9 | `process.rs`: `pub fn process_is_alive(pid: u32) -> Result<bool, WinError>` with `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` and `GetExitCodeProcess` (`STILL_ACTIVE` is 259, an access denied error means alive), and `pub fn boot_id() -> Result<String, WinError>` from `GetTickCount64` subtracted from the current FILETIME, rounded to a minute, hex. Section 8 feature list gets `Win32_System_Threading` if missing, say so in notes. | `w_proc_01` alive for the test process, dead for a child waited on, `w_proc_02` boot id stable across two calls |
 | W7 | Needs `E5 merged`. `boot.rs` per SWARM-PLAN W7. | `w_boot_01..06` |
-| W6 | Needs `E6 merged` and LEAD's approval of the `windows` crate. `snapshot.rs` per SWARM-PLAN W6. | `w_snap_01..05` |
+| W6 | `E6 merged` is in lead.md and the `windows` crate is approved by SWARM-PLAN D-20. `snapshot.rs` per SWARM-PLAN W6. | `w_snap_01..05` |
 
 ## STANDBY
 

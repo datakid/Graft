@@ -7,9 +7,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K14, K15, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
+Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K13, then K16, then K14, then K15
+NOW: K13, then K16, then K14, then K15, then K17
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -28,6 +28,7 @@ NOW: K13, then K16, then K14, then K15
 | K16 | `Mbr::build_protective` takes no argument, update every caller in graft-core and its tests, ENGINE drops the argument at `runner.rs` after this merges (lead.md R29). | callers compile, tests green |
 | K14 | No-panic sweeps. For `Mbr::parse`, `GptHeader::parse`, `GptTable::decode_entries`, `parse_layout`, `Journal::parse`, `Manifest::parse`: truncate a valid vector to every length from 0 to its size, and flip every bit of the first 128 bytes, assert each call returns without panic and that a returned `Ok` re-encodes or re-reads to the same value. Vectors from `fixtures/vectors`. Any panic or any accepted corruption is class A with the fix. `u_sweep_<parser>_<slug>` names. | all sweeps green |
 | K15 | Refusal and warning coverage matrix. For every `Code` in `policy.rs` (R01 to R17, W01 to W09) one test `u_pol_code_<code>` that builds the smallest request producing exactly that one finding and asserts the code, the severity and `allowed`. One more test that the list of codes the tests cover equals `Code::ALL`. Check `docs/REFUSALS.md` names every code. | a new `Code` without a test fails the suite |
+| K17 | Planner invariant sweep. A deterministic xorshift generator with a fixed seed builds 2000 source layouts (1 to 6 partitions, sector size 512 or 4096, random sizes and used bytes, ESP and MSR present or absent) and destination sizes from just enough to far more. For each plan that is returned assert: partitions do not overlap, all lie inside first and last usable LBA of `gpt_reserved_sectors`, each is 1 MiB aligned (or the sector equivalent), type GUIDs preserved, `writable_ranges` cover exactly the table areas plus the partition extents, every used source LBA maps to exactly one destination LBA, and a refusal is returned instead for every layout that does not fit. A violation is class A with the fix. `u_plan_sweep_<invariant>` names. | all invariants asserted on the 2000 layouts |
 | K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
 | K9 | Feature `live-fat` per SWARM-PLAN. The fixtures so far are hand-built. Real ESPs use NT lowercase case flags (`bootmgfw.efi` is stored as `BOOTMGFWEFI`) and long names for `Microsoft`. Cover both with `mkfs.fat` and `mcopy` output. | `REQUEST` to LEAD sent |
 
