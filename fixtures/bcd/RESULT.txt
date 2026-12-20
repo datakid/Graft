@@ -1,0 +1,23 @@
+capture-bcd
+PEFirmwareType:  (1 bios, 2 uefi)
+os: Microsoft Windows Server 2022 Datacenter
+diskpart: exit 0
+esp disk before: number=2 style=RAW bus=File Backed Virtual
+fw_before: exit 0: "C:\Windows\System32\bcdedit.exe" /enum firmware
+fw_before_v: exit 0: "C:\Windows\System32\bcdedit.exe" /enum {fwbootmgr} /v
+bcdboot_help: exit 87: "C:\Windows\System32\bcdboot.exe" /?
+bcdboot_run: exit 0: "C:\Windows\System32\bcdboot.exe" C:\Windows /s T: /f UEFI
+fw_after: exit 0: "C:\Windows\System32\bcdedit.exe" /enum firmware
+fw_after_v: exit 0: "C:\Windows\System32\bcdedit.exe" /enum {fwbootmgr} /v
+enum_all_v: exit 0: "C:\Windows\System32\bcdedit.exe" /store T:\EFI\Microsoft\Boot\BCD /enum all /v
+enum_all: exit 0: "C:\Windows\System32\bcdedit.exe" /store T:\EFI\Microsoft\Boot\BCD /enum all
+enum_bootmgr_v: exit 0: "C:\Windows\System32\bcdedit.exe" /store T:\EFI\Microsoft\Boot\BCD /enum {bootmgr} /v
+enum_osloader_v: exit 0: "C:\Windows\System32\bcdedit.exe" /store T:\EFI\Microsoft\Boot\BCD /enum osloader /v
+tree: exit 0: dir T:\ /s /a
+fallback copy identical: True
+enum_after_fallback_v: exit 0: "C:\Windows\System32\bcdedit.exe" /store T:\EFI\Microsoft\Boot\BCD /enum all /v
+esp disk: number=2 style=GPT bus=File Backed Virtual
+esp partition: guid={5b9664f1-fbbb-482a-bb2c-2875779a4ce2} type={c12a7328-f81f-11d2-ba4b-00a0c93ec93b} offset=16777216 size=104857600
+system partition: guid={00d8b0dd-7e63-4aa4-a6af-4516c4cbc3a3} disk=0 number=4
+system disk guid={29e49e38-0153-47d7-b712-f56116006ae3} style=GPT
+esp disk guid={eca27a70-7156-4e07-87d2-85de24db0d18}

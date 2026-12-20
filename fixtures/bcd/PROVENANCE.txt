@@ -1,0 +1,20 @@
+Captured by .github/workflows/vectors-capture.yml job bcd (scripts/capture-bcd.ps1), run 50682338631.
+
+os Microsoft Windows Server 2022 Datacenter, windows-2022 runner, UEFI firmware (bcdedit /enum firmware lists {fwbootmgr})
+disk a 256 MB expandable VHD attached by diskpart, GPT, one 100 MB EFI system partition formatted FAT32 with Format-Volume, mounted at T:
+command bcdboot C:\Windows /s T: /f UEFI, exit 0, output "Boot files successfully created."
+
+Files
+enum_all_v.txt        bcdedit /store T:\EFI\Microsoft\Boot\BCD /enum all /v
+enum_all.txt          the same without /v
+enum_bootmgr_v.txt    /enum {bootmgr} /v
+enum_osloader_v.txt   /enum osloader /v
+fw_before.txt         bcdedit /enum firmware before bcdboot
+fw_after.txt          the same after bcdboot, identical to fw_before.txt
+fw_before_v.txt       bcdedit /enum {fwbootmgr} /v before
+fw_after_v.txt        the same after, identical
+bcdboot_run.txt       output of bcdboot
+hashes.txt            SHA-256, size and path of bootx64.efi, bootmgfw.efi and BCD, bootx64.efi and bootmgfw.efi are identical
+RESULT.txt            exit codes and the disk and partition identifiers of this run
+
+Device elements print as partition=<drive letter>: while the volume is mounted. The loader entry here points at C: because the Windows directory given to bcdboot was the runner's own.

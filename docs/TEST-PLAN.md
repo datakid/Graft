@@ -380,9 +380,9 @@ Expected: one flush before verification and one at completion, both successful.
 Procedure: digest the source partition table and the first 1 GiB of each source partition before and after a full run.
 Expected: identical digests. Also asserts the source handle carries no write access.
 
-### T-BOOT-01 Boot entry
-Procedure: complete a migration, then run `bcdedit /enum firmware`.
-Expected: one new entry naming the destination installation.
+### T-BOOT-01 Boot files and fallback loader
+Procedure: complete a migration, then compare `\EFI\Boot\bootx64.efi` with `\EFI\Microsoft\Boot\bootmgfw.efi` on the destination ESP, and run `bcdedit /enum firmware` before and after the migration.
+Expected: both files present with equal digests, and the firmware listing identical before and after.
 
 ### T-BOOT-02 Boot loader present
 Procedure: mount the destination ESP read-only; check for `\EFI\Microsoft\Boot\bootmgfw.efi`.

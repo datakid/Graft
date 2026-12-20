@@ -54,7 +54,7 @@ That is the whole claim. It is a narrow, testable, useful claim.
 
 - UEFI with GPT only. BIOS/MBR is refused with R13/R07.
 - Secure Boot may be on or off. Secure Boot off produces warning W02.
-- The destination receives a new UEFI boot entry. The source boot configuration is not modified.
+- The destination receives the Windows boot files, a BCD store naming the destination volume, and the UEFI fallback loader `\EFI\Boot\bootx64.efi`. No firmware variable of the running PC is written, so the PC's boot order does not change. To start the destination, pick its disk in the firmware boot menu. The source boot configuration is not modified.
 - Dual-boot systems with a third-party boot manager are unsupported.
 - Windows installed on a disk GPT with a non-standard boot layout may fail verification; that is
   reported as INCOMPLETE, not PASS.

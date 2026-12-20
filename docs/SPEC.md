@@ -169,7 +169,7 @@ Declared refusals, not bugs. Each returns a policy refusal code and stops before
 
 | ID | Requirement | Acceptance |
 |---|---|---|
-| FR-B-01 | Write a UEFI boot entry for the destination Windows installation using the destination ESP and destination Windows volume. | T-BOOT-01 |
+| FR-B-01 | Install the Windows boot files, the BCD store and the UEFI fallback loader for the destination Windows installation on the destination ESP, using the destination ESP and destination Windows volume. No firmware variable of the running PC is written. | T-BOOT-01 |
 | FR-B-02 | Verify `\EFI\Microsoft\Boot\bootmgfw.efi` exists on the destination ESP. | T-BOOT-02 |
 | FR-B-03 | Verify the destination BCD store contains exactly one Windows boot entry pointing at the destination volume. | T-BOOT-03 |
 | FR-B-04 | Leave the source boot configuration untouched. | T-BOOT-04 |

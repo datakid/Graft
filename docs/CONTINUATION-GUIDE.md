@@ -326,7 +326,7 @@ This is the difference between a copy and a migration. Without it, `verdict()` r
    sourced from the copied ESP contents.
 3. Rewrite the destination BCD so its device element points at the destination disk GUID and
    destination partition GUID from the plan.
-4. Create a firmware boot entry for the destination.
+4. Make sure `\EFI\Boot\bootx64.efi` on the destination ESP equals `\EFI\Microsoft\Boot\bootmgfw.efi`. No firmware variable is written, see SWARM-PLAN D-23.
 5. Verify: re-open the destination BCD and assert exactly one Windows entry, referencing the
    destination identifiers.
 6. Assert the source BCD is byte-identical before and after, by digest.

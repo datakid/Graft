@@ -1,0 +1,38 @@
+
+Firmware Boot Manager
+---------------------
+identifier              {fwbootmgr}
+displayorder            {bootmgr}
+                        {91b78606-f739-11f1-bd01-806e6f6e6963}
+                        {0b94cb80-d05e-11f1-bcfe-806e6f6e6963}
+timeout                 0
+
+Windows Boot Manager
+--------------------
+identifier              {bootmgr}
+device                  partition=\Device\HarddiskVolume3
+path                    \EFI\Microsoft\Boot\bootmgfw.efi
+description             Windows Boot Manager
+locale                  en-US
+inherit                 {globalsettings}
+bootshutdowndisabled    Yes
+default                 {current}
+resumeobject            {22bb874b-d05d-11f1-9b3c-3833c5d5f0f0}
+displayorder            {current}
+toolsdisplayorder       {memdiag}
+timeout                 30
+
+Firmware Application (101fffff)
+-------------------------------
+identifier              {0b94cb80-d05e-11f1-bcfe-806e6f6e6963}
+description             EFI Network
+
+Firmware Application (101fffff)
+-------------------------------
+identifier              {91b78606-f739-11f1-bd01-806e6f6e6963}
+description             EFI SCSI Device
+
+Firmware Application (101fffff)
+-------------------------------
+identifier              {91b78607-f739-11f1-bd01-806e6f6e6963}
+description             EFI SCSI Device

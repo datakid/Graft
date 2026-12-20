@@ -55,8 +55,7 @@ written against a mock. The Windows side is not.
 
 ### The boot configuration writer
 
-Interface and mock exist in `graft-engine`. The Windows side, which reads and writes a BCD store and
-creates a firmware boot entry, is not written. This is the difference between a copy and a
+Interface and mock exist in `graft-engine`. The Windows side, which writes the boot files and a BCD store and reads the store back, is not written. This is the difference between a copy and a
 migration.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the

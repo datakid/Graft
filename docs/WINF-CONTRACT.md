@@ -129,13 +129,13 @@ Not implemented here. Required behaviour:
 |---|---|
 | Destination ESP receives `\EFI\Microsoft\Boot\bootmgfw.efi` and `BCD` | Otherwise it cannot start |
 | The destination BCD names the destination volume and disk GUID | Otherwise it boots the source or nothing |
-| A firmware boot entry is created for the destination | Otherwise firmware cannot find it |
+| `\EFI\Boot\bootx64.efi` on the destination ESP equals `\EFI\Microsoft\Boot\bootmgfw.efi` | Firmware finds the destination through the UEFI fallback path, no firmware variable is written (D-23) |
 | The source BCD is byte-identical before and after | The source must remain bootable |
 | Failure yields `BOOT-CONFIG-UNVERIFIED`, never `PASS` | Honesty about an unproven claim |
 
 Minimum viable implementation: create a temporary mount point on the destination ESP, write the
 boot files with `BcdBoot` or by direct file placement plus `bcdedit /store`, then register a
-firmware entry with `bcdedit /copy` or `SetFirmwareEnvironmentVariableExW`.
+fallback loader check. `bcdboot` creates `\EFI\Boot\bootx64.efi` itself, the writer verifies it and copies it only when it is missing. The capture is in `fixtures/bcd/`. Never `bcdedit /copy`, never `SetFirmwareEnvironmentVariableExW`.
 
 ---
 
