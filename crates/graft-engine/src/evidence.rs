@@ -58,7 +58,7 @@ impl Evidence {
             let _ = fs::remove_file(&temporary);
             return Err(error);
         }
-        if let Err(error) = fs::rename(&temporary, &path) {
+        if let Err(error) = rename_with_retry(&temporary, &path) {
             let _ = fs::remove_file(&temporary);
             return Err(GraftError::Io(format!(
                 "rename {} to {}: {error}",
@@ -169,6 +169,33 @@ pub fn verdict_token(verdict: Verdict) -> &'static str {
     }
 }
 
+const RENAME_ATTEMPTS: u32 = 40;
+const RENAME_DELAY: std::time::Duration = std::time::Duration::from_millis(25);
+
+fn retry_permission_denied(
+    attempts: u32,
+    delay: std::time::Duration,
+    operation: &mut dyn FnMut() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut attempt = 1;
+    loop {
+        match operation() {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::PermissionDenied && attempt < attempts =>
+            {
+                attempt += 1;
+                std::thread::sleep(delay);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    retry_permission_denied(RENAME_ATTEMPTS, RENAME_DELAY, &mut || fs::rename(from, to))
+}
+
 fn normalize_path(path: &str) -> String {
     let swapped = path.replace('/', "\\");
     let stripped = swapped.strip_prefix("\\\\?\\").unwrap_or(&swapped);
@@ -217,4 +244,66 @@ pub fn refuse_evidence_on_target(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retry_permission_denied;
+    use std::io::{Error, ErrorKind};
+    use std::time::Duration;
+
+    #[test]
+    fn u_evid_retry_succeeds_after_transient_permission_denied() {
+        let mut calls = 0;
+        let result = retry_permission_denied(40, Duration::ZERO, &mut || {
+            calls += 1;
+            if calls <= 3 {
+                Err(Error::from(ErrorKind::PermissionDenied))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn u_evid_retry_gives_up_after_forty_permission_denied() {
+        let mut calls = 0;
+        let result = retry_permission_denied(40, Duration::ZERO, &mut || {
+            calls += 1;
+            Err(Error::from(ErrorKind::PermissionDenied))
+        });
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert_eq!(calls, 40);
+    }
+
+    #[test]
+    fn u_evid_retry_does_not_retry_other_errors() {
+        let mut calls = 0;
+        let result = retry_permission_denied(40, Duration::ZERO, &mut || {
+            calls += 1;
+            Err(Error::from(ErrorKind::NotFound))
+        });
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn u_evid_retry_budget_is_forty_attempts_of_25_ms() {
+        assert_eq!(super::RENAME_ATTEMPTS, 40);
+        assert_eq!(super::RENAME_DELAY, Duration::from_millis(25));
+    }
+
+    #[test]
+    fn u_evid_retry_sleeps_between_attempts() {
+        let start = std::time::Instant::now();
+        let mut calls = 0;
+        let _ = retry_permission_denied(3, Duration::from_millis(20), &mut || {
+            calls += 1;
+            Err(Error::from(ErrorKind::PermissionDenied))
+        });
+        assert_eq!(calls, 3);
+        assert!(start.elapsed() >= Duration::from_millis(40));
+    }
 }

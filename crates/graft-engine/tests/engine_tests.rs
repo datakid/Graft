@@ -2471,3 +2471,39 @@ fn u_plan_512_backup_tables_land_where_sgdisk_puts_them() {
     assert_eq!(report.verdict, Verdict::Incomplete);
     assert_backup_tables(&mut destination, &plan, 262111, 262143);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn u_evid_atomic_failed_write_leaves_no_temp_file() {
+    let directory = evidence_directory("atomic5");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a5").unwrap();
+    let first = sample_journal(1);
+    store.write_journal(&first).unwrap();
+    let temporary = store.root().join("journal.tsv.tmp");
+    std::os::unix::fs::symlink("/dev/full", &temporary).unwrap();
+    let result = store.write_journal(&sample_journal(2));
+    match result {
+        Err(GraftError::Io(message)) => assert!(message.starts_with("write "), "{message}"),
+        other => panic!("expected the write to fail, got {other:?}"),
+    }
+    assert!(std::fs::symlink_metadata(&temporary).is_err());
+    assert_eq!(store.read("journal.tsv").unwrap(), first.render());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_atomic_failed_rename_leaves_no_temp_file() {
+    let directory = evidence_directory("atomic6");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a6").unwrap();
+    let target = store.root().join("journal.tsv");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::write(target.join("occupant"), b"x").unwrap();
+    let result = store.write_journal(&sample_journal(1));
+    match result {
+        Err(GraftError::Io(message)) => assert!(message.starts_with("rename "), "{message}"),
+        other => panic!("expected the rename to fail, got {other:?}"),
+    }
+    assert!(!store.root().join("journal.tsv.tmp").exists());
+    assert!(target.join("occupant").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}

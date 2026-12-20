@@ -34,3 +34,5 @@ NOTE: engine/e11-windows-tests is superseded by LEAD's R28 commit 4926b0f, do no
 READY: engine/e9-backup-tables 7149ac0
 READY: engine/e9-backup-tables 3c21648 (supersedes 7149ac0, which failed the trace gate on the m_ name)
 READY: engine/e9-backup-tables 0544eef (supersedes 3c21648 and 7149ac0, which failed the trace gate on the test name)
+DONE: E14 rename retried up to 40 x 25 ms on PermissionDenied (class A); u_evid_atomic_failed_write_leaves_no_temp_file, u_evid_atomic_failed_rename_leaves_no_temp_file, five evidence::tests unit tests; both cleanup removals now fail a named test; plain fs::rename in place of the retry is equivalent on Linux, windows-2022 is the check
+READY: engine/e14-rename-retry f6f5cfa
