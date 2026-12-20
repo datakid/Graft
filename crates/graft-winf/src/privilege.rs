@@ -153,10 +153,20 @@ pub fn enable_manage_volume() -> Result<PrivilegeGuard, PrivilegeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
     use windows_sys::Win32::Security::SE_CREATE_TOKEN_NAME;
+
+    static TOKEN_PRIVILEGES: Mutex<()> = Mutex::new(());
+
+    fn hold_token() -> MutexGuard<'static, ()> {
+        TOKEN_PRIVILEGES
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     #[test]
     fn w_priv_01_refuses_when_not_elevated() {
+        let _token = hold_token();
         assert_eq!(
             enable_manage_volume_given(false).err(),
             Some(PrivilegeError::NotElevated)
@@ -172,6 +182,7 @@ mod tests {
 
     #[test]
     fn u_priv_unheld_privilege_is_reported_not_held() {
+        let _token = hold_token();
         let outcome = enable(SE_CREATE_TOKEN_NAME, "SeCreateTokenPrivilege");
         assert_eq!(
             outcome.err(),
@@ -190,6 +201,7 @@ mod tests {
 
     #[test]
     fn u_priv_guard_restores_the_previous_state_on_drop() {
+        let _token = hold_token();
         match enable_manage_volume() {
             Ok(first) => {
                 let changed = first.previous.is_some();

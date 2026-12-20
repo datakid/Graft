@@ -46,3 +46,5 @@ REQUEST: lead: winf-live run 50617708755 on winf/w3c-scratch is green, u_lock_01
 DONE: W4b
 READY: winf/w4b-removal 68a61e0
 
+DONE: W3f
+NOTE: W3f race. w_priv_01 calls enable_manage_volume and drops its guard at once, which restores SeManageVolumePrivilege. u_priv_guard_restores_the_previous_state_on_drop reads previous.is_some() on its first enable and compares it with the second enable. If w_priv_01 enables or restores between those two calls in the shared process token, the two reads differ and left is true, right is false, as in lead.md R31. Fix: one static Mutex in the test module held by w_priv_01, the guard test and u_priv_unheld, a poisoned lock is reused. Race not reproduced on Linux, argued from the code only.
