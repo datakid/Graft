@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E8 part 1 (wire `resume_gate` into the CLI `resume_command`), then E10, then E9 once `K11 merged` is in lead.md
+NOW: E11, then E12, then E9 once `K11 merged` is in lead.md
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -19,6 +19,8 @@ NOW: E8 part 1 (wire `resume_gate` into the CLI `resume_command`), then E10, the
 | E3 | Teeth review of `engine_tests.rs` and `cli_tests.rs`. Known: `engine_tests.rs:262-270` accepts any `Err`. Tighten to the exact outcome. Tighten `t_verify_01` to the exact verdict. | list in notes, each fixed and shown to fail under mutation |
 | E5 | `trait BootWriter` per SWARM-PLAN E5. | tests mirroring T-BOOT-01..05, named `m_boot_<nn>_<slug>` |
 | E6 | `trait SnapshotProvider` and `SnapshotBackedSource` per SWARM-PLAN E6. | tests mirroring T-SNAP-02..05, named `m_snap_<nn>_<slug>` |
+| E11 | Red CI on windows-2022, see lead.md R21. `u_cli_evidence_on_third_device_is_not_flagged` uses `std::env::temp_dir()`, which is on C: on the runner, the demo source volume. Use a literal path on a drive no demo volume mounts, `E:\\graft-evidence-third`, never created. Also assert the same path is flagged when it is under the demo destination mount point. Class B. | `test (windows-2022, pinned and stable)` green on your branch |
+| E12 | Atomic journal write, see lead.md R21. `evidence.rs` `write_synced`: temp file in the same directory, `sync_all`, rename over the target, sync the directory on unix. A test that a leftover temp file never replaces a valid journal and `Journal::parse` accepts the result after every `reached` call. | new tests fail on the old code |
 | E9 | Needs `K11 merged` in lead.md. `runner.rs:124` computes `total_sectors - 33`. Replace it with `graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size)` and write the backup header with the plan's usable range. Add `m_plan_4096_backup_tables_land_where_sgdisk_puts_them`: run the mock copy to a 4096 byte sector destination of 32768 sectors and assert the backup entry array starts at LBA 32763 and the backup header sits at LBA 32767. | new test green, 512 behaviour unchanged |
 | E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
@@ -43,3 +45,4 @@ NOW: E8 part 1 (wire `resume_gate` into the CLI `resume_command`), then E10, the
 2026-12-18 E2b added, see lead.md R8. Order: E2b, E6, E4, E7, E8.
 2026-12-18 E6 DONE and merged, see lead.md R12. E9 added behind K11.
 2026-12-19 E2b, E4, E7 part 1 merged, see lead.md R15. E7 part 2 is in review. Order: E8 part 1, E10, E9. Read origin/main at every job start, see lead.md R16.
+2026-12-20 E7 part 2, E8 part 1, E10 merged, see lead.md R20. Order: E11, E12, E9. E8 part 2 waits for W7 and W6.
