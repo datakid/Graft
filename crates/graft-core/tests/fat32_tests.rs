@@ -405,11 +405,13 @@ fn u_fat_truncated_image_reports_short_read() {
     );
     image.truncate(600);
     let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
     assert_eq!(
-        parse_layout(&mut source),
-        Err(GraftError::Fat32Corrupt(
-            "FAT region extends beyond the volume".to_string()
-        ))
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::ShortRead {
+            wanted: 512,
+            got: 0
+        })
     );
 }
 

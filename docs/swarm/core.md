@@ -32,3 +32,13 @@ REQUEST: engine: t_boot_01 passes on any check list without BootLoaderPresent pl
 REQUEST: engine: t_res_01 tests phase names with contains, order and Snapshot are not checked; assert the exact ordered enter and exit sequence
 REQUEST: engine: t_res_02 asserts destroyed true after a full run only; assert it is false in the journal prefix before PartitionTable
 REQUEST: engine: t_res_07 passes when segments_verified and segments_total are both zero; assert segments_total is above zero and every manifest record is verified
+DONE: S1 (eight requests above)
+DONE: S2 boundary triples for R05, R12, W04, W06, W09
+DONE: S3 sweeps, found and fixed protective MBR size (minus one)
+READY: core/s3-sweeps afb1a98 STACKED core/s2-boundaries STACKED core/s1-review STACKED core/k9-live-fat
+REQUEST: engine: runner.rs:124 use graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size) instead of total_sectors - 33, and the primary and backup region sizes from gpt_entry_sectors; build_protective now ignores its argument (size is 0xFFFFFFFF per D-06), you may drop it at runner.rs:93 when core/k12-gpt-ids is merged
+DONE: K10 protective MBR size is u32::MAX, vector test; supersedes the minus one change in S3 (core/s3-sweeps), the vector shows Windows writes 0xFFFFFFFF
+DONE: K11 gpt_entry_sectors, gpt_reserved_sectors, backup_entries_lba, 4096 vector test
+DONE: K12 T-GPT-01, 03, 09, 12 per D-08 to D-10, D-09 InvalidName; the seven ENGINE ids were already u_res in K7; trace gate shows zero CORE lines, six MISSING T-RES lines are ENGINE ids
+DONE: fat32.rs FAT region bound now uses the boot sector volume size (K8 check broke u_vec_windows_fat32_boot_sector)
+READY: core/k12-gpt-ids bae42af STACKED core/k10-mbr STACKED core/s3-sweeps STACKED core/s2-boundaries STACKED core/s1-review STACKED core/k9-live-fat STACKED core/k8-harden STACKED core/k7-trace STACKED core/k6-teeth

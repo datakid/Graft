@@ -205,7 +205,7 @@ impl GptEntry {
                 break;
             }
         }
-        let name = String::from_utf16_lossy(&units);
+        let name = String::from_utf16(&units).map_err(|_| GraftError::InvalidName)?;
         Ok(GptEntry {
             type_guid: Guid(read_guid(buffer, 0)),
             unique_guid: Guid(read_guid(buffer, 16)),

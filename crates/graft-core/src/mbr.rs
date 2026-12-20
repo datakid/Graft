@@ -92,7 +92,7 @@ impl Mbr {
         self.entries.iter().filter(|entry| entry.is_used()).count()
     }
 
-    pub fn build_protective(total_sectors: u64) -> Vec<u8> {
+    pub fn build_protective(_total_sectors: u64) -> Vec<u8> {
         let mut buffer = vec![0u8; 512];
         let offset = MBR_PARTITION_TABLE_OFFSET;
         buffer[offset] = 0x00;
@@ -107,11 +107,7 @@ impl Mbr {
         buffer[offset + 9] = 0x00;
         buffer[offset + 10] = 0x00;
         buffer[offset + 11] = 0x00;
-        let size = if total_sectors > u32::MAX as u64 {
-            u32::MAX
-        } else {
-            total_sectors as u32
-        };
+        let size = u32::MAX;
         buffer[offset + 12..offset + 16].copy_from_slice(&size.to_le_bytes());
         buffer[510] = MBR_SIGNATURE[0];
         buffer[511] = MBR_SIGNATURE[1];

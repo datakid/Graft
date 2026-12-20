@@ -92,21 +92,54 @@ fn t_gpt_02_header_roundtrip_4096() {
     assert!(trailing_zero);
 }
 
+fn crc_error_for(damaged: &[u8], size: usize) -> GraftError {
+    let mut zeroed = damaged[..size].to_vec();
+    zeroed[16..20].copy_from_slice(&[0u8; 4]);
+    GraftError::HeaderCrc {
+        stored: u32::from_le_bytes([damaged[16], damaged[17], damaged[18], damaged[19]]),
+        computed: crc32(&zeroed),
+    }
+}
+
+fn expected_flip_error(damaged: &[u8], index: usize) -> GraftError {
+    match index {
+        0..=7 => GraftError::BadSignature,
+        8..=11 => GraftError::UnsupportedRevision(u32::from_le_bytes([
+            damaged[8],
+            damaged[9],
+            damaged[10],
+            damaged[11],
+        ])),
+        12..=15 => {
+            let size = u32::from_le_bytes([damaged[12], damaged[13], damaged[14], damaged[15]]);
+            if (92..=512).contains(&size) {
+                crc_error_for(damaged, size as usize)
+            } else {
+                GraftError::InvalidHeaderSize(size)
+            }
+        }
+        _ => crc_error_for(damaged, 92),
+    }
+}
+
 #[test]
-fn u_gpt_crc_rejects_every_single_bit_flip() {
+fn t_gpt_03_crc_rejects_every_single_bit_flip() {
     let entries = GptTable::encode_entries(&sample_entries());
     let bytes = build_header(crc32(&entries)).encode(512).unwrap();
-    let mut accepted = 0;
+    let mut rejected = 0;
     for index in 0..92usize {
         for bit in 0..8u32 {
             let mut damaged = bytes.clone();
             damaged[index] ^= 1u8 << bit;
-            if GptHeader::parse(&damaged).is_ok() {
-                accepted += 1;
-            }
+            assert_eq!(
+                GptHeader::parse(&damaged),
+                Err(expected_flip_error(&damaged, index)),
+                "byte {index} bit {bit}"
+            );
+            rejected += 1;
         }
     }
-    assert_eq!(accepted, 0);
+    assert_eq!(rejected, 92 * 8);
 }
 
 #[test]
@@ -202,7 +235,7 @@ fn t_gpt_08_entry_array_roundtrip() {
 }
 
 #[test]
-fn u_gpt_entry_name_length() {
+fn t_gpt_09_entry_name_length() {
     let exact: String = "A".repeat(GPT_NAME_UNITS);
     let mut entry = GptEntry::unused();
     entry.type_guid = BASIC_DATA_TYPE;
@@ -364,7 +397,7 @@ fn t_gpt_15_protective_mbr() {
     assert!(!mbr.has_extended());
 
     let small = Mbr::parse(&Mbr::build_protective(1024)).unwrap();
-    assert_eq!(small.entries[0].sector_count, 1024);
+    assert_eq!(small.entries[0].sector_count, u32::MAX);
 }
 
 #[test]
@@ -493,5 +526,181 @@ fn u_gpt_encode_rejects_mismatched_header() {
     assert_eq!(
         table.encode(512),
         Err(GraftError::EntryCountUnsupported(1024))
+    );
+}
+
+fn sweep_entry(index: usize, type_guid: Guid) -> GptEntry {
+    GptEntry {
+        type_guid,
+        unique_guid: Guid::derive(&[3u8; 32], index as u32),
+        first_lba: 2048 + index as u64 * 100,
+        last_lba: 2048 + index as u64 * 100 + 99,
+        attributes: index as u64,
+        name: format!("partition {index}"),
+    }
+}
+
+fn sweep_table(entries: Vec<GptEntry>) -> GptTable {
+    let mut slots = entries;
+    slots.resize(128, GptEntry::unused());
+    GptTable {
+        header: build_header(0),
+        entries: slots,
+    }
+}
+
+#[test]
+fn u_gpt_sweep_type_guids_counts_and_sector_sizes() {
+    let guids = [
+        ESP_TYPE,
+        MSR_TYPE,
+        BASIC_DATA_TYPE,
+        graft_core::guid::WINRE_TYPE,
+    ];
+    for sector_size in [512u32, 4096] {
+        for type_guid in guids {
+            for count in 1..=8usize {
+                let used: Vec<GptEntry> = (0..count).map(|i| sweep_entry(i, type_guid)).collect();
+                let table = sweep_table(used.clone());
+                let (header_bytes, entry_bytes) = table.encode(sector_size).unwrap();
+                assert_eq!(header_bytes.len(), sector_size as usize);
+                let parsed = GptTable::parse(&header_bytes, &entry_bytes).unwrap();
+                assert_eq!(
+                    parsed.used_entries().len(),
+                    count,
+                    "sector {sector_size} guid {type_guid} count {count}"
+                );
+                for (slot, entry) in parsed.used_entries() {
+                    assert_eq!(entry, used[slot]);
+                    assert_eq!(entry.type_guid, type_guid);
+                }
+                assert!(parsed.entries[count..].iter().all(|e| !e.is_used()));
+                assert_eq!(parsed.header.entries_crc, crc32(&entry_bytes));
+                assert_eq!(parsed.encode(sector_size).unwrap().0, header_bytes);
+            }
+        }
+    }
+}
+
+#[test]
+fn u_gpt_sweep_header_padding_by_sector_size() {
+    for sector_size in [512u32, 4096] {
+        let bytes = build_header(7).encode(sector_size).unwrap();
+        assert_eq!(bytes.len(), sector_size as usize);
+        assert!(bytes[92..].iter().all(|byte| *byte == 0));
+        let parsed = GptHeader::parse(&bytes).unwrap();
+        assert_eq!(parsed.encode(sector_size).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn u_gpt_sweep_protective_mbr_sizes() {
+    for total in [2u64, 3, 2048, 4_294_967_295, 4_294_967_296, 8_000_000_000] {
+        let bytes = graft_core::mbr::Mbr::build_protective(total);
+        let parsed = graft_core::mbr::Mbr::parse(&bytes).unwrap();
+        assert!(parsed.is_protective(), "total {total}");
+        let entry = parsed.entries[0];
+        assert_eq!(entry.start_lba, 1);
+        assert_eq!(entry.sector_count, u32::MAX, "total {total}");
+        assert!(parsed.entries[1..].iter().all(|e| e.partition_type == 0));
+    }
+}
+
+fn read_vector(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/vectors")
+        .join(name);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let digits: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn u_gpt_protective_mbr_matches_windows_vector() {
+    let vector = read_vector("protective_mbr.hex");
+    assert_eq!(vector.len(), 512);
+    let built = Mbr::build_protective(262144);
+    for range in [446..450, 450..451, 454..462, 510..512] {
+        assert_eq!(
+            built[range.clone()],
+            vector[range.clone()],
+            "bytes {range:?}"
+        );
+    }
+}
+
+#[test]
+fn t_gpt_01_header_matches_windows_vector() {
+    let vector = read_vector("gpt_header_512.hex");
+    let header = GptHeader::new(
+        1,
+        262143,
+        34,
+        262110,
+        Guid::parse("{7EF2DBAE-F306-4234-964F-D9F3F8012991}").unwrap(),
+        2,
+        3_397_312_560,
+    );
+    let encoded = header.encode(512).unwrap();
+    assert_eq!(&encoded[16..20], &0xD03D_EE7Du32.to_le_bytes());
+    assert_eq!(&encoded[88..92], &0xCA7E_E030u32.to_le_bytes());
+    assert_eq!(encoded, vector);
+}
+
+#[test]
+fn t_gpt_12_guid_text_parity() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/vectors/guid_pairs.txt");
+    let text = std::fs::read_to_string(path).unwrap();
+    let mut checked = 0;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let (wire_hex, printed) = line.split_once('\t').unwrap();
+        let wire: Vec<u8> = (0..16)
+            .map(|index| u8::from_str_radix(&wire_hex[index * 2..index * 2 + 2], 16).unwrap())
+            .collect();
+        let guid = Guid(wire.try_into().unwrap());
+        assert_eq!(guid.to_braced_string(), printed, "wire {wire_hex}");
+        assert_eq!(Guid::parse(printed).unwrap(), guid);
+        checked += 1;
+    }
+    assert_eq!(checked, 50);
+}
+
+fn entry_bytes_with_units(units: &[u16]) -> Vec<u8> {
+    let mut entry = sample_entries()[0].clone();
+    entry.name = String::new();
+    let mut bytes = entry.encode();
+    for (index, unit) in units.iter().enumerate() {
+        bytes[56 + index * 2..58 + index * 2].copy_from_slice(&unit.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn u_gpt_entry_name_rejects_unpaired_surrogates() {
+    for units in [
+        vec![0xD800u16],
+        vec![0x0041, 0xD83D],
+        vec![0xDC00],
+        vec![0xDE00, 0xD83D],
+    ] {
+        assert_eq!(
+            GptEntry::decode(&entry_bytes_with_units(&units)),
+            Err(GraftError::InvalidName),
+            "units {units:?}"
+        );
+    }
+    let paired = GptEntry::decode(&entry_bytes_with_units(&[0xD83D, 0xDE00])).unwrap();
+    assert_eq!(paired.name, "\u{1F600}");
+    let mut entries = sample_entries();
+    entries.truncate(1);
+    let mut buffer = GptTable::encode_entries(&entries);
+    buffer[56..58].copy_from_slice(&0xD800u16.to_le_bytes());
+    let header = build_header(crc32(&buffer)).encode(512).unwrap();
+    assert_eq!(
+        GptTable::parse(&header, &buffer),
+        Err(GraftError::InvalidName)
     );
 }
