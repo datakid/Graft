@@ -9,9 +9,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-W7 is unblocked, `E5 merged` is in lead.md. W6 waits for `E6 merged` in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
+W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 still waits for LEAD's approval of the `windows` crate. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W3
+NOW: W2 rework (lead.md R11 and R19), then W4b, then W7
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -21,6 +21,8 @@ NOW: W3
 | W8 | `docs/SAFETY.md` section 8: one row per file that contains `unsafe`, count equal to the code. Keep it equal after every commit. | LEAD audit passes |
 | W4 | `io.rs`, `device.rs` per SWARM-PLAN W4. | `w_io_01..05`, `w_src_01` behind `live-vhd` |
 | W5 | `volume.rs` per SWARM-PLAN W5. | `w_lock_01..03` behind `live-vhd` |
+| W3b | `page_file`, `hibernation_file`, `encrypted`, `storage_spaces` per SWARM-PLAN D-11, D-12, D-13, tests `u_parse_*` for every pure part. | `w_enum_*` for the four fields |
+| W4b | `w_io_05` against the disposable VHD from `GRAFT_LIVE_VHD_DISPOSABLE_FILE` and `GRAFT_LIVE_VHD_DISPOSABLE_DISK`. `w_io_01` on 4096 is dropped, SWARM-PLAN D-14. | `w_io_05` behind `live-vhd` |
 | W7 | Needs `E5 merged`. `boot.rs` per SWARM-PLAN W7. | `w_boot_01..06` |
 | W6 | Needs `E6 merged` and LEAD's approval of the `windows` crate. `snapshot.rs` per SWARM-PLAN W6. | `w_snap_01..05` |
 
@@ -37,3 +39,4 @@ NOW: W3
 2026-12-18 initial queue.
 2026-12-18 W1 DONE and merged, see lead.md R7. Next: W2, then W3, W8, W7, W4, W5. A READY job does not block the next one, see lead.md B1.
 2026-12-18 W3 decision answered in lead.md R9. W2 and W8 are in review.
+2026-12-19 D-11 to D-14 and the winf-live job answer the W3 and W4 blockers, see lead.md R18. W2 rework gates the stack, see lead.md R19. Read origin/main at every job start, see lead.md R16.

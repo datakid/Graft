@@ -124,7 +124,7 @@ fn image_with_loader() -> Vec<u8> {
 }
 
 #[test]
-fn t_fat_01_layout_parsed() {
+fn u_fat_layout_parsed() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -141,7 +141,7 @@ fn t_fat_01_layout_parsed() {
 }
 
 #[test]
-fn t_fat_02_boot_loader_found() {
+fn u_fat_boot_loader_found() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let found = find_boot_loader(&mut source)
@@ -153,7 +153,7 @@ fn t_fat_02_boot_loader_found() {
 }
 
 #[test]
-fn t_fat_03_missing_loader_returns_none() {
+fn u_fat_missing_loader_returns_none() {
     let mut image = image_with_loader();
     write_dir_entry(&mut image, 5, 0, b"OTHER   BIN", 0x20, 6, 40);
     let mut source: &[u8] = &image;
@@ -161,7 +161,7 @@ fn t_fat_03_missing_loader_returns_none() {
 }
 
 #[test]
-fn t_fat_04_bad_signature_rejected() {
+fn u_fat_bad_signature_rejected() {
     let mut image = image_with_loader();
     image[510] = 0x00;
     let mut source: &[u8] = &image;
@@ -169,7 +169,7 @@ fn t_fat_04_bad_signature_rejected() {
 }
 
 #[test]
-fn t_fat_05_truncated_image_rejected() {
+fn u_fat_truncated_image_rejected() {
     let image = vec![0u8; 100];
     let mut source: &[u8] = &image;
     assert!(matches!(
@@ -179,7 +179,7 @@ fn t_fat_05_truncated_image_rejected() {
 }
 
 #[test]
-fn t_fat_06_zero_geometry_rejected() {
+fn u_fat_zero_geometry_rejected() {
     let mut image = image_with_loader();
     image[13] = 0;
     let mut source: &[u8] = &image;
@@ -197,7 +197,7 @@ fn t_fat_06_zero_geometry_rejected() {
 }
 
 #[test]
-fn t_fat_07_unsupported_sector_size_rejected() {
+fn u_fat_unsupported_sector_size_rejected() {
     let mut image = image_with_loader();
     image[11..13].copy_from_slice(&777u16.to_le_bytes());
     let mut source: &[u8] = &image;
@@ -208,7 +208,7 @@ fn t_fat_07_unsupported_sector_size_rejected() {
 }
 
 #[test]
-fn t_fat_08_reads_past_end_are_errors() {
+fn u_fat_reads_past_end_are_errors() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let mut buffer = vec![0u8; 32];
@@ -226,7 +226,7 @@ fn t_fat_08_reads_past_end_are_errors() {
 }
 
 #[test]
-fn t_fat_09_cache_of_paths_is_exact() {
+fn u_fat_cache_of_paths_is_exact() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -254,7 +254,7 @@ fn t_fat_09_cache_of_paths_is_exact() {
 }
 
 #[test]
-fn t_fat_10_file_is_not_a_directory() {
+fn u_fat_file_is_not_a_directory() {
     let image = image_with_loader();
     let mut source: &[u8] = &image;
     let layout = parse_layout(&mut source).unwrap();
@@ -267,7 +267,7 @@ fn t_fat_10_file_is_not_a_directory() {
 }
 
 #[test]
-fn t_fat_11_cluster_chain_followed() {
+fn u_fat_cluster_chain_followed() {
     let mut image = image_with_loader();
     write_dir_entry(&mut image, 5, 0, b"NOTIT   EFI", 0x20, 6, 40);
     for slot in 1..CLUSTER / 32 {
@@ -285,11 +285,269 @@ fn t_fat_11_cluster_chain_followed() {
 }
 
 #[test]
-fn t_fat_12_vec_byte_source_matches_slice() {
+fn u_fat_vec_byte_source_matches_slice() {
     let image = image_with_loader();
     let mut owned = image.clone();
     let mut borrowed: &[u8] = &image;
     let from_vec = find_boot_loader(&mut owned).unwrap();
     let from_slice = find_boot_loader(&mut borrowed).unwrap();
     assert_eq!(from_vec, from_slice);
+}
+
+#[test]
+fn u_fat_chain_loop_rejected() {
+    let mut image = image_with_loader();
+    write_fat_entry(&mut image, 2, 2);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::Fat32Corrupt(
+            "cluster chain loops at 2".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_fat_cluster_outside_fat_rejected() {
+    let mut image = image_with_loader();
+    write_fat_entry(&mut image, 2, 0x0FFF_FFF0);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::Fat32Corrupt(format!(
+            "cluster {} outside the FAT",
+            0x0FFF_FFF0u32
+        )))
+    );
+}
+
+type GeometryCase = (&'static str, Box<dyn Fn(&mut Vec<u8>)>, GraftError);
+
+#[test]
+fn u_fat_geometry_classes_rejected() {
+    let cases: [GeometryCase; 8] = [
+        (
+            "zero sectors per cluster",
+            Box::new(|image| image[13] = 0),
+            GraftError::Fat32Corrupt("sectors per cluster 0".to_string()),
+        ),
+        (
+            "sectors per cluster not a power of two",
+            Box::new(|image| image[13] = 3),
+            GraftError::Fat32Corrupt("sectors per cluster 3".to_string()),
+        ),
+        (
+            "zero reserved sectors",
+            Box::new(|image| image[14..16].copy_from_slice(&0u16.to_le_bytes())),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "zero FAT count",
+            Box::new(|image| image[16] = 0),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "zero FAT size",
+            Box::new(|image| image[36..40].copy_from_slice(&0u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("reserved, FAT count or FAT size is zero".to_string()),
+        ),
+        (
+            "root cluster below 2",
+            Box::new(|image| image[44..48].copy_from_slice(&1u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("root cluster 1".to_string()),
+        ),
+        (
+            "FAT region beyond the volume",
+            Box::new(|image| image[36..40].copy_from_slice(&1_000_000u32.to_le_bytes())),
+            GraftError::Fat32Corrupt("FAT region extends beyond the volume".to_string()),
+        ),
+        (
+            "unsupported sector size",
+            Box::new(|image| image[11..13].copy_from_slice(&1000u16.to_le_bytes())),
+            GraftError::SectorSizeUnsupported(1000),
+        ),
+    ];
+    for (label, patch, expected) in cases {
+        let mut image = image_with_loader();
+        patch(&mut image);
+        let mut source: &[u8] = &image;
+        assert_eq!(parse_layout(&mut source), Err(expected), "{label}");
+    }
+    let mut unsigned = image_with_loader();
+    unsigned[510] = 0;
+    let mut source: &[u8] = &unsigned;
+    assert_eq!(parse_layout(&mut source), Err(GraftError::BadSignature));
+    let short = vec![0u8; 100];
+    let mut source: &[u8] = &short;
+    assert_eq!(
+        parse_layout(&mut source),
+        Err(GraftError::TooShort {
+            needed: 512,
+            got: 100
+        })
+    );
+}
+
+#[test]
+fn u_fat_truncated_image_reports_short_read() {
+    let mut image = image_with_loader();
+    image.truncate(DATA_START + 100);
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert_eq!(
+        find_path(&mut source, &layout, "EFI"),
+        Err(GraftError::ShortRead {
+            wanted: 512,
+            got: 100
+        })
+    );
+    image.truncate(600);
+    let mut source: &[u8] = &image;
+    assert_eq!(
+        parse_layout(&mut source),
+        Err(GraftError::Fat32Corrupt(
+            "FAT region extends beyond the volume".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_fat_long_name_checksum_mismatch_ignored() {
+    let mut image = image_with_loader();
+    image[cluster_offset(3) + 13] ^= 0xFF;
+    let mut source: &[u8] = &image;
+    let layout = parse_layout(&mut source).unwrap();
+    assert!(find_path(&mut source, &layout, "EFI\\Microsoft")
+        .unwrap()
+        .is_none());
+    assert!(find_path(&mut source, &layout, "EFI\\MICROS~1")
+        .unwrap()
+        .is_some());
+}
+
+#[cfg(feature = "live-fat")]
+mod live_fat {
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    fn run(program: &str, args: &[&str]) {
+        let status = Command::new(program)
+            .args(args)
+            .env("MTOOLS_SKIP_CHECK", "1")
+            .status()
+            .unwrap_or_else(|error| panic!("{program} did not start: {error}"));
+        assert!(status.success(), "{program} {args:?} failed");
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("graft-live-fat-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn path_str(path: &Path) -> &str {
+        path.to_str().unwrap()
+    }
+
+    fn payload() -> Vec<u8> {
+        (0..3000u32).map(|index| (index % 251) as u8).collect()
+    }
+
+    fn build_esp(dir: &Path, filler_files: usize) -> PathBuf {
+        let image = dir.join("esp.img");
+        run(
+            "mkfs.fat",
+            &[
+                "-F",
+                "32",
+                "-s",
+                "1",
+                "-n",
+                "ESP",
+                "-C",
+                path_str(&image),
+                "65536",
+            ],
+        );
+        let target = path_str(&image).to_string();
+        for directory in ["::/EFI", "::/EFI/Microsoft", "::/EFI/Microsoft/Boot"] {
+            run("mmd", &["-i", &target, directory]);
+        }
+        for index in 0..filler_files {
+            let name = format!("filler_number_{index:04}.dat");
+            let file = dir.join(&name);
+            fs::write(&file, b"x").unwrap();
+            run(
+                "mcopy",
+                &[
+                    "-i",
+                    &target,
+                    path_str(&file),
+                    &format!("::/EFI/Microsoft/Boot/{name}"),
+                ],
+            );
+        }
+        let loader = dir.join("bootmgfw.efi");
+        fs::write(&loader, payload()).unwrap();
+        run(
+            "mcopy",
+            &[
+                "-i",
+                &target,
+                path_str(&loader),
+                "::/EFI/Microsoft/Boot/bootmgfw.efi",
+            ],
+        );
+        image
+    }
+
+    #[test]
+    fn u_fat_live_mcopy_esp_reads_loader() {
+        let dir = scratch("plain");
+        let image = build_esp(&dir, 0);
+        let data = fs::read(&image).unwrap();
+        let mut source: &[u8] = &data;
+        let found = find_boot_loader(&mut source).unwrap().expect("loader");
+        assert_eq!(found.size_bytes, 3000);
+        assert!(found.short_name.eq_ignore_ascii_case("BOOTMGFW.EFI"));
+        let layout = parse_layout(&mut source).unwrap();
+        let content = source
+            .read_vec(layout.cluster_offset(found.first_cluster), 3000)
+            .unwrap();
+        assert_eq!(content, payload());
+        assert!(find_path(&mut source, &layout, "efi\\microsoft\\boot")
+            .unwrap()
+            .is_some());
+        assert!(
+            find_path(&mut source, &layout, "EFI\\Microsoft\\Boot\\missing.efi")
+                .unwrap()
+                .is_none()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn u_fat_live_mcopy_esp_directory_spans_clusters() {
+        let dir = scratch("chain");
+        let image = build_esp(&dir, 60);
+        let data = fs::read(&image).unwrap();
+        let mut source: &[u8] = &data;
+        let found = find_boot_loader(&mut source).unwrap().expect("loader");
+        assert_eq!(found.size_bytes, 3000);
+        let layout = parse_layout(&mut source).unwrap();
+        assert!(find_path(
+            &mut source,
+            &layout,
+            "EFI\\Microsoft\\Boot\\filler_number_0059.dat"
+        )
+        .unwrap()
+        .is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

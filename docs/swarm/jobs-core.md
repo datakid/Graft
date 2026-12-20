@@ -7,9 +7,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 ## Order
 
-Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K7, K10, K11, K8, K9. A READY job does not block the next one, see lead.md B1.
+Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K10, K11, K12, then STANDBY. K7, K8, K9 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K7
+NOW: K10 (on top of core/s3-sweeps, see lead.md R17)
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -43,3 +43,4 @@ NOW: K7
 2026-12-18 K6 DONE and merged, see lead.md R10. Next: K7. Base it on origin/main.
 2026-12-18 K10 and K11 added from the captured vectors, see SWARM-PLAN D-06 and D-07. Order: K7, K10, K11, K8, K9.
 2026-12-18 K12 added, see lead.md R13 and R14. Decisions D-08, D-09, D-10 are in SWARM-PLAN section 5.
+2026-12-19 K7, K8, K9 merged, see lead.md R15. core/s3-sweeps minus one rejected, see lead.md R17. Order: K10, K11, K12. Read origin/main at every job start, see lead.md R16.

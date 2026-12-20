@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E2b
+NOW: E8 part 1 (wire `resume_gate` into the CLI `resume_command`), then E10, then E9 once `K11 merged` is in lead.md
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -22,7 +22,8 @@ NOW: E2b
 | E9 | Needs `K11 merged` in lead.md. `runner.rs:124` computes `total_sectors - 33`. Replace it with `graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size)` and write the backup header with the plan's usable range. Add `m_plan_4096_backup_tables_land_where_sgdisk_puts_them`: run the mock copy to a 4096 byte sector destination of 32768 sectors and assert the backup entry array starts at LBA 32763 and the backup header sits at LBA 32767. | new test green, 512 behaviour unchanged |
 | E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
-| E8 | Wave 3. Waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
+| E8 | Part 1 now: `cli resume_command` calls `resume_gate` and refuses per its verdict, tests `u_cli_resume_*` for every gate outcome. Part 2 waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
+| E10 | Apply the eight `REQUEST: engine:` lines CORE wrote in `docs/swarm/core.md` (S1): `t_copy_02`, `t_copy_07`, `t_verify_04`, `t_write_10`, `t_boot_01`, `t_res_01`, `t_res_02`, `t_res_07`. Each fix classified A or B in the commit body and shown to fail under a mutation of the code it covers. | all eight assertions strengthened, no test weaker |
 
 ## STANDBY
 
@@ -41,3 +42,4 @@ NOW: E2b
 2026-12-18 E4 unblocked, order is E6, E4, E7, E8.
 2026-12-18 E2b added, see lead.md R8. Order: E2b, E6, E4, E7, E8.
 2026-12-18 E6 DONE and merged, see lead.md R12. E9 added behind K11.
+2026-12-19 E2b, E4, E7 part 1 merged, see lead.md R15. E7 part 2 is in review. Order: E8 part 1, E10, E9. Read origin/main at every job start, see lead.md R16.
