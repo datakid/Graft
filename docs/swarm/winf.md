@@ -28,3 +28,6 @@ READY: winf/w4-device 1526646 STACKED winf/w3-disk
 DONE: W2 rework
 REQUEST: engine: clippy pinned 1.83.0 fails graft-engine runner.rs:355 explicit lifetime a could be elided, seen in the windows-2022 CI runs of my branches (lead R8 names job E2b)
 READY: winf/w2-rework 920ea06 STACKED winf/w4-device
+DONE: W3b
+BLOCKED: W3b system_flag, boot_flag and the volumes list of DiskFacts — GetSystemDirectoryW and GetWindowsDirectoryW need windows-sys feature Win32_System_SystemInformation, R18 says no new feature — need decision: enable that feature, or read the SystemRoot environment variable
+REQUEST: lead: add u_flags_01..07 (volume_flags_live_tests.rs) to the traceability table as the live tests for the page file, hibernation file, encryption and Storage Spaces fields, the plan has no w_enum id for them
