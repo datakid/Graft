@@ -46,3 +46,6 @@ DONE: K13 FAT32 total sectors zero and region plus one cluster, triple boundary 
 DONE: K14 seven sweeps over the six parsers, found and fixed class A leniency in journal and manifest: unterminated final line, leading zero decimals, uppercase digests
 DONE: K15 u_pol_code_r01 to w09 for all 29 codes (Code::ALL has R01 to R20, the task text says R17), matrix test ties tests, Code::ALL and REFUSALS.md
 READY: core/k15-matrix 8275dc6 STACKED core/k14-sweeps STACKED core/k13-geometry
+DONE: K16 Mbr::build_protective takes no argument; graft-core builds and is green, graft-engine runner.rs:148 stops compiling until the argument is dropped (ENGINE, one line, R29)
+DONE: K17 planner sweep, 2000 generated layouts, six u_plan_sweep tests, no class A violation found, mutations on alignment, usable range, bounds, GUIDs, copy size, cursor, backup range and capacity gate all fail
+READY: core/k17-planner-sweep 9923307 STACKED core/k16-mbr-arg STACKED core/k15-matrix STACKED core/k14-sweeps STACKED core/k13-geometry
