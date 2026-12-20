@@ -603,17 +603,19 @@ fn u_cli_run_takes_the_lock_and_releases_it() {
     let options = run_options(&directory);
     let worker = std::thread::spawn(move || execute(&options));
     let mut observed = None;
+    let journal_path = directory.join("cli-run").join("journal.tsv");
     while !worker.is_finished() {
-        if let Ok(text) = std::fs::read_to_string(&lock_path) {
-            if text.contains("boot_id") {
-                observed = Some(text);
-                break;
-            }
+        let journal = std::fs::read_to_string(&journal_path).unwrap_or_default();
+        if journal.contains("Copy") {
+            observed = Some(std::fs::read_to_string(&lock_path));
+            break;
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let code = worker.join().unwrap();
-    let text = observed.expect("the run never held the lock");
+    let text = observed
+        .expect("the run never reached the copy phase")
+        .expect("the lock was not held while the copy phase ran");
     assert!(
         text.starts_with(&format!("pid {}\n", std::process::id())),
         "{text}"
