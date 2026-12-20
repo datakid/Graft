@@ -92,3 +92,21 @@ fn u_parse_enumerated_values_equal_the_sdk_constants() {
     assert_eq!(BUS_SPACES, fs::BusTypeSpaces as u32);
     assert_eq!(BUS_NVME, fs::BusTypeNvme as u32);
 }
+
+#[test]
+fn u_parse_volume_extent_layout_equals_the_sdk_structure() {
+    assert_eq!(DISK_EXTENT_BYTES, size_of::<io::DISK_EXTENT>());
+    assert_eq!(
+        DISK_EXTENT_START_OFFSET,
+        offset_of!(io::DISK_EXTENT, StartingOffset)
+    );
+    assert_eq!(
+        DISK_EXTENT_LENGTH_OFFSET,
+        offset_of!(io::DISK_EXTENT, ExtentLength)
+    );
+    assert_eq!(
+        VOLUME_DISK_EXTENTS_HEADER_BYTES,
+        offset_of!(io::VOLUME_DISK_EXTENTS, Extents)
+    );
+    assert_eq!(0, offset_of!(io::VOLUME_DISK_EXTENTS, NumberOfDiskExtents));
+}

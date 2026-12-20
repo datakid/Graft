@@ -7,7 +7,7 @@ use crate::parse::{
     parse_length_info, parse_predict_failure, smart_report_unsupported, ParseError,
 };
 use crate::volume::open_device;
-use graft_core::facts::{BusType, PartitionStyle};
+use graft_core::facts::{BusType, DiskFacts, PartitionStyle};
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
@@ -45,11 +45,33 @@ pub struct DiskIdentity {
     pub smart_flagged: bool,
 }
 
+impl DiskIdentity {
+    pub fn facts(&self) -> DiskFacts {
+        DiskFacts {
+            index: self.index,
+            model: self.model.clone(),
+            serial: self.serial.clone(),
+            bus: self.bus,
+            capacity_bytes: self.capacity_bytes,
+            sector_size: self.sector_size,
+            partition_style: self.partition_style,
+            removable: self.removable,
+            read_only: self.read_only,
+            dynamic: self.dynamic,
+            storage_spaces: self.storage_spaces,
+            system_flag: false,
+            boot_flag: false,
+            smart_flagged: self.smart_flagged,
+            volumes: Vec::new(),
+        }
+    }
+}
+
 pub(crate) fn physical_drive_path(index: u32) -> String {
     format!(r"\\.\PhysicalDrive{index}")
 }
 
-fn query<I>(
+pub(crate) fn query<I>(
     handle: &Handle,
     code: u32,
     input: Option<&I>,
@@ -96,7 +118,10 @@ fn query_growing(handle: &Handle, code: u32, context: &'static str) -> Result<Ve
     }
 }
 
-fn parsed<T>(context: &'static str, outcome: Result<T, ParseError>) -> Result<T, WinError> {
+pub(crate) fn parsed<T>(
+    context: &'static str,
+    outcome: Result<T, ParseError>,
+) -> Result<T, WinError> {
     outcome.map_err(|error| {
         WinError::new(
             "DeviceIoControl",

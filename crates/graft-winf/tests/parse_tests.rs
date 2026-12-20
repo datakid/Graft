@@ -531,3 +531,253 @@ fn u_parse_bitlocker_signature_needs_eleven_bytes_and_a_short_sector_is_an_error
         );
     }
 }
+
+fn extents_buffer(count_field: u32, extents: &[(u32, i64, i64)]) -> Vec<u8> {
+    let mut buffer = Vec::new();
+    buffer.extend_from_slice(&count_field.to_le_bytes());
+    buffer.extend_from_slice(&[0u8; 4]);
+    for (disk, start, length) in extents {
+        buffer.extend_from_slice(&disk.to_le_bytes());
+        buffer.extend_from_slice(&[0u8; 4]);
+        buffer.extend_from_slice(&start.to_le_bytes());
+        buffer.extend_from_slice(&length.to_le_bytes());
+    }
+    buffer
+}
+
+#[test]
+fn u_parse_volume_extents_reads_every_extent_in_order() {
+    let buffer = extents_buffer(2, &[(3, 1_048_576, 4_194_304), (9, 512, 1024)]);
+    assert_eq!(
+        parse_volume_extents(&buffer),
+        Ok(vec![
+            VolumeExtent {
+                disk_number: 3,
+                offset_bytes: 1_048_576,
+                len_bytes: 4_194_304
+            },
+            VolumeExtent {
+                disk_number: 9,
+                offset_bytes: 512,
+                len_bytes: 1024
+            },
+        ])
+    );
+}
+
+#[test]
+fn u_parse_volume_extents_zero_extents_is_an_empty_list() {
+    assert_eq!(
+        parse_volume_extents(&extents_buffer(0, &[])),
+        Ok(Vec::new())
+    );
+}
+
+#[test]
+fn u_parse_volume_extents_a_count_larger_than_the_buffer_is_an_error() {
+    let buffer = extents_buffer(2, &[(0, 0, 1)]);
+    assert_eq!(
+        parse_volume_extents(&buffer),
+        Err(ParseError::TooShort {
+            what: "volume extents",
+            needed: 8 + 2 * 24,
+            have: 8 + 24
+        })
+    );
+    assert!(matches!(
+        parse_volume_extents(&extents_buffer(u32::MAX, &[])),
+        Err(ParseError::TooShort { .. }) | Err(ParseError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn u_parse_volume_extents_a_buffer_one_byte_short_names_the_exact_shortfall() {
+    let mut buffer = extents_buffer(1, &[(0, 0, 1)]);
+    buffer.pop();
+    assert_eq!(
+        parse_volume_extents(&buffer),
+        Err(ParseError::TooShort {
+            what: "volume extents",
+            needed: 32,
+            have: 31
+        })
+    );
+}
+
+#[test]
+fn u_parse_volume_extents_a_buffer_shorter_than_the_count_field_is_an_error() {
+    for len in 0..4usize {
+        assert!(parse_volume_extents(&vec![0u8; len]).is_err(), "len {len}");
+    }
+}
+
+#[test]
+fn u_parse_volume_extents_negative_offsets_and_lengths_are_errors() {
+    assert!(parse_volume_extents(&extents_buffer(1, &[(0, -1, 10)])).is_err());
+    assert!(parse_volume_extents(&extents_buffer(1, &[(0, 10, -1)])).is_err());
+}
+
+#[test]
+fn u_parse_volume_extents_extra_bytes_after_the_last_extent_are_ignored() {
+    let mut buffer = extents_buffer(1, &[(4, 8, 16)]);
+    buffer.extend_from_slice(&[0xEEu8; 40]);
+    let extents = parse_volume_extents(&buffer).expect("parse");
+    assert_eq!(extents.len(), 1);
+    assert_eq!(extents[0].disk_number, 4);
+}
+
+#[test]
+fn u_parse_volume_extent_layout_constants_are_the_documented_offsets() {
+    assert_eq!(VOLUME_DISK_EXTENTS_HEADER_BYTES, 8);
+    assert_eq!(DISK_EXTENT_BYTES, 24);
+    assert_eq!(DISK_EXTENT_START_OFFSET, 8);
+    assert_eq!(DISK_EXTENT_LENGTH_OFFSET, 16);
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().collect()
+}
+
+#[test]
+fn u_parse_multi_sz_reads_each_string_up_to_the_empty_terminator() {
+    let mut buffer = wide(r"C:\");
+    buffer.push(0);
+    buffer.extend(wide(r"D:\mount\"));
+    buffer.push(0);
+    buffer.push(0);
+    assert_eq!(
+        parse_multi_sz(&buffer),
+        Ok(vec![r"C:\".to_string(), r"D:\mount\".to_string()])
+    );
+}
+
+#[test]
+fn u_parse_multi_sz_an_empty_list_has_no_strings() {
+    assert_eq!(parse_multi_sz(&[0, 0]), Ok(Vec::new()));
+    assert_eq!(parse_multi_sz(&[0]), Ok(Vec::new()));
+}
+
+#[test]
+fn u_parse_multi_sz_without_the_final_empty_string_is_an_error() {
+    let mut one_terminator = wide(r"C:\");
+    one_terminator.push(0);
+    assert_eq!(
+        parse_multi_sz(&one_terminator),
+        Err(ParseError::Unterminated {
+            what: "multi string"
+        })
+    );
+    assert_eq!(
+        parse_multi_sz(&wide("abc")),
+        Err(ParseError::Unterminated {
+            what: "multi string"
+        })
+    );
+    assert_eq!(
+        parse_multi_sz(&[]),
+        Err(ParseError::Unterminated {
+            what: "multi string"
+        })
+    );
+}
+
+#[test]
+fn u_parse_multi_sz_ignores_anything_after_the_terminator() {
+    let mut buffer = wide("a");
+    buffer.extend([0, 0, 0x41, 0x42]);
+    assert_eq!(parse_multi_sz(&buffer), Ok(vec!["a".to_string()]));
+}
+
+#[test]
+fn u_parse_multi_sz_an_unpaired_surrogate_is_not_text() {
+    assert_eq!(
+        parse_multi_sz(&[0xD800, 0, 0]),
+        Err(ParseError::NotText {
+            what: "multi string"
+        })
+    );
+}
+
+#[test]
+fn u_parse_wide_until_nul_stops_at_the_first_nul() {
+    let mut buffer = wide("NTFS");
+    buffer.extend([0, 0x41, 0x41]);
+    assert_eq!(wide_until_nul(&buffer, "fs"), Ok("NTFS".to_string()));
+    assert_eq!(wide_until_nul(&[0], "fs"), Ok(String::new()));
+}
+
+#[test]
+fn u_parse_wide_until_nul_without_a_nul_is_an_error() {
+    assert_eq!(
+        wide_until_nul(&wide("NTFS"), "fs"),
+        Err(ParseError::Unterminated { what: "fs" })
+    );
+    assert_eq!(
+        wide_until_nul(&[0xD800, 0], "fs"),
+        Err(ParseError::NotText { what: "fs" })
+    );
+}
+
+#[test]
+fn u_parse_wide_returned_takes_exactly_the_returned_count() {
+    let mut buffer = wide(r"C:\Windows\System32");
+    let count = buffer.len() as u32;
+    buffer.extend(std::iter::repeat(0x41).take(20));
+    assert_eq!(
+        wide_returned(&buffer, count, "dir"),
+        Ok(r"C:\Windows\System32".to_string())
+    );
+}
+
+#[test]
+fn u_parse_wide_returned_zero_and_too_small_buffers_are_errors() {
+    let buffer = vec![0u16; 8];
+    assert_eq!(
+        wide_returned(&buffer, 0, "dir"),
+        Err(ParseError::Invalid {
+            what: "dir",
+            value: 0
+        })
+    );
+    assert_eq!(
+        wide_returned(&buffer, 8, "dir"),
+        Err(ParseError::TooShort {
+            what: "dir",
+            needed: 9,
+            have: 8
+        })
+    );
+    assert_eq!(
+        wide_returned(&buffer, 300, "dir"),
+        Err(ParseError::TooShort {
+            what: "dir",
+            needed: 301,
+            have: 8
+        })
+    );
+    assert!(wide_returned(&[0x43u16; 8], 7, "dir").is_ok());
+}
+
+#[test]
+fn u_parse_drive_root_keeps_the_letter_and_the_first_separator_only() {
+    assert_eq!(drive_root(r"C:\Windows\System32"), Ok(r"C:\".to_string()));
+    assert_eq!(drive_root(r"d:\"), Ok(r"d:\".to_string()));
+    assert_eq!(drive_root(r"Z:\a"), Ok(r"Z:\".to_string()));
+}
+
+#[test]
+fn u_parse_drive_root_refuses_anything_that_is_not_a_drive_letter_path() {
+    for path in [
+        "",
+        "C",
+        "C:",
+        "C:Windows",
+        r"\\server\share\x",
+        r"\\?\C:\Windows",
+        r"1:\x",
+        "C/Windows",
+        "C:/Windows",
+    ] {
+        assert!(drive_root(path).is_err(), "{path}");
+    }
+}
