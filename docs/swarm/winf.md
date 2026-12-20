@@ -68,3 +68,26 @@ READY: winf/w3e-errors 71090c7
 BLOCKED: W6 snapshot.rs — D-20 assumes the windows crate carries IVssBackupComponents. It does not. In windows 0.58.0, 0.59.0, 0.60.0, 0.61.3, 0.62.2 and 0.101.0 the Win32_Storage_Vss module has IVssAdmin, IVssAsync, IVssComponent, IVssEnumObject and others, and its only exported function is CreateVssExpressWriterInternal. IVssBackupComponents and CreateVssBackupComponents come from vsbackup.h, which win32metadata does not cover, so no snapshot set can be created through the crate — need decision: (a) a hand written IVssBackupComponents vtable in snapshot.rs plus an extern declaration of CreateVssBackupComponentsInternal from vssapi.dll, no windows crate at all, vtable slot order taken from the SDK vsbackup.h and checked by a test, or (b) WMI Win32_ShadowCopy.Create through COM, which needs windows features Win32_System_Wmi and Win32_System_Variant added to D-20, or (c) the W6 job is dropped. My recommendation is (a), the dependency request in D-20 then falls away.
 READY: winf/w6-blocked d14aa71 notes only
 NOTE: CI evidence. winf/w9-process run 50649086835, w_proc_01 (four tests) and w_proc_02 (two tests) pass on windows-2022 pinned and stable. winf/w3f-priv-race run 50648925488, privilege::tests all pass, the red jobs there are vector_gate_complete, E14 and u_facts_01..06 because that branch lacks W3e. winf/w3e-errors run 50648860054, winf-live green, u_facts_01..06 pass on the runner volume that holds the active page file.
+
+S2 Win32 calls, failure value and WinError context (api, code, context) as of main 76b179d
+
+| Call | File | Failure value | WinError code and context |
+|---|---|---|---|
+| CreateFileW | volume.rs open_device | INVALID_HANDLE_VALUE | GetLastError, device path |
+| ReadFile, WriteFile, FlushFileBuffers | device.rs | 0 | GetLastError, "physical disk read", "physical disk write", "physical disk flush" |
+| ReadFile | volume.rs first sector | 0 or fewer bytes than asked | GetLastError, "first volume sector"; short read is ERROR_HANDLE_EOF "short read of the first volume sector" |
+| DeviceIoControl | disk.rs, volume.rs | 0 | GetLastError, the IOCTL name; unparsable reply is ERROR_INVALID_DATA with the parser message |
+| GetVolumeInformationW | enumerate.rs | 0 | GetLastError, volume GUID path; codes 5 and 1005 keep the volume (D-17) |
+| GetVolumeNameForVolumeMountPointW | enumerate.rs | 0 | GetLastError, drive root |
+| GetVolumePathNamesForVolumeNameW | enumerate.rs | 0 | ERROR_MORE_DATA when the second try is still too small, otherwise GetLastError, volume GUID path |
+| GetSystemDirectoryW, GetWindowsDirectoryW | enumerate.rs | returns 0 | GetLastError, "system directory", "windows directory" |
+| FindFirstVolumeW | volume.rs | INVALID_HANDLE_VALUE | GetLastError, "first volume" |
+| FindNextVolumeW | volume.rs | 0, ERROR_NO_MORE_FILES ends the walk | GetLastError, "next volume" |
+| GetFileAttributesW | volume.rs via probe.rs | INVALID_FILE_ATTRIBUTES | codes 2 and 3 absent, 32 present (D-19), every other code an error with the file path |
+| OpenProcessToken, GetTokenInformation, LookupPrivilegeValueW | privilege.rs | 0 | GetLastError, "current process token", "TokenElevation", privilege name |
+| AdjustTokenPrivileges | privilege.rs | 0, or ERROR_NOT_ALL_ASSIGNED after success | GetLastError, privilege name or "restore previous privilege state"; 1300 is PrivilegeNotHeld |
+| OpenProcess | process.rs via liveness.rs | null | 5 alive, 87 gone, any other code an error, "process <pid>" |
+| GetExitCodeProcess | process.rs | 0 | GetLastError, "process <pid>"; exit code 259 is alive |
+| GetTickCount64, GetSystemTimeAsFileTime | process.rs | cannot fail | none; uptime longer than the clock is ERROR_INVALID_DATA |
+| CloseHandle | handle.rs | 0 | GetLastError, "handle close" |
+READY: winf/standby-s3 7e879c2 notes only, S2
