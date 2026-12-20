@@ -1080,7 +1080,6 @@ fn u_pol_code_w01() {
     let mut destination = base_disk(1, 512);
     destination.removable = true;
     let decision = decision_for(&source, &destination);
-    let refusals = decision.refusals();
     assert_single(&decision, Code::W01);
 }
 
