@@ -159,6 +159,20 @@ Equivalent: `canonical_decimal` accepting hex digits or a leading zero past 20 d
 
 Survived, open as E15: O12, retry on every error kind except `NotFound`. `u_evid_retry_does_not_retry_other_errors` tries `NotFound` only.
 
+## Core planner sweep
+
+| Id | Mutation | Where | Failed |
+|---|---|---|---|
+| T1 | last partition may end on the last usable LBA plus one | `crates/graft-core/src/layout.rs` | `u_plan_equal_size_destination_accepts_end_at_last_usable`, `u_plan_sweep_refusal_matches_fit_oracle` |
+| T2 | partition start not aligned | `crates/graft-core/src/layout.rs` | `u_plan_alignment`, `u_plan_sweep_alignment_one_mib`, `u_plan_sweep_refusal_matches_fit_oracle`, two more |
+| T3 | source partitions not sorted | `crates/graft-core/src/layout.rs` | `t_plan_11_unsorted_partitions_produce_same_geometry` |
+| T4 | one spare sector after each partition | `crates/graft-core/src/layout.rs` | `t_plan_07_out_of_bounds_one_sector_smaller`, `t_plan_08_required_and_trailing`, one more |
+| T5 | copy length one sector short | `crates/graft-core/src/layout.rs` | `u_plan_sweep_source_lbas_map_once` |
+| T6 | MSR rule applied to the ESP | `crates/graft-core/src/layout.rs` | `u_plan_mbr_partitions_are_copied` |
+| T7 | type GUID replaced by a derived one | `crates/graft-core/src/layout.rs` | `t_plan_01_preserves_type_guid_attributes_and_name`, `u_plan_sweep_type_guids_preserved` |
+
+T1 and T5 are caught only or also by the K17 sweep.
+
 ## Open
 
 | Id | Gap | Owner |
