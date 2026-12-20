@@ -48,3 +48,8 @@ DONE: E15 parts 2 and 3 run and resume take the run lock, platform.rs, R19 from 
 NOTE: the windows branches of platform.rs (graft_winf::process_is_alive, boot_id) are not compiled here, only windows-2022 CI shows them; u_cli_run_* execute tests are cfg(unix) because the windows temp dir is the demo source volume and R17 refuses first
 NOTE: run without --evidence takes no lock, there is no directory to put it in
 READY: engine/e15-lock 22c83a5
+DONE: E16 BootWriter::ensure_fallback_loader, mock repairs a missing bootx64.efi, a different one is never overwritten and reads back Unverified; six mutations of the mock fail named tests
+NOTE: tests are u_boot_fallback_loader_is_repaired_when_missing and u_boot_fallback_loader_mismatch_is_not_pass, not m_boot_06 and 07: the ids are not in TEST-PLAN and the trace gate rejects m_ names; ask LEAD to add T-BOOT-06 and 07 if the m_ names are wanted
+NOTE: the mock still creates the Windows BCD entry inside ensure_fallback_loader, kept so m_boot_01 and m_boot_03 stay as they were; the real bcdboot writes the BCD in install_boot_files, WINF W7 should not copy this
+NOTE: the doc line on BootReadBack.loader_present is the only comment added, ordered by E16
+READY: engine/e16-fallback-loader c5e69a7

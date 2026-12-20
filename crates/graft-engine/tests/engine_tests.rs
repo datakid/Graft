@@ -984,7 +984,7 @@ fn configured_writer(writer: MockBootWriter, plan: &LayoutPlan, entries: usize) 
     let mut writer = writer;
     writer.install_boot_files(plan).unwrap();
     for _ in 0..entries {
-        writer.register_firmware_entry(plan).unwrap();
+        writer.ensure_fallback_loader(plan).unwrap();
     }
     writer
 }
@@ -1008,12 +1008,12 @@ fn m_boot_01_boot_entry() {
     let (_source, _destination, plan) = devices();
     let mut writer = MockBootWriter::new();
     assert_eq!(
-        writer.register_firmware_entry(&plan),
+        writer.ensure_fallback_loader(&plan),
         Err(BootError::Install("boot files not installed".to_string()))
     );
     assert_eq!(writer.windows_entry_count(), 0);
     writer.install_boot_files(&plan).unwrap();
-    writer.register_firmware_entry(&plan).unwrap();
+    writer.ensure_fallback_loader(&plan).unwrap();
     assert_eq!(writer.windows_entry_count(), 1);
     let read_back = writer.read_back().unwrap();
     assert_eq!(read_back.windows_entry_count, 1);
@@ -1035,6 +1035,55 @@ fn m_boot_02_boot_loader_present() {
         "bootmgfw.efi absent from destination ESP".to_string()
     )));
     assert_eq!(verdict_of(checks), Verdict::Fail);
+}
+
+#[test]
+fn u_boot_fallback_loader_is_repaired_when_missing() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = MockBootWriter::new().with_missing_fallback_loader();
+    writer.install_boot_files(&plan).unwrap();
+    let before = boot_checks_from_read_back(&plan, writer.read_back());
+    assert!(!check_kinds(&before).contains(&BootCheck::BootLoaderPresent));
+    assert_eq!(verdict_of(before), Verdict::Fail);
+    writer.ensure_fallback_loader(&plan).unwrap();
+    let after = boot_checks_from_read_back(&plan, writer.read_back());
+    assert_eq!(
+        check_kinds(&after),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination
+        ]
+    );
+    assert_eq!(verdict_of(after), Verdict::Pass);
+    assert_eq!(
+        MockBootWriter::new()
+            .with_missing_fallback_loader()
+            .ensure_fallback_loader(&plan),
+        Err(BootError::Install("boot files not installed".to_string()))
+    );
+}
+
+#[test]
+fn u_boot_fallback_loader_mismatch_is_not_pass() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = MockBootWriter::new().with_different_fallback_loader();
+    writer.install_boot_files(&plan).unwrap();
+    assert_eq!(
+        writer.ensure_fallback_loader(&plan),
+        Err(BootError::Install(
+            "bootx64.efi differs from bootmgfw.efi, not overwritten".to_string()
+        ))
+    );
+    assert_eq!(writer.windows_entry_count(), 0);
+    let checks = boot_checks_from_read_back(&plan, writer.read_back());
+    assert_eq!(
+        checks,
+        vec![(
+            BootCheck::Unverified,
+            "boot store unreadable: bootx64.efi differs from bootmgfw.efi".to_string()
+        )]
+    );
+    assert_eq!(verdict_of(checks), Verdict::Incomplete);
 }
 
 #[test]
