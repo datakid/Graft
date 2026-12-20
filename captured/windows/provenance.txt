@@ -1,0 +1,4 @@
+os Microsoft Windows Server 2022 Datacenter 10.0.20348 build 20348
+image win22 20261213.394.1
+disk number 2 sector size 512 sectors 262144
+tool diskpart 10.0.20348.1 (WinBuild.160101.0800)

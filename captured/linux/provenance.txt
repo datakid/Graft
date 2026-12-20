@@ -1,0 +1,5 @@
+tool GPT fdisk (sgdisk) version 1.0.10
+os Ubuntu 24.04.5 LTS kernel 7.0.0-1020-azure
+image ubuntu24 20261129.29.1
+loop sector size 4096, image 128 MiB; plain file 512 byte sectors, image 64 MiB
+utf16 name expected: Données Ünïcode 数据

@@ -1,0 +1,458 @@
+ Volume in drive T is GRAFTESP
+ Volume Serial Number is 7EB1-3A88
+
+ Directory of T:\
+
+12/20/2026  09:40 PM    <DIR>          EFI
+               0 File(s)              0 bytes
+
+ Directory of T:\EFI
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+12/20/2026  09:40 PM    <DIR>          Boot
+12/20/2026  09:40 PM    <DIR>          Microsoft
+               0 File(s)              0 bytes
+
+ Directory of T:\EFI\Boot
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:56 AM         3,086,680 bootx64.efi
+               1 File(s)      3,086,680 bytes
+
+ Directory of T:\EFI\Microsoft
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+12/20/2026  09:40 PM    <DIR>          Boot
+12/20/2026  09:40 PM    <DIR>          Recovery
+               0 File(s)              0 bytes
+
+ Directory of T:\EFI\Microsoft\Boot
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+12/20/2026  09:40 PM    <DIR>          bg-BG
+10/25/2026  09:56 AM            12,521 boot.stl
+10/25/2026  09:56 AM         3,086,680 bootmgfw.efi
+10/25/2026  09:56 AM         3,072,024 bootmgr.efi
+12/20/2026  09:40 PM    <DIR>          cs-CZ
+12/20/2026  09:40 PM    <DIR>          da-DK
+12/20/2026  09:40 PM    <DIR>          de-DE
+12/20/2026  09:40 PM    <DIR>          el-GR
+12/20/2026  09:40 PM    <DIR>          en-GB
+12/20/2026  09:40 PM    <DIR>          en-US
+12/20/2026  09:40 PM    <DIR>          es-ES
+12/20/2026  09:40 PM    <DIR>          es-MX
+12/20/2026  09:40 PM    <DIR>          et-EE
+12/20/2026  09:40 PM    <DIR>          fi-FI
+12/20/2026  09:40 PM    <DIR>          fr-CA
+12/20/2026  09:40 PM    <DIR>          fr-FR
+12/20/2026  09:40 PM    <DIR>          hr-HR
+12/20/2026  09:40 PM    <DIR>          hu-HU
+12/20/2026  09:40 PM    <DIR>          it-IT
+12/20/2026  09:40 PM    <DIR>          ja-JP
+05/08/2021  08:14 AM            53,576 kdnet_uart16550.dll
+10/25/2026  09:56 AM            83,400 kdstub.dll
+05/08/2021  08:14 AM            65,864 kd_02_10df.dll
+05/08/2021  08:14 AM           430,416 kd_02_10ec.dll
+05/08/2021  08:14 AM            61,768 kd_02_1137.dll
+05/08/2021  08:14 AM           270,664 kd_02_14e4.dll
+05/08/2021  08:14 AM            82,248 kd_02_15b3.dll
+05/08/2021  08:14 AM            78,136 kd_02_1969.dll
+05/08/2021  08:14 AM            65,872 kd_02_19a2.dll
+05/08/2021  08:14 AM            57,680 kd_02_1af4.dll
+05/08/2021  08:14 AM           328,008 kd_02_8086.dll
+05/08/2021  08:14 AM            53,584 kd_07_1415.dll
+05/08/2021  08:14 AM            82,248 kd_0C_8086.dll
+12/20/2026  09:40 PM    <DIR>          ko-KR
+12/20/2026  09:40 PM    <DIR>          lt-LT
+12/20/2026  09:40 PM    <DIR>          lv-LV
+12/14/2026  01:13 AM         1,890,808 memtest.efi
+12/20/2026  09:40 PM    <DIR>          nb-NO
+12/20/2026  09:40 PM    <DIR>          nl-NL
+12/20/2026  09:40 PM    <DIR>          pl-PL
+12/20/2026  09:40 PM    <DIR>          pt-BR
+12/20/2026  09:40 PM    <DIR>          pt-PT
+12/20/2026  09:40 PM    <DIR>          qps-ploc
+12/20/2026  09:40 PM    <DIR>          ro-RO
+12/20/2026  09:40 PM    <DIR>          ru-RU
+10/25/2026  09:56 AM           174,576 SecureBootRecovery.efi
+12/20/2026  09:40 PM    <DIR>          sk-SK
+12/20/2026  09:40 PM    <DIR>          sl-SI
+12/20/2026  09:40 PM    <DIR>          sr-Latn-RS
+12/20/2026  09:40 PM    <DIR>          sv-SE
+12/20/2026  09:40 PM    <DIR>          tr-TR
+12/20/2026  09:40 PM    <DIR>          uk-UA
+05/08/2021  08:14 AM             9,796 winsipolicy.p7b
+12/20/2026  09:40 PM    <DIR>          zh-CN
+12/20/2026  09:40 PM    <DIR>          zh-TW
+12/20/2026  09:40 PM            65,536 BOOTSTAT.DAT
+12/20/2026  09:40 PM    <DIR>          Fonts
+12/20/2026  09:40 PM    <DIR>          Resources
+12/20/2026  09:40 PM            20,480 BCD
+12/20/2026  09:40 PM            32,768 BCD.LOG
+12/20/2026  09:40 PM                 0 BCD.LOG1
+12/20/2026  09:40 PM                 0 BCD.LOG2
+              24 File(s)     10,078,653 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\bg-BG
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,760 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+               2 File(s)        184,864 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\cs-CZ
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,744 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        229,224 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\da-DK
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            92,672 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        228,200 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\de-DE
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            97,280 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,896 memtest.efi.mui
+               3 File(s)        233,280 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\el-GR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            97,792 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+05/08/2021  08:14 AM            46,408 memtest.efi.mui
+               3 File(s)        234,304 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\en-GB
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            90,112 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        180,208 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\en-US
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            90,112 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            44,872 memtest.efi.mui
+               3 File(s)        225,080 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\es-ES
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,760 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,136 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,896 memtest.efi.mui
+               3 File(s)        230,792 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\es-MX
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,768 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,136 bootmgr.efi.mui
+               2 File(s)        184,904 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\et-EE
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            91,184 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+               2 File(s)        181,328 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\fi-FI
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,696 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        229,184 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\fr-CA
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            97,328 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        187,424 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\fr-FR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            96,768 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,904 memtest.efi.mui
+               3 File(s)        232,768 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\hr-HR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,696 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+               2 File(s)        183,840 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\hu-HU
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            96,808 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,896 memtest.efi.mui
+               3 File(s)        232,800 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\it-IT
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,208 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        229,688 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\ja-JP
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            81,416 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+05/08/2021  08:14 AM            42,824 memtest.efi.mui
+               3 File(s)        214,344 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\ko-KR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            80,904 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            42,824 memtest.efi.mui
+               3 File(s)        213,824 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\lt-LT
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            92,672 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+               2 File(s)        182,776 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\lv-LV
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            92,208 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,136 bootmgr.efi.mui
+               2 File(s)        182,344 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\nb-NO
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            92,160 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        227,640 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\nl-NL
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,720 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        230,248 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\pl-PL
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            95,744 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,896 memtest.efi.mui
+               3 File(s)        231,736 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\pt-BR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,744 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        229,224 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\pt-PT
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,256 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,136 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,904 memtest.efi.mui
+               3 File(s)        230,296 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\qps-ploc
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+05/08/2021  08:14 AM            54,088 memtest.efi.mui
+               1 File(s)         54,088 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\ro-RO
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,192 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,104 bootmgr.efi.mui
+               2 File(s)        183,296 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\ru-RU
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,248 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            44,872 memtest.efi.mui
+               3 File(s)        229,216 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\sk-SK
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,248 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        184,344 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\sl-SI
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,184 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        183,280 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\sr-Latn-RS
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            94,248 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        184,344 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\sv-SE
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,224 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            44,872 memtest.efi.mui
+               3 File(s)        228,192 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\tr-TR
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            92,672 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+05/08/2021  08:14 AM            45,384 memtest.efi.mui
+               3 File(s)        228,152 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\uk-UA
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            93,736 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,096 bootmgr.efi.mui
+               2 File(s)        183,832 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\zh-CN
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            76,288 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+05/08/2021  08:14 AM            42,312 memtest.efi.mui
+               3 File(s)        208,744 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\zh-TW
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM            76,848 bootmgfw.efi.mui
+10/25/2026  09:57 AM            90,144 bootmgr.efi.mui
+05/08/2021  08:14 AM            42,312 memtest.efi.mui
+               3 File(s)        209,304 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\Fonts
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+10/25/2026  09:57 AM         3,696,644 chs_boot.ttf
+10/25/2026  09:57 AM         3,879,448 cht_boot.ttf
+10/25/2026  09:57 AM         1,986,792 jpn_boot.ttf
+10/25/2026  09:57 AM         2,374,060 kor_boot.ttf
+10/25/2026  09:57 AM           199,456 malgunn_boot.ttf
+10/25/2026  09:57 AM           202,000 malgun_boot.ttf
+10/25/2026  09:57 AM           174,064 meiryon_boot.ttf
+10/25/2026  09:57 AM           176,040 meiryo_boot.ttf
+10/25/2026  09:57 AM           199,100 msjhn_boot.ttf
+10/25/2026  09:57 AM           201,364 msjh_boot.ttf
+10/25/2026  09:57 AM           187,832 msyhn_boot.ttf
+10/25/2026  09:57 AM           189,844 msyh_boot.ttf
+10/25/2026  09:56 AM            45,772 segmono_boot.ttf
+10/25/2026  09:56 AM           102,752 segoen_slboot.ttf
+10/25/2026  09:56 AM           102,916 segoe_slboot.ttf
+10/25/2026  09:56 AM            50,016 wgl4_boot.ttf
+              16 File(s)     13,768,100 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\Resources
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+05/08/2021  08:14 AM           102,712 bootres.dll
+12/20/2026  09:40 PM    <DIR>          en-US
+               1 File(s)        102,712 bytes
+
+ Directory of T:\EFI\Microsoft\Boot\Resources\en-US
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+05/08/2021  09:34 AM            12,600 bootres.dll.mui
+               1 File(s)         12,600 bytes
+
+ Directory of T:\EFI\Microsoft\Recovery
+
+12/20/2026  09:40 PM    <DIR>          .
+12/20/2026  09:40 PM    <DIR>          ..
+12/20/2026  09:40 PM            12,288 BCD
+12/20/2026  09:40 PM            16,384 BCD.LOG
+12/20/2026  09:40 PM                 0 BCD.LOG1
+12/20/2026  09:40 PM                 0 BCD.LOG2
+               4 File(s)         28,672 bytes
+
+     Total Files Listed:
+             140 File(s)     34,504,529 bytes
+             132 Dir(s)      66,044,928 bytes free

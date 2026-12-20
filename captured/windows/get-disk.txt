@@ -1,0 +1,51 @@
+
+
+DiskNumber            : 2
+PartitionStyle        : GPT
+ProvisioningType      : Thin
+OperationalStatus     : Online
+HealthStatus          : Healthy
+BusType               : File Backed Virtual
+UniqueIdFormat        : FCPH Name
+OfflineReason         : 
+ObjectId              : {1}\\runnervm4wwbs\root/Microsoft/Windows/Storage/Providers_v2\WSP_Disk.ObjectId="{5256d9c9-f76
+                        8-11f1-bd09-806e6f6e6963}:DI:\\?\scsi#disk&ven_msft&prod_virtual_disk#2&1f4adffe&0&000001#{53f5
+                        6307-b6bf-11d0-94f2-00a0c91efb8b}"
+PassThroughClass      : 
+PassThroughIds        : 
+PassThroughNamespace  : 
+PassThroughServer     : 
+UniqueId              : 60022480276F922F9D7B7BF69D8C04E3
+AdapterSerialNumber   : 
+AllocatedSize         : 134217728
+BootFromDisk          : False
+FirmwareVersion       : 1.0 
+FriendlyName          : Msft Virtual Disk
+Guid                  : {988e7fc4-4a08-4d91-84f9-cac60514f93c}
+IsBoot                : False
+IsClustered           : False
+IsHighlyAvailable     : False
+IsOffline             : False
+IsReadOnly            : False
+IsScaleOut            : False
+IsSystem              : False
+LargestFreeExtent     : 0
+Location              : D:\a\_temp\graft-vector.vhd
+LogicalSectorSize     : 512
+Manufacturer          : Msft    
+Model                 : Virtual Disk    
+Number                : 2
+NumberOfPartitions    : 3
+Path                  : \\?\scsi#disk&ven_msft&prod_virtual_disk#2&1f4adffe&0&000001#{53f56307-b6bf-11d0-94f2-00a0c91ef
+                        b8b}
+PhysicalSectorSize    : 512
+SerialNumber          : 
+Signature             : 
+Size                  : 134217728
+PSComputerName        : 
+CimClass              : ROOT/Microsoft/Windows/Storage:MSFT_Disk
+CimInstanceProperties : {ObjectId, PassThroughClass, PassThroughIds, PassThroughNamespace...}
+CimSystemProperties   : Microsoft.Management.Infrastructure.CimSystemProperties
+
+
+

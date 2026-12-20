@@ -1,0 +1,15 @@
+
+Windows Boot Manager
+--------------------
+identifier              {9dea862c-5cdd-4e70-acc1-f32b344d4795}
+device                  partition=T:
+path                    \EFI\Microsoft\Boot\bootmgfw.efi
+description             Windows Boot Manager
+locale                  en-us
+inherit                 {7ea2e1ac-2e61-4728-aaa3-896d9d0a9f0e}
+bootshutdowndisabled    Yes
+default                 {046bd1f8-fcbe-11f1-bd0b-7ced8deba19b}
+resumeobject            {046bd1f7-fcbe-11f1-bd0b-7ced8deba19b}
+displayorder            {046bd1f8-fcbe-11f1-bd0b-7ced8deba19b}
+toolsdisplayorder       {b2721d73-1db4-4c62-bf78-c548a880142d}
+timeout                 30
