@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 still waits for LEAD's approval of the `windows` crate. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W2 rework (lead.md R11 and R19), then W4b, then W7
+NOW: W4c, then W3b, then W4b, then W7
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -21,6 +21,7 @@ NOW: W2 rework (lead.md R11 and R19), then W4b, then W7
 | W8 | `docs/SAFETY.md` section 8: one row per file that contains `unsafe`, count equal to the code. Keep it equal after every commit. | LEAD audit passes |
 | W4 | `io.rs`, `device.rs` per SWARM-PLAN W4. | `w_io_01..05`, `w_src_01` behind `live-vhd` |
 | W5 | `volume.rs` per SWARM-PLAN W5. | `w_lock_01..03` behind `live-vhd` |
+| W4c | SWARM-PLAN D-15. Under `live-vhd` add `open_destination_vhd(index, expected_bytes)`: bus type must be `FileBackedVirtual`, capacity must equal `expected_bytes`, no serial check. `device_live_tests.rs` opens through it with `GRAFT_LIVE_VHD_BYTES`. Add a live test that `open_destination(index, "")` and `open_destination(index, "X")` both return `EmptySerial` on the VHD. Production `open_destination` is unchanged. | `winf-live` device tests green |
 | W3b | `page_file`, `hibernation_file`, `encrypted`, `storage_spaces` per SWARM-PLAN D-11, D-12, D-13, tests `u_parse_*` for every pure part. | `w_enum_*` for the four fields |
 | W4b | `w_io_05` against the disposable VHD from `GRAFT_LIVE_VHD_DISPOSABLE_FILE` and `GRAFT_LIVE_VHD_DISPOSABLE_DISK`. `w_io_01` on 4096 is dropped, SWARM-PLAN D-14. | `w_io_05` behind `live-vhd` |
 | W7 | Needs `E5 merged`. `boot.rs` per SWARM-PLAN W7. | `w_boot_01..06` |
@@ -40,3 +41,4 @@ NOW: W2 rework (lead.md R11 and R19), then W4b, then W7
 2026-12-18 W1 DONE and merged, see lead.md R7. Next: W2, then W3, W8, W7, W4, W5. A READY job does not block the next one, see lead.md B1.
 2026-12-18 W3 decision answered in lead.md R9. W2 and W8 are in review.
 2026-12-19 D-11 to D-14 and the winf-live job answer the W3 and W4 blockers, see lead.md R18. W2 rework gates the stack, see lead.md R19. Read origin/main at every job start, see lead.md R16.
+2026-12-20 W2 rework accepted, the stack W2, W8, W5, W3, W4 merged, see lead.md R22. Order: W4c, W3b, W4b, W7.

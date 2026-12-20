@@ -95,6 +95,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-12 | Encryption: read the first sector of the volume device, flagged when bytes 3 to 10 are `-FVE-FS-`. A failed read is an error. The `windows` crate stays unapproved, no COM, no WMI. |
 | D-13 | Storage Spaces member: `BusTypeSpaces`, or a GPT partition type GUID `E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D` (listed as the Storage Spaces partition type). The GUID lives as a constant in `parse.rs` with a `u_parse_` test. |
 | D-14 | `w_io_01` on a 4096 byte sector device is dropped from the live job, diskpart cannot create one. The 4096 geometry is covered by the sgdisk vector tests and the mock. The plan row stays and is marked as dropped in the traceability table. |
+| D-15 | The first winf-live run shows a diskpart VHD reports an empty serial, bus type `FileBackedVirtual`, 512 byte sectors. Production `open_destination` keeps refusing an empty serial, a live test asserts `OpenError::EmptySerial` for the VHD. Under feature `live-vhd` only, `open_destination_vhd(index, expected_bytes)` identifies the disk by index, bus type `FileBackedVirtual` and exact capacity, and refuses anything else. The live job exports `GRAFT_LIVE_VHD_DISK` and `GRAFT_LIVE_VHD_BYTES` for it. No other path accepts an empty serial. |
 
 ## 5. Ownership
 
