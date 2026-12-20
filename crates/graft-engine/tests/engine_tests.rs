@@ -2260,3 +2260,132 @@ fn t_res_05_resume_refuses_valid_table_that_differs_from_plan() {
     assert_eq!(destination.stats().3, before.3);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn sample_journal(entries: usize) -> graft_core::journal::Journal {
+    use graft_core::journal::{Event, Journal, Phase};
+    let mut journal = Journal::new();
+    journal.append(Phase::Preflight, Event::Enter, "");
+    if entries > 1 {
+        journal.append(Phase::Preflight, Event::Exit, "");
+    }
+    journal
+}
+
+#[test]
+fn u_evid_atomic_leftover_temp_never_replaces_valid_journal() {
+    let directory = evidence_directory("atomic1");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a1").unwrap();
+    let first = sample_journal(1);
+    store.write_journal(&first).unwrap();
+    let leftover = store.root().join("journal.tsv.tmp");
+    std::fs::write(&leftover, "garbage that is not a journal").unwrap();
+    let on_disk = store.read("journal.tsv").unwrap();
+    assert_eq!(on_disk, first.render());
+    assert_eq!(
+        graft_core::journal::Journal::parse(&on_disk)
+            .unwrap()
+            .render(),
+        first.render()
+    );
+    let second = sample_journal(2);
+    store.write_journal(&second).unwrap();
+    assert_eq!(store.read("journal.tsv").unwrap(), second.render());
+    assert!(!leftover.exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_atomic_failed_write_keeps_previous_journal() {
+    let directory = evidence_directory("atomic2");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a2").unwrap();
+    let first = sample_journal(1);
+    store.write_journal(&first).unwrap();
+    std::fs::create_dir(store.root().join("journal.tsv.tmp")).unwrap();
+    let result = store.write_journal(&sample_journal(2));
+    match result {
+        Err(GraftError::Io(message)) => assert!(message.starts_with("open "), "{message}"),
+        other => panic!("expected the temp file open to fail, got {other:?}"),
+    }
+    assert_eq!(store.read("journal.tsv").unwrap(), first.render());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_atomic_no_temp_files_remain_after_a_run() {
+    let directory = evidence_directory("atomic3");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a3").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+    )
+    .unwrap();
+    let mut names: Vec<String> = files_under(&directory)
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    names.sort();
+    let mut expected: Vec<String> = graft_engine::evidence::REQUIRED_FILES
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(names, expected);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_atomic_reader_never_sees_an_unparsable_journal_during_a_run() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let directory = evidence_directory("atomic4");
+    let stop = Arc::new(AtomicBool::new(false));
+    let observed = Arc::new(std::sync::Mutex::new((0usize, Vec::<String>::new())));
+    let journal_path = directory.join("run-a4").join("journal.tsv");
+    let reader = {
+        let stop = Arc::clone(&stop);
+        let observed = Arc::clone(&observed);
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                if let Ok(text) = std::fs::read_to_string(&journal_path) {
+                    let mut seen = observed.lock().unwrap();
+                    seen.0 += 1;
+                    let valid = !text.is_empty()
+                        && graft_core::journal::Journal::parse(&text)
+                            .map(|journal| journal.render() == text)
+                            .unwrap_or(false);
+                    if !valid {
+                        seen.1.push(text);
+                    }
+                }
+            }
+        })
+    };
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-a4").unwrap();
+    for _ in 0..5 {
+        let (mut source, mut destination, plan) = devices();
+        run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&store),
+        )
+        .unwrap();
+    }
+    stop.store(true, Ordering::SeqCst);
+    reader.join().unwrap();
+    let seen = observed.lock().unwrap();
+    assert!(seen.0 > 0);
+    assert!(
+        seen.1.is_empty(),
+        "unparsable journal observed: {:?}",
+        seen.1
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
