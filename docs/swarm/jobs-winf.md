@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 still waits for LEAD's approval of the `windows` crate. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W10, then W6, then W7
+NOW: W6 rework (R41), then W7
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -49,3 +49,4 @@ NOW: W10, then W6, then W7
 2026-12-20 W2 rework accepted, the stack W2, W8, W5, W3, W4 merged, see lead.md R22. Order: W4c, W3b, W4b, W7.
 2026-12-20 W3c, W3d, W4b merged, see lead.md R29. D-17 to D-19 answer the W3d blockers, see lead.md R30. Order: W3e, W9, W7.
 2026-12-20 W3e, W3f, W9 merged, CI green on main 76b179d, see lead.md R33. W6 unblocked by D-22 (no `windows` crate), W10 added by D-21, W7 waits for the BCD sample, see lead.md R34.
+2026-12-21 W10 merged. W6 is NOT merged: CI run 50733471666 on `winf/w6-snapshot` fails 6 of 8 live tests, see lead.md R41. The VSS part works, snapshots are created.
