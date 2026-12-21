@@ -92,3 +92,4 @@ S2 Win32 calls, failure value and WinError context (api, code, context) as of ma
 | CloseHandle | handle.rs | 0 | GetLastError, "handle close" |
 READY: winf/standby-s3 7e879c2 notes only, S2
 DONE: W10
+READY: winf/w10-boot-id 0f479f7
