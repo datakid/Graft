@@ -2624,7 +2624,6 @@ fn assert_cell_is_never_pass(tag: &str, cell: MatrixCell) {
 type Expected = (Option<Verdict>, Option<&'static str>);
 
 const ABORT_RECORDED: Expected = (None, Some("ABORTED"));
-const ABORT_UNRECORDED: Expected = (None, None);
 const ABORT_INCOMPLETE: Expected = (None, Some("INCOMPLETE"));
 const UNTOUCHED: Expected = (Some(Verdict::Incomplete), Some("INCOMPLETE"));
 const CAUGHT_FAIL: Expected = (Some(Verdict::Fail), Some("FAIL"));
@@ -2667,33 +2666,33 @@ fn u_res_every_destination_fault_has_its_pinned_outcome_and_journal_stays_valid(
     ];
     let fail_writes = [ABORT_RECORDED; 8];
     let bit_flip = [
-        UNTOUCHED,
-        UNTOUCHED,
-        ABORT_UNRECORDED,
+        CAUGHT_FAIL,
+        CAUGHT_FAIL,
+        CAUGHT_FAIL,
         CAUGHT_FAIL,
         CAUGHT_FAIL,
         CAUGHT_FAIL,
         UNTOUCHED,
-        UNTOUCHED,
+        CAUGHT_FAIL,
     ];
     let read_error = [
-        UNTOUCHED,
-        UNTOUCHED,
-        ABORT_UNRECORDED,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
         ABORT_INCOMPLETE,
         ABORT_INCOMPLETE,
         ABORT_INCOMPLETE,
         UNTOUCHED,
-        UNTOUCHED,
+        ABORT_INCOMPLETE,
     ];
     let short_read = [
-        ABORT_UNRECORDED,
-        ABORT_UNRECORDED,
-        ABORT_UNRECORDED,
         ABORT_INCOMPLETE,
         ABORT_INCOMPLETE,
         ABORT_INCOMPLETE,
-        UNTOUCHED,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
+        ABORT_INCOMPLETE,
         UNTOUCHED,
     ];
     let mut cells: Vec<(&str, u64, MockFault, Expected)> = Vec::new();
@@ -2816,4 +2815,303 @@ fn u_res_cancel_at_every_phase_boundary_never_passes_and_journal_stays_valid() {
         }
     }
     assert_eq!(cells, 20);
+}
+
+struct TableTamperDevice {
+    inner: MockDevice,
+}
+
+impl BlockDevice for TableTamperDevice {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        if offset != 1024 {
+            return self.inner.write_at(offset, data);
+        }
+        let mut entries = data.to_vec();
+        entries[56] ^= 0x01;
+        self.inner.write_at(offset, &entries)?;
+        let crc = graft_core::crc32::crc32(&entries);
+        let mut header = vec![0u8; 512];
+        self.inner.read_at(512, &mut header)?;
+        header[88..92].copy_from_slice(&crc.to_le_bytes());
+        header[16..20].copy_from_slice(&[0, 0, 0, 0]);
+        let header_crc = graft_core::crc32::crc32(&header[..92]);
+        header[16..20].copy_from_slice(&header_crc.to_le_bytes());
+        self.inner.write_at(512, &header)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+struct TableRun {
+    result: Result<graft_engine::runner::RunReport, GraftError>,
+    verdict_file: Option<String>,
+    journal_file: Option<String>,
+}
+
+fn table_run<D: BlockDevice>(
+    tag: &str,
+    make: impl FnOnce(MockDevice) -> D,
+    destination_fault: MockFault,
+    failpoint: Option<graft_engine::runner::Failpoint>,
+) -> TableRun {
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
+    let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    source.fill(0x41);
+    let mut destination = make(
+        MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
+            .with_fault(destination_fault),
+    );
+    let mut settings = config();
+    settings.failpoint = failpoint;
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+    );
+    let verdict_file = std::fs::read_to_string(store.root().join("verdict.txt")).ok();
+    let journal_file = std::fs::read_to_string(store.root().join("journal.tsv")).ok();
+    let _ = std::fs::remove_dir_all(&directory);
+    TableRun {
+        result,
+        verdict_file,
+        journal_file,
+    }
+}
+
+fn assert_table_region_fail(tag: &str, offset: u64, fault: MockFault) {
+    let run = table_run(tag, |device| device, fault, None);
+    let report = run.result.unwrap();
+    assert_eq!(report.verdict, Verdict::Fail, "{tag}");
+    assert_eq!(report.outcome.mismatches.len(), 1, "{tag}");
+    let mismatch = &report.outcome.mismatches[0];
+    assert_eq!(
+        mismatch.partition,
+        graft_engine::runner::TABLE_REGION_PARTITION
+    );
+    assert_eq!(mismatch.offset, offset);
+    assert_ne!(mismatch.source_digest, mismatch.destination_digest);
+    assert_eq!(
+        run.verdict_file.unwrap().lines().next(),
+        Some("FAIL"),
+        "{tag}"
+    );
+    assert_eq!(
+        report.outcome.segments_verified,
+        report.outcome.segments_total
+    );
+}
+
+#[test]
+fn u_verify_backup_header_flip_is_fail() {
+    assert_table_region_fail(
+        "verify-backup-header",
+        128 * 1024 * 1024 - 512,
+        MockFault::BitFlipAt(128 * 1024 * 1024 - 512),
+    );
+}
+
+#[test]
+fn u_verify_protective_mbr_flip_is_fail() {
+    assert_table_region_fail("verify-mbr", 0, MockFault::BitFlipAt(450));
+}
+
+#[test]
+fn u_verify_every_table_region_flip_is_fail() {
+    let backup_entries = graft_core::layout::backup_entries_lba(128 * 1024 * 1024 / 512, 512) * 512;
+    for (name, offset) in [
+        ("mbr", 0u64),
+        ("primary-header", 512),
+        ("primary-entries", 1024),
+        ("backup-entries", backup_entries),
+        ("backup-header", 128 * 1024 * 1024 - 512),
+    ] {
+        assert_table_region_fail(
+            &format!("verify-region-{name}"),
+            offset,
+            MockFault::BitFlipAt(offset + 1),
+        );
+    }
+}
+
+#[test]
+fn u_verify_valid_but_different_primary_table_is_fail() {
+    let outcome = table_run(
+        "verify-different-table",
+        |device| TableTamperDevice { inner: device },
+        MockFault::None,
+        None,
+    );
+    let report = outcome.result.unwrap();
+    assert_eq!(report.verdict, Verdict::Fail);
+    let offsets: Vec<u64> = report
+        .outcome
+        .mismatches
+        .iter()
+        .map(|mismatch| mismatch.offset)
+        .collect();
+    assert_eq!(offsets, vec![512, 1024]);
+    assert_eq!(outcome.verdict_file.unwrap().lines().next(), Some("FAIL"));
+
+    let directory = evidence_directory("verify-different-table-parse");
+    let _ = std::fs::remove_dir_all(&directory);
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
+    let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    source.fill(0x41);
+    let mut destination = TableTamperDevice {
+        inner: MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512),
+    };
+    run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let parsed = graft_engine::runner::read_partition_table(&mut destination, 512).unwrap();
+    parsed
+        .verify_backup_relationship(plan.destination_sectors)
+        .unwrap();
+    assert_eq!(
+        graft_engine::runner::compare_table(&plan, &parsed),
+        Err(GraftError::DestinationTableMismatch(
+            "partition 0 name".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_verify_table_parse_step_flags_a_table_that_disagrees_with_the_plan() {
+    let facts = source_facts();
+    let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
+    let mut other = plan.clone();
+    other.partitions[0].first_lba += 8;
+    let regions = graft_engine::runner::table_regions(&other).unwrap();
+    let read_back: Vec<Vec<u8>> = regions.iter().map(|region| region.bytes.clone()).collect();
+    let mismatches = graft_engine::runner::check_table_regions(&plan, &regions, &read_back);
+    assert_eq!(mismatches.len(), 1);
+    assert_eq!(mismatches[0].offset, 512);
+    let consistent = graft_engine::runner::table_regions(&plan).unwrap();
+    let read_back: Vec<Vec<u8>> = consistent
+        .iter()
+        .map(|region| region.bytes.clone())
+        .collect();
+    assert!(graft_engine::runner::check_table_regions(&plan, &consistent, &read_back).is_empty());
+}
+
+#[test]
+fn u_evid_verdict_recorded_after_table_destroyed_read_error() {
+    let run = table_run(
+        "verdict-table-read-error",
+        |device| device,
+        MockFault::ReadErrorAt(512),
+        None,
+    );
+    assert!(run.result.is_err());
+    let text = run
+        .verdict_file
+        .expect("no verdict.txt after the table read error");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("INCOMPLETE"));
+    assert_eq!(
+        lines.next(),
+        Some("io error: device io error: mock read error")
+    );
+    assert_eq!(lines.next(), Some(""));
+    let journal = graft_core::journal::Journal::parse(&run.journal_file.unwrap()).unwrap();
+    assert!(journal.state().unwrap().destroyed);
+}
+
+#[test]
+fn u_evid_verdict_second_line_carries_the_write_error() {
+    let run = table_run(
+        "verdict-write-error",
+        |device| device,
+        MockFault::FailAllWritesAfter(0),
+        None,
+    );
+    let error = run.result.unwrap_err().to_string();
+    let text = run
+        .verdict_file
+        .expect("no verdict.txt after the write error");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("ABORTED"));
+    assert_eq!(lines.next(), Some(error.as_str()));
+    assert!(!error.is_empty());
+}
+
+#[test]
+fn u_evid_verdict_absent_when_the_run_fails_before_its_first_write() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let run = table_run(
+        "verdict-before-write",
+        |device| device,
+        MockFault::None,
+        Some(Failpoint {
+            phase: Phase::PartitionTable,
+            boundary: Boundary::Enter,
+        }),
+    );
+    assert!(run.result.is_err());
+    assert!(run.verdict_file.is_none());
+    assert!(run.journal_file.is_some());
+}
+
+#[test]
+fn u_evid_verdict_recorded_for_a_failpoint_after_the_first_write() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let run = table_run(
+        "verdict-after-write",
+        |device| device,
+        MockFault::None,
+        Some(Failpoint {
+            phase: Phase::Copy,
+            boundary: Boundary::Enter,
+        }),
+    );
+    let error = run.result.unwrap_err().to_string();
+    let text = run
+        .verdict_file
+        .expect("no verdict.txt after a cancel past the table write");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("ABORTED"));
+    assert_eq!(lines.next(), Some(error.as_str()));
+}
+
+#[test]
+fn u_evid_verdict_failpoint_in_a_read_phase_is_aborted_not_incomplete() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    for (phase, boundary) in [
+        (Phase::Verify, Boundary::Enter),
+        (Phase::Verify, Boundary::Exit),
+        (Phase::BootConfig, Boundary::Enter),
+        (Phase::Report, Boundary::Exit),
+    ] {
+        let run = table_run(
+            &format!("verdict-read-phase-{}-{boundary:?}", phase.as_str()),
+            |device| device,
+            MockFault::None,
+            Some(Failpoint { phase, boundary }),
+        );
+        assert!(run.result.is_err());
+        let text = run.verdict_file.unwrap();
+        assert_eq!(
+            text.lines().next(),
+            Some("ABORTED"),
+            "{phase:?} {boundary:?}"
+        );
+    }
 }

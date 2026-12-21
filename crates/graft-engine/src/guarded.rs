@@ -16,6 +16,7 @@ pub struct GuardedWriter {
     source_serial: String,
     writes: Vec<WriteRecord>,
     bytes_written: u64,
+    write_attempts: u64,
     destructive_armed: bool,
 }
 
@@ -28,6 +29,7 @@ impl GuardedWriter {
             source_serial: source_serial.to_string(),
             writes: Vec::new(),
             bytes_written: 0,
+            write_attempts: 0,
             destructive_armed: false,
         }
     }
@@ -58,6 +60,10 @@ impl GuardedWriter {
 
     pub fn bytes_written(&self) -> u64 {
         self.bytes_written
+    }
+
+    pub fn write_attempted(&self) -> bool {
+        self.write_attempts > 0
     }
 
     pub fn writes(&self) -> &[WriteRecord] {
@@ -126,6 +132,7 @@ impl GuardedWriter {
         data: &[u8],
     ) -> Result<(), GraftError> {
         self.validate(offset, data.len() as u64)?;
+        self.write_attempts += 1;
         device
             .write_at(offset, data)
             .map_err(|error| GraftError::Io(error.to_string()))?;
