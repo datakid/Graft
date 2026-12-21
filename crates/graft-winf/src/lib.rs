@@ -21,6 +21,8 @@ pub mod probe;
 #[cfg(windows)]
 pub mod process;
 #[cfg(windows)]
+pub mod snapshot;
+#[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
 
@@ -42,6 +44,8 @@ pub use handle::Handle;
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
 pub use process::{boot_id, process_is_alive};
+#[cfg(windows)]
+pub use snapshot::WinSnapshotProvider;
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,

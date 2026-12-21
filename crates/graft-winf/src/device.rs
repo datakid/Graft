@@ -1,5 +1,7 @@
 use crate::align::AlignedBuf;
-use crate::disk::{identity_from_handle, physical_drive_path, DiskIdentity};
+use crate::disk::{
+    identity_from_handle, physical_drive_path, size_and_sector_from_handle, DiskIdentity,
+};
 #[cfg(feature = "live-vhd")]
 use crate::error::check_vhd;
 use crate::error::{check_serial, OpenError, WinError};
@@ -36,19 +38,49 @@ fn overlapped_at(position: u64) -> OVERLAPPED {
 
 impl WinDisk {
     fn new(handle: Handle, identity: DiskIdentity, writable: bool) -> Result<WinDisk, WinError> {
-        let scratch =
-            AlignedBuf::zeroed(IO_CHUNK_BYTES, identity.sector_size).map_err(|error| {
-                WinError::new(
-                    "AlignedBuf",
-                    ERROR_NOT_ENOUGH_MEMORY,
-                    format!("transfer buffer: {error}"),
-                )
-            })?;
+        WinDisk::assemble(
+            handle,
+            format!("PhysicalDrive{} {}", identity.index, identity.model),
+            identity.serial,
+            identity.capacity_bytes,
+            identity.sector_size,
+            writable,
+        )
+    }
+
+    pub(crate) fn open_snapshot(device_path: &str) -> Result<WinDisk, WinError> {
+        let handle = open_device(device_path, GENERIC_READ)?;
+        let (capacity_bytes, sector_size) = size_and_sector_from_handle(&handle)?;
+        WinDisk::assemble(
+            handle,
+            device_path.to_string(),
+            String::new(),
+            capacity_bytes,
+            sector_size,
+            false,
+        )
+    }
+
+    fn assemble(
+        handle: Handle,
+        name: String,
+        serial: String,
+        capacity_bytes: u64,
+        sector_size: u32,
+        writable: bool,
+    ) -> Result<WinDisk, WinError> {
+        let scratch = AlignedBuf::zeroed(IO_CHUNK_BYTES, sector_size).map_err(|error| {
+            WinError::new(
+                "AlignedBuf",
+                ERROR_NOT_ENOUGH_MEMORY,
+                format!("transfer buffer: {error}"),
+            )
+        })?;
         let info = DeviceInfo {
-            name: format!("PhysicalDrive{} {}", identity.index, identity.model),
-            serial: identity.serial,
-            capacity_bytes: identity.capacity_bytes,
-            sector_size: identity.sector_size,
+            name,
+            serial,
+            capacity_bytes,
+            sector_size,
             writable,
         };
         Ok(WinDisk {

@@ -29,7 +29,7 @@ fn doc_slots(interface: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
-fn check_table(interface: &str, table: &[(&str, usize)]) {
+fn check_table(interface: &str, table: &[(&str, usize)]) -> usize {
     let rows = doc_slots(interface);
     assert_eq!(rows.len(), table.len(), "{interface} slot count");
     for (position, (slot, name)) in rows.iter().enumerate() {
@@ -46,12 +46,16 @@ fn check_table(interface: &str, table: &[(&str, usize)]) {
             "{interface} {name}"
         );
     }
+    rows.len()
 }
 
 #[test]
 fn u_vss_abi_slots_match_the_doc_tables() {
-    check_table("IVssBackupComponents", BACKUP_COMPONENTS_SLOTS);
-    check_table("IVssAsync", ASYNC_SLOTS);
+    assert_eq!(
+        check_table("IVssBackupComponents", BACKUP_COMPONENTS_SLOTS),
+        51
+    );
+    assert_eq!(check_table("IVssAsync", ASYNC_SLOTS), 6);
 }
 
 #[test]
@@ -248,4 +252,35 @@ fn u_vss_guid_parse_rejects_malformed_text() {
         VssGuid::parse_braced("{00000000-0000-0000-0000-000000000000}"),
         Some(VssGuid::NULL)
     );
+}
+
+#[test]
+fn u_vss_volume_root_accepts_only_a_drive_root_and_upper_cases_the_letter() {
+    assert_eq!(snapshot_volume_root("S:\\"), Some("S:\\".to_string()));
+    assert_eq!(snapshot_volume_root("s:\\"), Some("S:\\".to_string()));
+}
+
+#[test]
+fn u_vss_volume_root_refuses_everything_else() {
+    for text in [
+        "",
+        "S:",
+        "S",
+        "S:/",
+        "S:\\x",
+        "\\\\?\\Volume{1}\\",
+        "1:\\",
+        "::\\",
+        "SS:\\",
+        "S:\\\\",
+    ] {
+        assert_eq!(snapshot_volume_root(text), None, "{text}");
+    }
+}
+
+#[test]
+fn u_vss_hresult_text_is_eight_upper_case_hex_digits() {
+    assert_eq!(hresult_text(0x8004_230Fu32 as i32), "0x8004230F");
+    assert_eq!(hresult_text(0), "0x00000000");
+    assert_eq!(hresult_text(-1), "0xFFFFFFFF");
 }

@@ -237,3 +237,16 @@ pub fn async_outcome(
         other => AsyncOutcome::Failed(other),
     }
 }
+
+pub fn snapshot_volume_root(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
+        Some(format!("{}:\\", (bytes[0] as char).to_ascii_uppercase()))
+    } else {
+        None
+    }
+}
+
+pub fn hresult_text(hresult: Hresult) -> String {
+    format!("0x{:08X}", hresult as u32)
+}
