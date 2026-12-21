@@ -225,8 +225,41 @@ Survived, open as E19:
 | Z9a | `record_failed_exit` does not write the manifest | `crates/graft-engine/src/runner.rs` |
 | Z9b | `record_failed_exit` does not write the journal | `crates/graft-engine/src/runner.rs` |
 
+## Windows only code, live mutations (LEAD, 2026-12-21)
+
+Run by the workflow `live-mutations` (`scripts/live-mutations.json`) on `windows-2022` with the live VHDs, run 50897643346. Caught means a live test failed.
+
+Caught:
+
+| Id | Mutation | File | Caught by |
+|---|---|---|---|
+| LS4 | release step timeout of zero | `crates/graft-winf/src/snapshot.rs` | `w_snap_01`, `w_snap_02`, `w_snap_03`, `w_snap_04` |
+| LS5 | a second create while one is held is allowed | `crates/graft-winf/src/snapshot.rs` | `w_snap_04_a_second_create_while_one_is_held_is_refused` |
+| LB3 | a differing fallback loader is accepted | `crates/graft-winf/src/boot.rs` | `w_boot_01_a_missing_fallback_loader_is_copied_and_a_differing_one_is_refused` |
+| LB4 | the source store is always reported unchanged | `crates/graft-winf/src/boot.rs` | `w_boot_04_the_source_store_digest_is_unchanged_and_a_change_is_detected` |
+| LB6 | partition lookup one sector off | `crates/graft-winf/src/boot.rs` | `w_boot_01` to `w_boot_03` |
+| LB7 | a missing store reported as unreadable | `crates/graft-winf/src/boot.rs` | `w_boot_06_an_esp_without_a_store_is_missing_never_unverified` |
+| LB8 | the fallback copy writes other bytes | `crates/graft-winf/src/boot.rs` | `w_boot_01_a_missing_fallback_loader_is_copied_and_a_differing_one_is_refused` |
+
+Survived, equivalent (no observable difference):
+
+| Id | Mutation | Why |
+|---|---|---|
+| LS1 | release never calls `DeleteSnapshots` | the set is released with the components right after, a backup context snapshot is deleted on release of the components |
+| LS2 | dropping a held snapshot does not delete it | same drop |
+| LB9 | the fallback copy is not read back | the read back cannot differ on a healthy file system |
+
+Survived, open as W13:
+
+| Id | Mutation | File |
+|---|---|---|
+| LS3 | release accepts any set id | `crates/graft-winf/src/snapshot.rs` |
+| LB1 | a failing `bcdboot` is not an error | `crates/graft-winf/src/boot.rs` |
+| LB2 | an empty boot manager counts as present | `crates/graft-winf/src/boot.rs` |
+| LB5 | zero Windows loaders in the store index the first element | `crates/graft-winf/src/boot.rs` |
+
 ## Open
 
 | Id | Gap | Owner |
 |---|---|---|
-| Z6, Z6b, Z9a, Z9b | E17 failed exit: no test reaches an error that is not an abort in `BootConfig` or `Report`, none sees a manifest written by a failed exit, none needs the journal write | ENGINE E19 |
+| LS3, LB1, LB2, LB5 | Windows only code: no live test for a release with another set id, a failing `bcdboot`, an empty boot manager, a store with no or two Windows loaders | WINF W13 |

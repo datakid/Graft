@@ -1,0 +1,131 @@
+[
+ {
+  "id": "LS1",
+  "file": "crates/graft-winf/src/snapshot.rs",
+  "old": "        self.taken = false;\n        self.components.delete_snapshots(self.set_id)",
+  "new": "        self.taken = false;\n        Ok(())",
+  "test": "snapshot_live_tests",
+  "what": "release never deletes the snapshot set",
+  "expect": "equivalent",
+  "why": "the snapshot set is released with the components right after, VSS_CTX_BACKUP snapshots are deleted when the backup components are released"
+ },
+ {
+  "id": "LS2",
+  "file": "crates/graft-winf/src/snapshot.rs",
+  "old": "impl Drop for Active {\n    fn drop(&mut self) {\n        let _ = self.delete();",
+  "new": "impl Drop for Active {\n    fn drop(&mut self) {\n        let _ = ();",
+  "test": "snapshot_live_tests",
+  "what": "dropping a held snapshot does not delete it",
+  "expect": "equivalent",
+  "why": "same as LS1, the components are released by the same drop"
+ },
+ {
+  "id": "LS3",
+  "file": "crates/graft-winf/src/snapshot.rs",
+  "old": "if active.set_id.to_braced() != id {",
+  "new": "if false {",
+  "test": "snapshot_live_tests",
+  "what": "release accepts any set id",
+  "expect": "caught"
+ },
+ {
+  "id": "LS4",
+  "file": "crates/graft-winf/src/snapshot.rs",
+  "old": "const FINISH_STEP_TIMEOUT: Duration = Duration::from_secs(120);",
+  "new": "const FINISH_STEP_TIMEOUT: Duration = Duration::from_secs(0);",
+  "test": "snapshot_live_tests",
+  "what": "release step timeout is zero",
+  "expect": "caught"
+ },
+ {
+  "id": "LS5",
+  "file": "crates/graft-winf/src/snapshot.rs",
+  "old": "        if self.active.is_some() {\n            return Err(create_failed(\"a snapshot of this provider is still held\"));\n        }",
+  "new": "",
+  "test": "snapshot_live_tests",
+  "what": "a second create while one is held is allowed",
+  "expect": "caught"
+ },
+ {
+  "id": "LB1",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "        if output.code != 0 {\n            return Err(BootError::Install(format!(\n                \"bcdboot exited with {}: {}\",",
+  "new": "        if false {\n            return Err(BootError::Install(format!(\n                \"bcdboot exited with {}: {}\",",
+  "test": "boot_live_tests",
+  "what": "a failing bcdboot is not an error",
+  "expect": "caught"
+ },
+ {
+  "id": "LB2",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "Ok(metadata) => metadata.len() > 0,",
+  "new": "Ok(_) => true,",
+  "test": "boot_live_tests",
+  "what": "an empty boot manager counts as present",
+  "expect": "caught"
+ },
+ {
+  "id": "LB3",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "            FallbackAction::Equal => Ok(()),\n            FallbackAction::Differs => Err(BootError::Install(format!(\n                \"{} differs from {} and is left as it is\",\n                fallback_path.display(),\n                manager_path.display()\n            ))),",
+  "new": "            FallbackAction::Equal | FallbackAction::Differs => Ok(()),",
+  "test": "boot_live_tests",
+  "what": "a differing fallback loader is accepted",
+  "expect": "caught"
+ },
+ {
+  "id": "LB4",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "Ok(&after == before)",
+  "new": "Ok(true)",
+  "test": "boot_live_tests",
+  "what": "the source store is always reported unchanged",
+  "expect": "caught"
+ },
+ {
+  "id": "LB5",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "if loaders.len() != 1 {",
+  "new": "if loaders.len() > 1 {",
+  "test": "boot_live_tests",
+  "what": "zero loaders index the first element",
+  "expect": "caught"
+ },
+ {
+  "id": "LB6",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "gpt_partition_id_at(&layout, offset)",
+  "new": "gpt_partition_id_at(&layout, offset + 512)",
+  "test": "boot_live_tests",
+  "what": "partition lookup one sector off",
+  "expect": "caught"
+ },
+ {
+  "id": "LB7",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "return Err(BootError::StoreMissing(store_path.display().to_string()))",
+  "new": "return Err(BootError::StoreUnreadable(store_path.display().to_string()))",
+  "test": "boot_live_tests",
+  "what": "a missing store reported as unreadable",
+  "expect": "caught"
+ },
+ {
+  "id": "LB8",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "std::fs::write(&fallback_path, &manager)",
+  "new": "std::fs::write(&fallback_path, b\"x\")",
+  "test": "boot_live_tests",
+  "what": "the fallback copy writes other bytes",
+  "expect": "caught"
+ },
+ {
+  "id": "LB9",
+  "file": "crates/graft-winf/src/boot.rs",
+  "old": "                match fallback_action(Some(&manager), written.as_deref()) {\n                    FallbackAction::Equal => Ok(()),\n                    _ => Err(BootError::Install(format!(\n                        \"{} does not equal {} after the copy\",\n                        fallback_path.display(),\n                        manager_path.display()\n                    ))),\n                }",
+  "new": "                Ok(())",
+  "test": "boot_live_tests",
+  "what": "the fallback copy is not read back",
+  "expect": "equivalent",
+  "why": "the read back after the copy cannot differ on a healthy file system, there is no way to make it differ in a test"
+ }
+]

@@ -32,8 +32,8 @@ Everything else in this guide is procedure. This is the ethics.
 | `graft-engine` source | Written, builds, suite runs in CI against mock devices |
 | `graft-cli` source | Written, builds, runs against a synthetic backend only |
 | Windows device layer `graft-winf` | Partly written, exercised on VHDs only |
-| Boot configuration writer | Not written |
-| VSS snapshot provider | Not written |
+| Boot configuration writer | Written, exercised on a scratch VHD only, not called by the CLI |
+| VSS snapshot provider | Written, exercised on a scratch volume only, not called by the CLI |
 | Gates closed | 0 of 15 |
 
 The specification is frozen. You may not add requirements to close a gate. You may only satisfy

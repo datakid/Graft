@@ -19,7 +19,7 @@ has been run against a physical disk, and no machine has booted from a destinati
 |---|---|
 | Gates closed | **0 of 15** |
 | Windows device layer | **partly written, VHD only** |
-| Snapshot capture and boot writer | **not written** |
+| Snapshot capture and boot writer | **written, scratch VHD only, not called by the CLI** |
 | Releases | **none** |
 
 The accurate sentence is: **the product does not work yet**.
@@ -139,13 +139,14 @@ Details in `docs/SAFETY.md`.
 
 ---
 
-## What is not written yet
+## What is not proven yet
 
 `docs/WINF-CONTRACT.md` specifies the Windows layer. Raw disk handles, layout queries,
 sector-aligned I/O, volume locking and privilege adjustment are written and exercised on VHDs.
-Volume Shadow Copy capture and the boot configuration writer are not written. A defect in that
-layer writes to the wrong offset on a real disk, so each piece waits for a live test before it
-counts for anything.
+Volume Shadow Copy capture and the boot configuration writer are written. Each has run on
+`windows-2022` against scratch virtual disks and nowhere else, and the CLI does not call either of
+them yet. A defect in that layer writes to the wrong offset on a real disk, so each piece waits for
+a live test before it counts for anything.
 
 ---
 

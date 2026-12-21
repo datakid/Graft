@@ -4,10 +4,12 @@ use crate::handle::Handle;
 use crate::parse::{
     bus_is_storage_spaces, bus_type_from_raw, layout_has_storage_spaces_member, layout_is_dynamic,
     parse_device_descriptor, parse_disk_partition_style, parse_drive_layout, parse_geometry,
-    parse_length_info, parse_predict_failure, smart_report_unsupported, ParseError,
+    parse_gpt_disk_id, parse_length_info, parse_predict_failure, smart_report_unsupported,
+    DriveLayout, ParseError,
 };
 use crate::volume::open_device;
 use graft_core::facts::{BusType, DiskFacts, PartitionStyle};
+use graft_core::guid::Guid;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
@@ -134,6 +136,21 @@ pub(crate) fn parsed<T>(
 pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
     identity_from_handle(index, &handle)
+}
+
+pub(crate) fn read_gpt_ids(index: u32) -> Result<(Guid, DriveLayout), WinError> {
+    let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
+    let buffer = query_growing(
+        &handle,
+        IOCTL_DISK_GET_DRIVE_LAYOUT_EX,
+        "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
+    )?;
+    let disk_id = parsed("IOCTL_DISK_GET_DRIVE_LAYOUT_EX", parse_gpt_disk_id(&buffer))?;
+    let layout = parsed(
+        "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
+        parse_drive_layout(&buffer),
+    )?;
+    Ok((disk_id, layout))
 }
 
 pub(crate) fn sector_size_from_handle(handle: &Handle) -> Result<u32, WinError> {
