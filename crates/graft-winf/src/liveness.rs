@@ -3,8 +3,7 @@ use crate::error::WinError;
 pub const STILL_ACTIVE: u32 = 259;
 pub const ERROR_ACCESS_DENIED: u32 = 5;
 pub const ERROR_INVALID_PARAMETER: u32 = 87;
-pub const FILETIME_PER_MILLISECOND: u64 = 10_000;
-pub const FILETIME_PER_MINUTE: u64 = 600_000_000;
+pub const SYSTEM_PROCESS_ID: u32 = 4;
 
 pub fn open_failure_means_alive(code: u32, pid: u32) -> Result<bool, WinError> {
     match code {
@@ -22,9 +21,10 @@ pub fn exit_code_means_alive(exit_code: u32) -> bool {
     exit_code == STILL_ACTIVE
 }
 
-pub fn boot_id_from(now_filetime: u64, uptime_ms: u64) -> Option<String> {
-    let uptime = uptime_ms.checked_mul(FILETIME_PER_MILLISECOND)?;
-    let boot = now_filetime.checked_sub(uptime)?;
-    let rounded = boot.checked_add(FILETIME_PER_MINUTE / 2)? / FILETIME_PER_MINUTE;
-    Some(format!("{rounded:x}"))
+pub fn filetime_u64(low: u32, high: u32) -> u64 {
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+pub fn format_boot_id(creation: u64) -> String {
+    format!("{creation:x}")
 }
