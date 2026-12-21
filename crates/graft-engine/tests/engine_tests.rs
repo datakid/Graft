@@ -981,10 +981,14 @@ fn windows_guid(plan: &LayoutPlan) -> Guid {
 }
 
 fn configured_writer(writer: MockBootWriter, plan: &LayoutPlan, entries: usize) -> MockBootWriter {
+    if entries == 0 {
+        let mut writer = writer.without_bcd_entry();
+        writer.install_boot_files(plan).unwrap();
+        return writer;
+    }
     let mut writer = writer;
-    writer.install_boot_files(plan).unwrap();
     for _ in 0..entries {
-        writer.ensure_fallback_loader(plan).unwrap();
+        writer.install_boot_files(plan).unwrap();
     }
     writer
 }
@@ -1074,7 +1078,7 @@ fn u_boot_fallback_loader_mismatch_is_not_pass() {
             "bootx64.efi differs from bootmgfw.efi, not overwritten".to_string()
         ))
     );
-    assert_eq!(writer.windows_entry_count(), 0);
+    assert_eq!(writer.windows_entry_count(), 1);
     let checks = boot_checks_from_read_back(&plan, writer.read_back());
     assert_eq!(
         checks,
@@ -1084,6 +1088,46 @@ fn u_boot_fallback_loader_mismatch_is_not_pass() {
         )]
     );
     assert_eq!(verdict_of(checks), Verdict::Incomplete);
+}
+
+#[test]
+fn u_boot_install_creates_the_entry_and_fallback_creates_none() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = MockBootWriter::new();
+    assert_eq!(writer.windows_entry_count(), 0);
+    writer.install_boot_files(&plan).unwrap();
+    assert_eq!(writer.windows_entry_count(), 1);
+    writer.ensure_fallback_loader(&plan).unwrap();
+    writer.ensure_fallback_loader(&plan).unwrap();
+    assert_eq!(writer.windows_entry_count(), 1);
+    writer.install_boot_files(&plan).unwrap();
+    assert_eq!(writer.windows_entry_count(), 2);
+
+    let mut repaired = MockBootWriter::new().with_missing_fallback_loader();
+    repaired.install_boot_files(&plan).unwrap();
+    repaired.ensure_fallback_loader(&plan).unwrap();
+    assert_eq!(repaired.windows_entry_count(), 1);
+
+    let mut refused = MockBootWriter::new().with_different_fallback_loader();
+    refused.install_boot_files(&plan).unwrap();
+    assert!(refused.ensure_fallback_loader(&plan).is_err());
+    assert_eq!(refused.windows_entry_count(), 1);
+
+    let mut bare = MockBootWriter::new().without_bcd_entry();
+    bare.install_boot_files(&plan).unwrap();
+    bare.ensure_fallback_loader(&plan).unwrap();
+    assert_eq!(bare.windows_entry_count(), 0);
+
+    let mut windowless = plan.clone();
+    windowless
+        .partitions
+        .retain(|partition| partition.kind != PartitionKind::Windows);
+    assert_eq!(
+        MockBootWriter::new().install_boot_files(&windowless),
+        Err(BootError::Install(
+            "plan has no Windows partition".to_string()
+        ))
+    );
 }
 
 #[test]

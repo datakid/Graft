@@ -59,3 +59,7 @@ NOTE: the parse step after the raw compare cannot fail when bytes are equal and 
 NOTE: recording the failed exit is best effort, an evidence write error there is dropped and the original error is returned
 NOTE: S3 class C notes on backup GPT and MBR and on a missing verdict.txt are closed by this job
 READY: engine/e17-verify-regions 6c722ea
+DONE: E18 install_boot_files creates the BCD entry in the mock, ensure_fallback_loader creates none; six mutations fail named tests including V6
+NOTE: the resume test observes the lock from the destination reads the gate makes, resume does not copy yet; it keeps its name and will observe the copy once E8 part 2 lands
+NOTE: new MockBootWriter::without_bcd_entry for a store with no entry, used by configured_writer for zero entries
+READY: engine/e18-mock-entry 8e22d9d

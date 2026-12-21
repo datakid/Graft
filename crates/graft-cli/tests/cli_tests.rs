@@ -708,3 +708,62 @@ fn u_cli_platform_lock_round_trip_reports_this_process() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+struct LockProbeDevice {
+    inner: MockDevice,
+    lock_path: std::path::PathBuf,
+    held_at_each_read: std::cell::RefCell<Vec<bool>>,
+}
+
+impl graft_engine::device::BlockDevice for LockProbeDevice {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.held_at_each_read
+            .borrow_mut()
+            .push(self.lock_path.exists());
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(
+        &mut self,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn u_cli_resume_holds_the_lock_during_the_copy() {
+    let state = interrupted_at("holds", Phase::Copy, Boundary::Enter);
+    let lock_path = std::path::Path::new(&state.journal_path).with_file_name("run.lock");
+    let mut probe = LockProbeDevice {
+        inner: state.destination,
+        lock_path: lock_path.clone(),
+        held_at_each_read: std::cell::RefCell::new(Vec::new()),
+    };
+    let code = resume_with(&state.journal_path, &demo_serial(), &mut probe, &state.plan);
+    assert_eq!(code, EXIT_PASS);
+    let observed = probe.held_at_each_read.borrow().clone();
+    assert!(
+        !observed.is_empty(),
+        "the resume never read the destination"
+    );
+    assert!(
+        observed.iter().all(|held| *held),
+        "the lock was missing during a destination read: {observed:?}"
+    );
+    assert!(!lock_path.exists(), "resume did not release the lock");
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
