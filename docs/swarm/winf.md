@@ -94,3 +94,4 @@ READY: winf/standby-s3 7e879c2 notes only, S2
 DONE: W6
 NOTE: W6 unverified on Windows until winf-live runs. IOCTL_DISK_GET_DRIVE_GEOMETRY_EX on a shadow copy device is assumed to work and sets the snapshot sector size, if it fails w_snap_01 shows it. create(timeout) uses timeout as the limit of each asynchronous step, the 120 s of D-22 applies only to BackupComplete in release. An asynchronous status other than pending, finished or cancelled is treated as a failure. Any writer in state 6 to 15 refuses, not only the NTFS writer.
 REQUEST: lead: the winf-live job sets GRAFT_LIVE_VHD_SCRATCH_LETTER and runs as administrator, w_snap_01..05 need the Volume Shadow Copy service startable on windows-2022, tell me if the runner has it disabled.
+READY: winf/w6-snapshot 0c0445d
