@@ -39,7 +39,7 @@ fn volume_root(guid_path: &str) -> String {
     format!("{}\\", guid_path.trim_end_matches('\\'))
 }
 
-fn system_directory() -> Result<String, WinError> {
+pub(crate) fn system_directory() -> Result<String, WinError> {
     let mut buffer = [0u16; DIRECTORY_CHARS];
     let returned = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), DIRECTORY_CHARS as u32) };
     if returned == 0 {
