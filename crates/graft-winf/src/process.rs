@@ -1,11 +1,13 @@
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::handle::Handle;
-use crate::liveness::{boot_id_from, exit_code_means_alive, open_failure_means_alive};
-use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, FILETIME};
-use windows_sys::Win32::System::SystemInformation::{GetSystemTimeAsFileTime, GetTickCount64};
+use crate::liveness::{
+    exit_code_means_alive, filetime_u64, format_boot_id, open_failure_means_alive,
+    SYSTEM_PROCESS_ID,
+};
+use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::Threading::{
-    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 pub fn process_is_alive(pid: u32) -> Result<bool, WinError> {
@@ -26,19 +28,43 @@ pub fn process_is_alive(pid: u32) -> Result<bool, WinError> {
     Ok(exit_code_means_alive(exit_code))
 }
 
-pub fn boot_id() -> Result<String, WinError> {
-    let uptime_ms = unsafe { GetTickCount64() };
-    let mut time = FILETIME {
+pub fn system_process_creation_time() -> Result<u64, WinError> {
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, SYSTEM_PROCESS_ID) };
+    if raw.is_null() {
+        return Err(WinError::new(
+            "OpenProcess",
+            last_error(),
+            "system process (pid 4)",
+        ));
+    }
+    let handle = unsafe { Handle::from_raw("OpenProcess", raw) }?;
+    let empty = FILETIME {
         dwLowDateTime: 0,
         dwHighDateTime: 0,
     };
-    unsafe { GetSystemTimeAsFileTime(&mut time) };
-    let now = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
-    boot_id_from(now, uptime_ms).ok_or_else(|| {
-        WinError::new(
-            "GetTickCount64",
-            ERROR_INVALID_DATA,
-            "uptime is longer than the system time allows",
+    let (mut creation, mut exit, mut kernel, mut user) = (empty, empty, empty, empty);
+    let done = unsafe {
+        GetProcessTimes(
+            handle.raw(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
         )
-    })
+    };
+    if done == 0 {
+        return Err(WinError::new(
+            "GetProcessTimes",
+            last_error(),
+            "system process (pid 4)",
+        ));
+    }
+    Ok(filetime_u64(
+        creation.dwLowDateTime,
+        creation.dwHighDateTime,
+    ))
+}
+
+pub fn boot_id() -> Result<String, WinError> {
+    system_process_creation_time().map(format_boot_id)
 }

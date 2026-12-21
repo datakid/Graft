@@ -1,6 +1,6 @@
 #![cfg(windows)]
 
-use graft_winf::{boot_id, process_is_alive};
+use graft_winf::{boot_id, process_is_alive, system_process_creation_time};
 use std::process::{Child, Command};
 
 fn spawn_sleeper() -> Child {
@@ -44,10 +44,11 @@ fn w_proc_01_a_child_that_was_dropped_is_dead() {
 }
 
 #[test]
-fn w_proc_02_boot_id_is_stable_across_two_calls() {
+fn w_proc_02_boot_id_is_equal_across_two_hundred_calls() {
     let first = boot_id().expect("first boot id");
-    let second = boot_id().expect("second boot id");
-    assert_eq!(first, second);
+    for _ in 0..200 {
+        assert_eq!(boot_id().expect("boot id"), first);
+    }
 }
 
 #[test]
@@ -57,4 +58,13 @@ fn w_proc_02_boot_id_is_non_empty_lowercase_hex() {
     assert!(id
         .chars()
         .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+}
+
+#[test]
+fn w_proc_03_boot_id_is_the_hex_of_a_non_zero_creation_time() {
+    let creation = system_process_creation_time().expect("creation time");
+    assert_ne!(creation, 0);
+    let id = boot_id().expect("boot id");
+    assert_eq!(id, format!("{creation:x}"));
+    assert!(!id.starts_with('0'));
 }

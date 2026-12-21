@@ -40,7 +40,7 @@ pub use handle::Handle;
 #[cfg(windows)]
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
-pub use process::{boot_id, process_is_alive};
+pub use process::{boot_id, process_is_alive, system_process_creation_time};
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,

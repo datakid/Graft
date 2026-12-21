@@ -91,3 +91,5 @@ S2 Win32 calls, failure value and WinError context (api, code, context) as of ma
 | GetTickCount64, GetSystemTimeAsFileTime | process.rs | cannot fail | none; uptime longer than the clock is ERROR_INVALID_DATA |
 | CloseHandle | handle.rs | 0 | GetLastError, "handle close" |
 READY: winf/standby-s3 7e879c2 notes only, S2
+DONE: W10
+READY: winf/w10-boot-id 0f479f7
