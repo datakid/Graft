@@ -22,6 +22,7 @@ pub mod probe;
 pub mod process;
 #[cfg(windows)]
 pub mod volume;
+pub mod vss_abi;
 
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
