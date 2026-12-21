@@ -136,6 +136,40 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     identity_from_handle(index, &handle)
 }
 
+pub(crate) fn sector_size_from_handle(handle: &Handle) -> Result<u32, WinError> {
+    let geometry = parsed(
+        "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
+        parse_geometry(&query::<()>(
+            handle,
+            IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
+            None,
+            SMALL_BUFFER,
+            "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
+        )?),
+    )?;
+    Ok(geometry.bytes_per_sector)
+}
+
+pub(crate) fn length_from_handle(handle: &Handle) -> Result<u64, WinError> {
+    parsed(
+        "IOCTL_DISK_GET_LENGTH_INFO",
+        parse_length_info(&query::<()>(
+            handle,
+            IOCTL_DISK_GET_LENGTH_INFO,
+            None,
+            size_of::<i64>(),
+            "IOCTL_DISK_GET_LENGTH_INFO",
+        )?),
+    )
+}
+
+pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32), WinError> {
+    Ok((
+        length_from_handle(handle)?,
+        sector_size_from_handle(handle)?,
+    ))
+}
+
 pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskIdentity, WinError> {
     let property = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceProperty,
@@ -160,26 +194,7 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
         )
     })?;
 
-    let geometry = parsed(
-        "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
-        parse_geometry(&query::<()>(
-            handle,
-            IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
-            None,
-            SMALL_BUFFER,
-            "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
-        )?),
-    )?;
-    let capacity_bytes = parsed(
-        "IOCTL_DISK_GET_LENGTH_INFO",
-        parse_length_info(&query::<()>(
-            handle,
-            IOCTL_DISK_GET_LENGTH_INFO,
-            None,
-            size_of::<i64>(),
-            "IOCTL_DISK_GET_LENGTH_INFO",
-        )?),
-    )?;
+    let (capacity_bytes, sector_size) = size_and_sector_from_handle(handle)?;
     let partition_style = parsed(
         "IOCTL_DISK_GET_PARTITION_INFO_EX",
         parse_disk_partition_style(&query::<()>(
@@ -242,7 +257,7 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
         bus: bus_type_from_raw(descriptor.bus_type),
         bus_raw: descriptor.bus_type,
         capacity_bytes,
-        sector_size: geometry.bytes_per_sector,
+        sector_size,
         partition_style,
         removable: descriptor.removable,
         read_only,

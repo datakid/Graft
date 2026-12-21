@@ -111,6 +111,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/handle.rs` | Raw handle close, 10 of the 12 blocks are in its tests | Double close, use after close | 12 |
 | `graft-winf/src/privilege.rs` | Token query and adjustment | Privilege not restored, wrong token access mask | 6 |
 | `graft-winf/src/process.rs` | Process open, exit code query and process times query | Handle leak, stale exit code read as alive | 6 |
+| `graft-winf/src/snapshot.rs` | COM start and stop, `vssapi.dll` load and export lookup, calls through hand declared COM vtables, BSTR reads, raw pointer to slice | Slot order wrong in a vtable, interface used after Release, string read past its terminator, snapshot left behind | 35 |
 | `graft-winf/src/enumerate.rs` | System and Windows directory lookup, volume name, label, file system and mount point queries | Wrong volume attributed to a disk, a truncated name or buffer trusted, a failed call treated as empty | 5 |
 | `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent | 8 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
