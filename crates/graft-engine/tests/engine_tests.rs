@@ -2900,6 +2900,7 @@ struct TableRun {
     result: Result<graft_engine::runner::RunReport, GraftError>,
     verdict_file: Option<String>,
     journal_file: Option<String>,
+    manifest_file: Option<String>,
 }
 
 fn table_run<D: BlockDevice>(
@@ -2930,11 +2931,13 @@ fn table_run<D: BlockDevice>(
     );
     let verdict_file = std::fs::read_to_string(store.root().join("verdict.txt")).ok();
     let journal_file = std::fs::read_to_string(store.root().join("journal.tsv")).ok();
+    let manifest_file = std::fs::read_to_string(store.root().join("manifest.tsv")).ok();
     let _ = std::fs::remove_dir_all(&directory);
     TableRun {
         result,
         verdict_file,
         journal_file,
+        manifest_file,
     }
 }
 
@@ -3158,4 +3161,149 @@ fn u_evid_verdict_failpoint_in_a_read_phase_is_aborted_not_incomplete() {
             "{phase:?} {boundary:?}"
         );
     }
+}
+
+struct SabotageDevice {
+    inner: MockDevice,
+    run_directory: std::path::PathBuf,
+    when_journal_contains: &'static str,
+    replace_file: &'static str,
+    done: bool,
+}
+
+impl SabotageDevice {
+    fn new(
+        tag: &str,
+        inner: MockDevice,
+        when_journal_contains: &'static str,
+        replace_file: &'static str,
+    ) -> SabotageDevice {
+        SabotageDevice {
+            inner,
+            run_directory: std::env::temp_dir()
+                .join(format!("graft-{tag}-{}", std::process::id()))
+                .join("run-x"),
+            when_journal_contains,
+            replace_file,
+            done: false,
+        }
+    }
+}
+
+impl BlockDevice for SabotageDevice {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        if !self.done {
+            let journal =
+                std::fs::read_to_string(self.run_directory.join("journal.tsv")).unwrap_or_default();
+            if journal.contains(self.when_journal_contains) {
+                let target = self.run_directory.join(self.replace_file);
+                let _ = std::fs::remove_file(&target);
+                std::fs::create_dir_all(&target).unwrap();
+                std::fs::write(target.join("blocker"), b"x").unwrap();
+                self.done = true;
+            }
+        }
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn u_evid_failed_exit_keeps_every_copied_segment_in_the_manifest() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let complete = table_run("manifest-complete", |device| device, MockFault::None, None);
+    let expected = graft_core::manifest::Manifest::parse(&complete.manifest_file.unwrap()).unwrap();
+    assert!(expected.records().len() >= 2);
+
+    let stopped = table_run(
+        "manifest-failed-exit",
+        |device| device,
+        MockFault::None,
+        Some(Failpoint {
+            phase: Phase::Verify,
+            boundary: Boundary::Enter,
+        }),
+    );
+    assert!(stopped.result.is_err());
+    let found = graft_core::manifest::Manifest::parse(
+        &stopped
+            .manifest_file
+            .expect("a failed exit left no manifest.tsv"),
+    )
+    .unwrap();
+    let shape = |manifest: &graft_core::manifest::Manifest| {
+        manifest
+            .records()
+            .iter()
+            .map(|record| {
+                (
+                    record.partition,
+                    record.offset,
+                    record.len,
+                    record.digest.clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(shape(&found), shape(&expected));
+    assert!(found.records().iter().all(|record| !record.verified));
+    assert!(expected.records().iter().all(|record| record.verified));
+
+    let journal = graft_core::journal::Journal::parse(&stopped.journal_file.unwrap()).unwrap();
+    let last = journal.entries().last().unwrap();
+    assert_eq!(last.phase, Phase::Verify);
+    assert_eq!(last.event, graft_core::journal::Event::Enter);
+}
+
+#[test]
+fn u_evid_failed_exit_in_boot_config_by_an_io_error_is_incomplete() {
+    let tag = "failed-exit-bootconfig";
+    let outcome = table_run(
+        tag,
+        |device| SabotageDevice::new(tag, device, "BootConfig", "journal.tsv"),
+        MockFault::None,
+        None,
+    );
+    let error = outcome.result.unwrap_err();
+    assert!(!matches!(error, GraftError::Aborted(_)), "{error:?}");
+    let text = outcome.verdict_file.expect("no verdict.txt");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("INCOMPLETE"));
+    assert_eq!(lines.next(), Some(error.to_string().as_str()));
+}
+
+#[test]
+fn u_evid_failed_exit_in_report_by_an_io_error_is_incomplete_and_still_records_the_verdict() {
+    let tag = "failed-exit-report";
+    let outcome = table_run(
+        tag,
+        |device| SabotageDevice::new(tag, device, "BootConfig", "manifest.tsv"),
+        MockFault::None,
+        None,
+    );
+    let error = outcome.result.unwrap_err();
+    assert!(!matches!(error, GraftError::Aborted(_)), "{error:?}");
+    let journal = graft_core::journal::Journal::parse(&outcome.journal_file.unwrap()).unwrap();
+    assert_eq!(
+        journal.entries().last().unwrap().phase,
+        graft_core::journal::Phase::Report
+    );
+    let text = outcome
+        .verdict_file
+        .expect("an unwritable manifest.tsv stopped verdict.txt");
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("INCOMPLETE"));
+    assert_eq!(lines.next(), Some(error.to_string().as_str()));
 }
