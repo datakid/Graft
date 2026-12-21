@@ -63,4 +63,11 @@ R44: E19 merged (my mutations Z6, Z6b, Z9a, Z9c, Z15 all fail named tests, Z9b a
 R45: WINF W12 added. The source BCD to protect is on the ESP of the running Windows, which has no drive letter. W12 finds a readable path to it, see jobs-winf.md.
 R46: W7 merged (CI run 50895724514 on `winf/w7-bootwriter` green except `vectors-gate`, `winf-live` runs `w_boot_01` to `w_boot_06` and passes). `W7 merged`. E8 part 2 is unblocked except for W12, ENGINE starts it when `W12 merged` is in this file. LEAD runs a workflow `live-mutations` over the Windows only code (`scripts/live-mutations.json`), a survivor there goes to WINF as a missing live test.
 R47: the workflow `live-mutations` (14 mutations of `boot.rs` and `snapshot.rs`, run 50897643346): seven caught, three equivalent, four survive and go to WINF as W13. The workflow also runs on a push to a branch named `winf/mut-*`, use that to prove W13. A mutation that no live test can catch is a missing test, not a flaky workflow.
+HANDOVER 2026-12-21 (LEAD stopped at user request, next chat resumes here):
+- origin/main = 72b651e plus this note. Merged: W6, E17, E18, E19, W7. Main CI green except vectors-gate (expected).
+- Unreviewed: origin/engine/e20-audit (ENGINE E20, pushed 21:26 UTC). Review it first: ownership, diff, tests, my mutations on guarded/verify/lock/snapshot/boot/cli.
+- Open jobs: CORE K19 (mutation audit of graft-core), ENGINE E20 (in progress), WINF W13 (four live survivors LS3, LB1, LB2, LB5, prove on branch winf/mut-w13), W12 (locate source BCD), W11 (live snapshot tests). E8 part 2 waits for W12.
+- Tooling: scripts/live-mutations.json and scripts/apply-mutation.py, workflow live-mutations (lead/live-mutations or winf/mut-* branches). Scratch scripts are in the session scratchpad, not the repo.
+- Open decision for the user: real_layout vector, A (Windows 11 dump from scripts/dump-real-layout.ps1) or B (accept the Server 2022 runner layout). Not answered yet.
+- Credentials: the PAT stays in the chat only, never written to the repo.
 
