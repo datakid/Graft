@@ -250,3 +250,8 @@ pub fn snapshot_volume_root(text: &str) -> Option<String> {
 pub fn hresult_text(hresult: Hresult) -> String {
     format!("0x{:08X}", hresult as u32)
 }
+
+pub fn volume_device_path(root: &str) -> Option<String> {
+    let root = snapshot_volume_root(root)?;
+    Some(format!("\\\\.\\{}:", &root[..1]))
+}

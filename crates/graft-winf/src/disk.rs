@@ -136,7 +136,7 @@ pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     identity_from_handle(index, &handle)
 }
 
-pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32), WinError> {
+pub(crate) fn sector_size_from_handle(handle: &Handle) -> Result<u32, WinError> {
     let geometry = parsed(
         "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
         parse_geometry(&query::<()>(
@@ -147,7 +147,11 @@ pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32),
             "IOCTL_DISK_GET_DRIVE_GEOMETRY_EX",
         )?),
     )?;
-    let capacity_bytes = parsed(
+    Ok(geometry.bytes_per_sector)
+}
+
+pub(crate) fn length_from_handle(handle: &Handle) -> Result<u64, WinError> {
+    parsed(
         "IOCTL_DISK_GET_LENGTH_INFO",
         parse_length_info(&query::<()>(
             handle,
@@ -156,8 +160,14 @@ pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32),
             size_of::<i64>(),
             "IOCTL_DISK_GET_LENGTH_INFO",
         )?),
-    )?;
-    Ok((capacity_bytes, geometry.bytes_per_sector))
+    )
+}
+
+pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32), WinError> {
+    Ok((
+        length_from_handle(handle)?,
+        sector_size_from_handle(handle)?,
+    ))
 }
 
 pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskIdentity, WinError> {

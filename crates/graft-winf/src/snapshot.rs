@@ -2,9 +2,9 @@ use crate::device::WinDisk;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::vss_abi::{
-    async_outcome, hresult_text, snapshot_volume_root, writer_verdict, AsyncOutcome, Hresult,
-    IVssAsync, IVssBackupComponents, VssGuid, VssSnapshotProp, WriterVerdict, VSS_BT_COPY,
-    VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
+    async_outcome, hresult_text, snapshot_volume_root, volume_device_path, writer_verdict,
+    AsyncOutcome, Hresult, IVssAsync, IVssBackupComponents, VssGuid, VssSnapshotProp,
+    WriterVerdict, VSS_BT_COPY, VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
 };
 use graft_engine::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
 use std::ffi::c_void;
@@ -534,7 +534,9 @@ impl SnapshotProvider for WinSnapshotProvider {
             Some(active) => active.set_id.to_braced(),
             None => return Err(create_failed("snapshot set was not recorded")),
         };
-        match WinDisk::open_snapshot(&device_path) {
+        let volume_device = volume_device_path(&self.volume)
+            .ok_or_else(|| create_failed("the volume root is not a drive root"))?;
+        match WinDisk::open_snapshot(&device_path, &volume_device) {
             Ok(device) => Ok(SnapshotSet { id, device }),
             Err(error) => {
                 self.active = None;

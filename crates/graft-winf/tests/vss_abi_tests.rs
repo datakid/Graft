@@ -284,3 +284,11 @@ fn u_vss_hresult_text_is_eight_upper_case_hex_digits() {
     assert_eq!(hresult_text(0), "0x00000000");
     assert_eq!(hresult_text(-1), "0xFFFFFFFF");
 }
+
+#[test]
+fn u_vss_volume_device_path_is_the_raw_volume_of_the_drive_letter() {
+    assert_eq!(volume_device_path("S:\\"), Some("\\\\.\\S:".to_string()));
+    assert_eq!(volume_device_path("s:\\"), Some("\\\\.\\S:".to_string()));
+    assert_eq!(volume_device_path("S:"), None);
+    assert_eq!(volume_device_path(""), None);
+}

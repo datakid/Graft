@@ -1,6 +1,7 @@
 use crate::align::AlignedBuf;
 use crate::disk::{
-    identity_from_handle, physical_drive_path, size_and_sector_from_handle, DiskIdentity,
+    identity_from_handle, length_from_handle, physical_drive_path, sector_size_from_handle,
+    DiskIdentity,
 };
 #[cfg(feature = "live-vhd")]
 use crate::error::check_vhd;
@@ -48,9 +49,17 @@ impl WinDisk {
         )
     }
 
-    pub(crate) fn open_snapshot(device_path: &str) -> Result<WinDisk, WinError> {
+    pub(crate) fn open_snapshot(
+        device_path: &str,
+        volume_device_path: &str,
+    ) -> Result<WinDisk, WinError> {
         let handle = open_device(device_path, GENERIC_READ)?;
-        let (capacity_bytes, sector_size) = size_and_sector_from_handle(&handle)?;
+        let volume = open_device(volume_device_path, GENERIC_READ)?;
+        let sector_size = sector_size_from_handle(&volume)?;
+        let capacity_bytes = match length_from_handle(&handle) {
+            Ok(length) => length,
+            Err(_) => length_from_handle(&volume)?,
+        };
         WinDisk::assemble(
             handle,
             device_path.to_string(),
