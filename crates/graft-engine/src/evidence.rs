@@ -120,6 +120,22 @@ impl Evidence {
         self.write_synced("verdict.txt", &text)
     }
 
+    pub fn write_failed_verdict(
+        &self,
+        verdict: Verdict,
+        outcome: &RunOutcome,
+        error: &str,
+    ) -> Result<(), GraftError> {
+        let line = error.replace(['\r', '\n'], " ");
+        let text = format!(
+            "{}\n{}\n\n{}",
+            verdict.as_str(),
+            line,
+            outcome.render_text()
+        );
+        self.write_synced("verdict.txt", &text)
+    }
+
     pub fn write_log(&self, text: &str) -> Result<(), GraftError> {
         self.write_synced("log.txt", text)
     }

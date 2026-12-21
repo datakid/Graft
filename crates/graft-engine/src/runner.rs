@@ -137,17 +137,21 @@ impl<'a> Stage<'a> {
     }
 }
 
-pub fn write_partition_table<D: BlockDevice>(
-    writer: &mut GuardedWriter,
-    device: &mut D,
-    plan: &LayoutPlan,
-) -> Result<(), GraftError> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableRegion {
+    pub name: &'static str,
+    pub offset: u64,
+    pub bytes: Vec<u8>,
+}
+
+pub const TABLE_REGION_PARTITION: u32 = u32::MAX;
+
+pub fn table_regions(plan: &LayoutPlan) -> Result<Vec<TableRegion>, GraftError> {
     let sector = plan.sector_size as u64;
     let total_sectors = plan.destination_sectors;
 
     let mut protective = Mbr::build_protective();
     protective.resize(plan.sector_size as usize, 0);
-    writer.write(device, 0, &protective)?;
 
     let mut entries = vec![GptEntry::unused(); GPT_ENTRY_COUNT as usize];
     for (slot, target) in plan.partitions.iter().enumerate() {
@@ -174,8 +178,6 @@ pub fn write_partition_table<D: BlockDevice>(
         entries_crc,
     );
     let primary_bytes = primary.encode(plan.sector_size)?;
-    writer.write(device, sector, &primary_bytes)?;
-    writer.write(device, 2 * sector, &entries_bytes)?;
 
     let backup_entries_lba =
         graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size);
@@ -189,11 +191,99 @@ pub fn write_partition_table<D: BlockDevice>(
         entries_crc,
     );
     let backup_bytes = backup.encode(plan.sector_size)?;
-    writer.write(device, backup_entries_lba * sector, &entries_bytes)?;
-    writer.write(device, (total_sectors - 1) * sector, &backup_bytes)?;
 
+    Ok(vec![
+        TableRegion {
+            name: "protective MBR",
+            offset: 0,
+            bytes: protective,
+        },
+        TableRegion {
+            name: "primary header",
+            offset: sector,
+            bytes: primary_bytes,
+        },
+        TableRegion {
+            name: "primary entries",
+            offset: 2 * sector,
+            bytes: entries_bytes.clone(),
+        },
+        TableRegion {
+            name: "backup entries",
+            offset: backup_entries_lba * sector,
+            bytes: entries_bytes,
+        },
+        TableRegion {
+            name: "backup header",
+            offset: (total_sectors - 1) * sector,
+            bytes: backup_bytes,
+        },
+    ])
+}
+
+pub fn write_partition_table<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    device: &mut D,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
+    for region in table_regions(plan)? {
+        writer.write(device, region.offset, &region.bytes)?;
+    }
     writer.flush(device)?;
     Ok(())
+}
+
+fn table_mismatch(region: &TableRegion, found: &[u8]) -> Mismatch {
+    Mismatch {
+        partition: TABLE_REGION_PARTITION,
+        offset: region.offset,
+        len: region.bytes.len() as u64,
+        source_digest: graft_core::manifest::digest_bytes(&region.bytes),
+        destination_digest: graft_core::manifest::digest_bytes(found),
+    }
+}
+
+pub fn check_table_regions(
+    plan: &LayoutPlan,
+    expected: &[TableRegion],
+    read_back: &[Vec<u8>],
+) -> Vec<Mismatch> {
+    let mut mismatches: Vec<Mismatch> = expected
+        .iter()
+        .zip(read_back)
+        .filter(|(region, found)| region.bytes != **found)
+        .map(|(region, found)| table_mismatch(region, found))
+        .collect();
+    if !mismatches.is_empty() {
+        return mismatches;
+    }
+    let parsed = GptHeader::parse(&read_back[1]).and_then(|header| {
+        let table = GptTable {
+            entries: GptTable::decode_entries(&read_back[2])?,
+            header,
+        };
+        table.verify_backup_relationship(plan.destination_sectors)?;
+        compare_table(plan, &table)
+    });
+    if parsed.is_err() {
+        mismatches.push(table_mismatch(&expected[1], &read_back[1]));
+    }
+    mismatches
+}
+
+pub fn verify_table_regions<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    device: &mut D,
+    plan: &LayoutPlan,
+) -> Result<Vec<Mismatch>, GraftError> {
+    let expected = table_regions(plan)?;
+    let mut read_back = Vec::with_capacity(expected.len());
+    for region in &expected {
+        let mut buffer = vec![0u8; region.bytes.len()];
+        writer.read(device, region.offset, &mut buffer)?;
+        read_back.push(buffer);
+    }
+    Ok(check_table_regions(plan, &expected, &read_back))
 }
 
 pub fn read_partition_table<D: BlockDevice>(
@@ -524,219 +614,207 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
         failpoint: config.failpoint,
     };
 
-    if let Some(store) = evidence {
-        store.ensure_writable()?;
-        store.write_plan_text(&plan.render_text())?;
-        store.write_plan_json(&plan.render_json())?;
-    }
-
-    {
-        let mut stage = Stage::new(&mut journal, &control, Phase::Preflight, "engine entry")?;
-        if let Err(error) = writer.verify_destination(destination) {
-            stage.close(format!("destination verification failed: {error}"))?;
-            if let Some(store) = evidence {
-                store.write_journal(&journal)?;
-                store.write_verdict(Verdict::Refused, &outcome)?;
-            }
-            return Ok(RunReport {
-                verdict: Verdict::Refused,
-                outcome,
-                plan: plan.clone(),
-                evidence_root: evidence.map(|store| store.root().display().to_string()),
-                journal,
-            });
+    let result = (|| -> Result<RunReport, GraftError> {
+        if let Some(store) = evidence {
+            store.ensure_writable()?;
+            store.write_plan_text(&plan.render_text())?;
+            store.write_plan_json(&plan.render_json())?;
         }
-        stage.note(format!(
-            "identity serial={} capacity={} sector={}",
-            destination.info().serial,
-            destination.info().capacity_bytes,
-            destination.info().sector_size
-        ));
-        stage.close("destination serial matched")?;
-    }
 
-    {
-        let mut stage = Stage::new(&mut journal, &control, Phase::Plan, "")?;
-        stage.note(format!(
-            "partitions={} bytes={}",
-            plan.partitions.len(),
-            plan.total_copy_bytes()
-        ));
-        stage.close("plan frozen")?;
-    }
-
-    {
-        let stage = Stage::new(&mut journal, &control, Phase::Confirm, "")?;
-        if let Err(error) = writer.arm(&config.typed_serial) {
-            stage.close(format!("confirmation rejected: {error}"))?;
-            if let Some(store) = evidence {
-                store.write_journal(&journal)?;
-                store.write_verdict(Verdict::Refused, &outcome)?;
-            }
-            return Ok(RunReport {
-                verdict: Verdict::Refused,
-                outcome,
-                plan: plan.clone(),
-                evidence_root: evidence.map(|store| store.root().display().to_string()),
-                journal,
-            });
-        }
-        stage.close("serial confirmed")?;
-    }
-
-    {
-        let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
-        stage.destroyed(&config.typed_serial)?;
-        stage.close("destination marked destroyed")?;
-    }
-
-    if let Some(token) = cancel {
-        if token.is_cancelled() {
-            journal.append(
-                Phase::PartitionTable,
-                Event::Failure,
-                "cancelled before table write",
-            );
-            return finish_aborted(journal, outcome, plan, evidence);
-        }
-    }
-
-    {
-        let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
-        match write_partition_table(&mut writer, destination, plan) {
-            Ok(()) => {
-                let written = read_partition_table(destination, plan.sector_size)?;
-                written.verify_backup_relationship(plan.destination_sectors)?;
-                compare_table(plan, &written)?;
-                stage.close(format!("{} bytes written", writer.bytes_written()))?;
-            }
-            Err(error) => {
-                stage.close(format!("table write failed: {error}"))?;
+        {
+            let mut stage = Stage::new(&mut journal, &control, Phase::Preflight, "engine entry")?;
+            if let Err(error) = writer.verify_destination(destination) {
+                stage.close(format!("destination verification failed: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
-                    store.write_verdict(Verdict::Aborted, &outcome)?;
+                    store.write_verdict(Verdict::Refused, &outcome)?;
                 }
-                return Err(error);
+                return Ok(RunReport {
+                    verdict: Verdict::Refused,
+                    outcome: outcome.clone(),
+                    plan: plan.clone(),
+                    evidence_root: evidence.map(|store| store.root().display().to_string()),
+                    journal: journal.clone(),
+                });
             }
+            stage.note(format!(
+                "identity serial={} capacity={} sector={}",
+                destination.info().serial,
+                destination.info().capacity_bytes,
+                destination.info().sector_size
+            ));
+            stage.close("destination serial matched")?;
         }
-    }
 
-    let records = {
-        let stage = Stage::new(&mut journal, &control, Phase::Copy, "")?;
-        match copy_partition(&mut writer, destination, source, plan, config.chunk_bytes) {
-            Ok(records) => {
-                for record in &records {
-                    transfer.advance_written(record.len);
-                    manifest.record(record.clone());
-                }
-                outcome.bytes_written = writer.bytes_written();
-                stage.close(format!("{} segments", records.len()))?;
-                records
-            }
-            Err(error) => {
-                stage.close(format!("copy failed: {error}"))?;
+        {
+            let mut stage = Stage::new(&mut journal, &control, Phase::Plan, "")?;
+            stage.note(format!(
+                "partitions={} bytes={}",
+                plan.partitions.len(),
+                plan.total_copy_bytes()
+            ));
+            stage.close("plan frozen")?;
+        }
+
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::Confirm, "")?;
+            if let Err(error) = writer.arm(&config.typed_serial) {
+                stage.close(format!("confirmation rejected: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
-                    store.write_manifest(&manifest)?;
-                    store.write_verdict(Verdict::Aborted, &outcome)?;
+                    store.write_verdict(Verdict::Refused, &outcome)?;
                 }
-                return Err(error);
+                return Ok(RunReport {
+                    verdict: Verdict::Refused,
+                    outcome: outcome.clone(),
+                    plan: plan.clone(),
+                    evidence_root: evidence.map(|store| store.root().display().to_string()),
+                    journal: journal.clone(),
+                });
+            }
+            stage.close("serial confirmed")?;
+        }
+
+        {
+            let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
+            stage.destroyed(&config.typed_serial)?;
+            stage.close("destination marked destroyed")?;
+        }
+
+        if let Some(token) = cancel {
+            if token.is_cancelled() {
+                journal.append(
+                    Phase::PartitionTable,
+                    Event::Failure,
+                    "cancelled before table write",
+                );
+                return finish_aborted(journal.clone(), outcome.clone(), plan, evidence);
             }
         }
-    };
 
-    {
-        let stage = Stage::new(&mut journal, &control, Phase::Flush, "")?;
-        writer.flush(destination)?;
-        stage.close("device flush confirmed")?;
-    }
-
-    let report = {
-        let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
-        match verify_records(&mut writer, destination, &records) {
-            Ok(report) => {
-                for segment in &report.segments {
-                    transfer.advance_verified(segment.len);
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
+            match write_partition_table(&mut writer, destination, plan) {
+                Ok(()) => {
+                    stage.close(format!("{} bytes written", writer.bytes_written()))?;
                 }
-                outcome.segments_total = report.segments.len() as u64;
-                outcome.segments_verified = report
-                    .segments
-                    .iter()
-                    .filter(|segment| segment.matches())
-                    .count() as u64;
-                outcome.bytes_verified = report.bytes_verified;
-                outcome.mismatches = report
-                    .mismatches()
-                    .iter()
-                    .map(|segment| Mismatch {
-                        partition: segment.partition,
-                        offset: segment.offset,
-                        len: segment.len,
-                        source_digest: segment.source_digest.clone(),
-                        destination_digest: segment.destination_digest.clone(),
-                    })
-                    .collect();
-                let bad: Vec<(u32, u64)> = report
-                    .mismatches()
-                    .iter()
-                    .map(|segment| (segment.partition, segment.offset))
-                    .collect();
-                for record in &records {
-                    if !bad.iter().any(|(partition, offset)| {
-                        *partition == record.partition && *offset == record.offset
-                    }) {
-                        manifest.mark_verified(record.partition, record.offset);
+                Err(error) => {
+                    stage.close(format!("table write failed: {error}"))?;
+                    return Err(error);
+                }
+            }
+        }
+
+        let records = {
+            let stage = Stage::new(&mut journal, &control, Phase::Copy, "")?;
+            match copy_partition(&mut writer, destination, source, plan, config.chunk_bytes) {
+                Ok(records) => {
+                    for record in &records {
+                        transfer.advance_written(record.len);
+                        manifest.record(record.clone());
                     }
+                    outcome.bytes_written = writer.bytes_written();
+                    stage.close(format!("{} segments", records.len()))?;
+                    records
                 }
-                stage.close(format!("{} mismatches", report.mismatches().len()))?;
-                report
+                Err(error) => {
+                    stage.close(format!("copy failed: {error}"))?;
+                    return Err(error);
+                }
             }
-            Err(error) => {
-                stage.close(format!("verification failed: {error}"))?;
-                if let Some(store) = evidence {
-                    store.write_journal(&journal)?;
-                    store.write_manifest(&manifest)?;
-                    store.write_verdict(Verdict::Incomplete, &outcome)?;
+        };
+
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::Flush, "")?;
+            writer.flush(destination)?;
+            stage.close("device flush confirmed")?;
+        }
+
+        let report = {
+            let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
+            let checked = verify_records(&mut writer, destination, &records).and_then(|report| {
+                verify_table_regions(&mut writer, destination, plan).map(|table| (report, table))
+            });
+            match checked {
+                Ok((report, table_mismatches)) => {
+                    for segment in &report.segments {
+                        transfer.advance_verified(segment.len);
+                    }
+                    outcome.segments_total = report.segments.len() as u64;
+                    outcome.segments_verified = report
+                        .segments
+                        .iter()
+                        .filter(|segment| segment.matches())
+                        .count() as u64;
+                    outcome.bytes_verified = report.bytes_verified;
+                    outcome.mismatches = report
+                        .mismatches()
+                        .iter()
+                        .map(|segment| Mismatch {
+                            partition: segment.partition,
+                            offset: segment.offset,
+                            len: segment.len,
+                            source_digest: segment.source_digest.clone(),
+                            destination_digest: segment.destination_digest.clone(),
+                        })
+                        .collect();
+                    outcome.mismatches.extend(table_mismatches);
+                    let bad: Vec<(u32, u64)> = report
+                        .mismatches()
+                        .iter()
+                        .map(|segment| (segment.partition, segment.offset))
+                        .collect();
+                    for record in &records {
+                        if !bad.iter().any(|(partition, offset)| {
+                            *partition == record.partition && *offset == record.offset
+                        }) {
+                            manifest.mark_verified(record.partition, record.offset);
+                        }
+                    }
+                    stage.close(format!("{} mismatches", outcome.mismatches.len()))?;
+                    report
                 }
-                return Err(error);
+                Err(error) => {
+                    stage.close(format!("verification failed: {error}"))?;
+                    return Err(error);
+                }
+            }
+        };
+
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
+            match check_boot_configuration(destination, plan) {
+                Ok(checks) => {
+                    for check in checks {
+                        outcome.boot_checks.push(check);
+                    }
+                    stage.close("boot checks collected")?;
+                }
+                Err(error) => {
+                    outcome
+                        .boot_checks
+                        .push((BootCheck::Unverified, error.to_string()));
+                    stage.close("boot checks unverified")?;
+                }
             }
         }
-    };
 
-    {
-        let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
-        match check_boot_configuration(destination, plan) {
-            Ok(checks) => {
-                for check in checks {
-                    outcome.boot_checks.push(check);
-                }
-                stage.close("boot checks collected")?;
-            }
-            Err(error) => {
-                outcome
-                    .boot_checks
-                    .push((BootCheck::Unverified, error.to_string()));
-                stage.close("boot checks unverified")?;
-            }
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::Report, "")?;
+            stage.close("evidence prepared")?;
         }
-    }
 
-    {
-        let stage = Stage::new(&mut journal, &control, Phase::Report, "")?;
-        stage.close("evidence prepared")?;
-    }
+        let verdict = outcome.verdict();
+        if verdict == Verdict::Pass {
+            let stage = Stage::new(&mut journal, &control, Phase::Done, "")?;
+            stage.close("run complete")?;
+        }
 
-    let verdict = outcome.verdict();
-    if verdict == Verdict::Pass {
-        let stage = Stage::new(&mut journal, &control, Phase::Done, "")?;
-        stage.close("run complete")?;
-    }
-
-    if let Some(store) = evidence {
-        store.write_journal(&journal)?;
-        store.write_manifest(&manifest)?;
-        store.write_verdict(verdict, &outcome)?;
-        let environment = format!(
+        if let Some(store) = evidence {
+            store.write_journal(&journal)?;
+            store.write_manifest(&manifest)?;
+            store.write_verdict(verdict, &outcome)?;
+            let environment = format!(
             "source_serial {}\ndestination_serial {}\ndestination_capacity {}\ndestination_sector {}\nwindows_build {}\nverdict {}\n",
             source.info().serial,
             destination.info().serial,
@@ -745,23 +823,58 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
             config.windows_build,
             verdict.as_str()
         );
-        store.write_environment(&environment)?;
-        store.write_log(&format!(
-            "segments {}\nverified {}\nmismatches {}\nbytes {}\n",
-            report.segments.len(),
-            outcome.segments_verified,
-            outcome.mismatches.len(),
-            outcome.bytes_verified
-        ))?;
-    }
+            store.write_environment(&environment)?;
+            store.write_log(&format!(
+                "segments {}\nverified {}\nmismatches {}\nbytes {}\n",
+                report.segments.len(),
+                outcome.segments_verified,
+                outcome.mismatches.len(),
+                outcome.bytes_verified
+            ))?;
+        }
 
-    Ok(RunReport {
-        verdict,
+        Ok(RunReport {
+            verdict,
+            outcome: outcome.clone(),
+            plan: plan.clone(),
+            evidence_root: evidence.map(|store| store.root().display().to_string()),
+            journal: journal.clone(),
+        })
+    })();
+
+    if let (Err(error), Some(store)) = (&result, evidence) {
+        if writer.write_attempted() {
+            outcome.bytes_written = writer.bytes_written();
+            let _ = record_failed_exit(store, &journal, &manifest, &outcome, error);
+        }
+    }
+    result
+}
+
+fn failed_exit_verdict(journal: &Journal, error: &GraftError) -> Verdict {
+    if matches!(error, GraftError::Aborted(_)) {
+        return Verdict::Aborted;
+    }
+    match journal.entries().last().map(|entry| entry.phase) {
+        Some(Phase::Verify | Phase::BootConfig | Phase::Report) => Verdict::Incomplete,
+        _ => Verdict::Aborted,
+    }
+}
+
+fn record_failed_exit(
+    store: &Evidence,
+    journal: &Journal,
+    manifest: &Manifest,
+    outcome: &RunOutcome,
+    error: &GraftError,
+) -> Result<(), GraftError> {
+    store.write_journal(journal)?;
+    store.write_manifest(manifest)?;
+    store.write_failed_verdict(
+        failed_exit_verdict(journal, error),
         outcome,
-        plan: plan.clone(),
-        evidence_root: evidence.map(|store| store.root().display().to_string()),
-        journal,
-    })
+        &error.to_string(),
+    )
 }
 
 fn finish_aborted(
