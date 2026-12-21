@@ -53,3 +53,7 @@ NOTE: tests are u_boot_fallback_loader_is_repaired_when_missing and u_boot_fallb
 NOTE: the mock still creates the Windows BCD entry inside ensure_fallback_loader, kept so m_boot_01 and m_boot_03 stay as they were; the real bcdboot writes the BCD in install_boot_files, WINF W7 should not copy this
 NOTE: the doc line on BootReadBack.loader_present is the only comment added, ordered by E16
 READY: engine/e16-fallback-loader c5e69a7
+DONE: E18 install_boot_files creates the BCD entry in the mock, ensure_fallback_loader creates none; six mutations fail named tests including V6
+NOTE: the resume test observes the lock from the destination reads the gate makes, resume does not copy yet; it keeps its name and will observe the copy once E8 part 2 lands
+NOTE: new MockBootWriter::without_bcd_entry for a store with no entry, used by configured_writer for zero entries
+READY: engine/e18-mock-entry 8e22d9d
