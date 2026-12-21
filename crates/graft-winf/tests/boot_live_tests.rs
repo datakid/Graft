@@ -41,11 +41,20 @@ fn try_tool(program: &str, arguments: &[&str]) -> Result<String, String> {
         .args(arguments)
         .output()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    let text = format!(
-        "{program} {arguments:?} exited with {:?}: {} {}",
-        output.status.code(),
+    let joined = format!(
+        "{} {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    let one_line: Vec<&str> = joined
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let text = format!(
+        "{program} {arguments:?} exited with {:?}: {}",
+        output.status.code(),
+        one_line.join(" | ")
     );
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
