@@ -36,29 +36,45 @@ fn system32(name: &str) -> String {
     format!(r"{root}\System32\{name}")
 }
 
-fn tool(program: &str, arguments: &[&str]) -> String {
+fn try_tool(program: &str, arguments: &[&str]) -> Result<String, String> {
     let output = Command::new(program)
         .args(arguments)
         .output()
-        .unwrap_or_else(|error| panic!("cannot run {program}: {error}"));
-    assert!(
-        output.status.success(),
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let text = format!(
         "{program} {arguments:?} exited with {:?}: {} {}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    String::from_utf8_lossy(&output.stdout).into_owned()
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(text)
+    }
 }
 
-fn diskpart(script: &str, name: &str) {
-    let path = std::env::temp_dir().join(format!("graft_boot_{}_{name}.txt", std::process::id()));
+fn tool(program: &str, arguments: &[&str]) -> String {
+    try_tool(program, arguments).unwrap_or_else(|text| panic!("{text}"))
+}
+
+fn script_path(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("graft_boot_{}_{name}.txt", std::process::id()))
+}
+
+fn try_diskpart(script: &str, name: &str) -> Result<String, String> {
+    let path = script_path(name);
     std::fs::write(&path, script).expect("write the diskpart script");
-    tool(
+    let outcome = try_tool(
         &system32("diskpart.exe"),
         &["/s", &path.display().to_string()],
     );
     let _ = std::fs::remove_file(&path);
+    outcome
+}
+
+fn diskpart(script: &str, name: &str) {
+    try_diskpart(script, name).unwrap_or_else(|text| panic!("{text}"));
 }
 
 struct Esp {
@@ -69,24 +85,45 @@ struct Esp {
 
 impl Esp {
     fn create(name: &str) -> Esp {
-        let letter = ('T'..='Z')
-            .find(|candidate| !Path::new(&format!(r"{candidate}:\")).exists())
-            .expect("a free drive letter");
         let vhd =
             std::env::temp_dir().join(format!("graft_boot_{}_{name}.vhd", std::process::id()));
         let _ = std::fs::remove_file(&vhd);
         let file = vhd.display();
         diskpart(
             &format!(
-                "create vdisk file=\"{file}\" maximum=128 type=expandable\nselect vdisk file=\"{file}\"\nattach vdisk\nconvert gpt\ncreate partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\nassign letter={letter}\nexit\n"
+                "create vdisk file=\"{file}\" maximum=128 type=expandable\nselect vdisk file=\"{file}\"\nattach vdisk\nconvert gpt\ncreate partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\nexit\n"
             ),
             &format!("{name}_create"),
         );
-        Esp {
-            letter,
+        let mut failures = Vec::new();
+        for candidate in 'T'..='Z' {
+            if Path::new(&format!(r"{candidate}:\")).exists() {
+                continue;
+            }
+            let assigned = try_diskpart(
+                &format!(
+                    "select vdisk file=\"{file}\"\nselect partition 1\nassign letter={candidate}\nexit\n"
+                ),
+                &format!("{name}_assign_{candidate}"),
+            );
+            match assigned {
+                Ok(_) => {
+                    return Esp {
+                        letter: candidate,
+                        vhd,
+                        name: name.to_string(),
+                    }
+                }
+                Err(text) => failures.push(format!("{candidate}: {text}")),
+            }
+        }
+        let esp = Esp {
+            letter: '?',
             vhd,
             name: name.to_string(),
-        }
+        };
+        drop(esp);
+        panic!("no drive letter could be assigned: {failures:#?}");
     }
 
     fn root(&self) -> String {
@@ -101,7 +138,12 @@ impl Esp {
 impl Drop for Esp {
     fn drop(&mut self) {
         let file = self.vhd.display();
-        let script = format!("select vdisk file=\"{file}\"\ndetach vdisk\nexit\n");
+        let release = if self.letter.is_ascii_alphabetic() {
+            format!("select partition 1\nremove letter={} noerr\n", self.letter)
+        } else {
+            String::new()
+        };
+        let script = format!("select vdisk file=\"{file}\"\n{release}detach vdisk\nexit\n");
         let path = std::env::temp_dir().join(format!(
             "graft_boot_{}_{}_detach.txt",
             std::process::id(),
