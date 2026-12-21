@@ -186,8 +186,47 @@ T1 and T5 are caught only or also by the K17 sweep.
 
 Survived, open as E18: V6, the resume lock dropped right after it is taken.
 
+## W10 boot_id, E17 verify and failed exit, E18 mock boot entry (LEAD, 2026-12-21)
+
+Caught:
+
+| Id | Mutation | File | Caught by |
+|---|---|---|---|
+| Y1 | boot_id in upper case hex | `crates/graft-winf/src/liveness.rs` | `u_liveness_*` format tests |
+| Y2 | FILETIME high word shifted by 31 | `crates/graft-winf/src/liveness.rs` | `u_liveness_*` filetime tests |
+| Y3 | System process id 8 instead of 4 | `crates/graft-winf/src/liveness.rs` | `u_liveness_*` constant test |
+| Y4 | boot_id padded to 16 digits | `crates/graft-winf/src/liveness.rs` | `u_liveness_*` format tests |
+| Y5 | FILETIME low word shifted by one | `crates/graft-winf/src/liveness.rs` | `u_liveness_*` filetime tests |
+| Z1 | the backup header region is not written or verified | `crates/graft-engine/src/runner.rs` | `u_verify_backup_header_flip_is_fail`, `u_verify_every_table_region_flip_is_fail` |
+| Z2 | the backup entries region holds no bytes | `crates/graft-engine/src/runner.rs` | the copy and write tests |
+| Z3 | region compare by length only | `crates/graft-engine/src/runner.rs` | `u_verify_*_flip_is_fail` |
+| Z4 | the parse step after the raw compare never reports | `crates/graft-engine/src/runner.rs` | `u_verify_table_parse_step_flags_a_table_that_disagrees_with_the_plan` |
+| Z5 | a failed exit is recorded although no write was attempted | `crates/graft-engine/src/runner.rs` | `u_evid_verdict_absent_when_the_run_fails_before_its_first_write` |
+| Z7 | an aborted error gives `INCOMPLETE` | `crates/graft-engine/src/runner.rs` | `u_evid_verdict_failpoint_in_a_read_phase_is_aborted_not_incomplete` |
+| Z8 | the failed exit is never recorded | `crates/graft-engine/src/runner.rs` | `u_evid_verdict_recorded_*` |
+| Z10 | the write attempt counter is never raised | `crates/graft-engine/src/guarded.rs` | `u_evid_verdict_recorded_*` |
+| Z11 | a table mismatch carries partition 0 | `crates/graft-engine/src/runner.rs` | `u_verify_*_flip_is_fail` |
+| Z12 | the primary entries are written one sector late | `crates/graft-engine/src/runner.rs` | the copy and write tests |
+| Z13 | a verify failure gives `ABORTED` | `crates/graft-engine/src/runner.rs` | `u_evid_verdict_recorded_after_table_destroyed_read_error` |
+| Z14 | the protective MBR region is zeroes | `crates/graft-engine/src/runner.rs` | `u_plan_4096_backup_tables_land_where_sgdisk_puts_them` |
+| A1 | the resume lock is dropped right after it is taken (V6) | `crates/graft-cli/src/lib.rs` | `u_cli_resume_holds_the_lock_during_the_copy` |
+| A2 | `install_boot_files` creates no entry | `crates/graft-engine/src/mock.rs` | `m_boot_01_boot_entry`, `m_boot_03_bcd_content` |
+| A3 | the entry is never created | `crates/graft-engine/src/mock.rs` | `m_boot_01_boot_entry` |
+| A4 | the mock writer starts without entry creation | `crates/graft-engine/src/mock.rs` | `m_boot_01_boot_entry` |
+| A6 | `install_boot_files` creates two entries | `crates/graft-engine/src/mock.rs` | `m_boot_01_boot_entry`, `u_boot_install_creates_the_entry_and_fallback_creates_none` |
+| A7 | boot files not marked installed | `crates/graft-engine/src/mock.rs` | `m_boot_02_boot_loader_present` |
+
+Survived, open as E19:
+
+| Id | Mutation | File |
+|---|---|---|
+| Z6 | a last journal phase `Report` no longer gives `INCOMPLETE` | `crates/graft-engine/src/runner.rs` |
+| Z6b | a last journal phase `BootConfig` no longer gives `INCOMPLETE` | `crates/graft-engine/src/runner.rs` |
+| Z9a | `record_failed_exit` does not write the manifest | `crates/graft-engine/src/runner.rs` |
+| Z9b | `record_failed_exit` does not write the journal | `crates/graft-engine/src/runner.rs` |
+
 ## Open
 
 | Id | Gap | Owner |
 |---|---|---|
-| none | | |
+| Z6, Z6b, Z9a, Z9b | E17 failed exit: no test reaches an error that is not an abort in `BootConfig` or `Report`, none sees a manifest written by a failed exit, none needs the journal write | ENGINE E19 |

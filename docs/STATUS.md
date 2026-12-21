@@ -17,7 +17,7 @@ required. If this file and any other document disagree, this file is correct.
 | `graft-core` | Written, builds, suite runs in CI | `ubuntu-24.04` and `windows-2022`, pinned 1.83.0 and stable. Parsers are checked against bytes captured from Windows (`diskpart`) and `sgdisk` |
 | `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices only | Never run against a physical disk |
 | Windows device layer (`graft-winf`) | Partly written: error mapping, aligned buffers, handles, privilege, disk and volume queries, volume lock and dismount, raw disk handles | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job. Never run against a physical disk. Not wired into the CLI |
-| VSS snapshot provider | Not written | The engine side has an interface and a mock only |
+| VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
 | BCD and boot-entry writer | Not written | The engine side has an interface and a mock only |
 | Reference vectors | 7 of 8 captured from Windows and `sgdisk` | The real Windows 11 layout dump is pending |
 | Physical hardware qualification | Not started | |
@@ -48,11 +48,9 @@ required. If this file and any other document disagree, this file is correct.
 
 ## What is not written yet
 
-### VSS snapshot capture
+### VSS snapshot capture of a real system volume
 
-Needs COM and `vssapi.dll`. The `windows` crate has no `IVssBackupComponents`, so the interface is
-declared by hand from `docs/WINF-VSS-ABI.md` (SWARM-PLAN D-22). The engine side
-(`SnapshotProvider`, `SnapshotBackedSource`) is written against a mock. The Windows side is not.
+The provider is written. The interface is declared by hand from `docs/WINF-VSS-ABI.md` (SWARM-PLAN D-22) because the `windows` crate has no `IVssBackupComponents`. A snapshot of a scratch NTFS volume is created, read and released on `windows-2022`. A snapshot of a running system volume with its writers, and of a volume of a physical machine, has not been taken.
 
 ### The boot configuration writer
 
