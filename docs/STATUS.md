@@ -46,7 +46,7 @@ required. If this file and any other document disagree, this file is correct.
 
 ---
 
-## What is not written yet
+## What is not proven yet
 
 ### VSS snapshot capture of a real system volume
 

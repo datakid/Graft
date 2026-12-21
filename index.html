@@ -422,9 +422,10 @@
           I/O and volume locking, exercised on virtual disks only.
         </p>
         <p>
-          Volume Shadow Copy capture and the boot configuration writer are not written. Each is an
-          unsafe boundary against a moving ABI. A defect there writes to the wrong offset on a real
-          disk, so each waits for a live test before it counts.
+          Volume Shadow Copy capture and the boot configuration writer are written and have run on
+          scratch virtual disks only. The CLI does not call either yet. Each is an unsafe boundary
+          against a moving ABI. A defect there writes to the wrong offset on a real disk, so each
+          waits for a live test before it counts.
         </p>
         <p class="state-strong">
           The product does not work yet. That is the accurate sentence.
@@ -440,7 +441,7 @@
             <tr><td>Portable source</td><td class="warn">builds, suites run in CI</td></tr>
             <tr><td>Mock device runs</td><td class="warn">synthetic only</td></tr>
             <tr><td>Windows device layer</td><td class="warn">partly written, VHD only</td></tr>
-            <tr><td>Snapshot and boot writer</td><td class="bad">not written</td></tr>
+            <tr><td>Snapshot and boot writer</td><td class="warn">written, scratch VHD only, not called by the CLI</td></tr>
             <tr><td>Hardware qualification</td><td class="bad">not started</td></tr>
             <tr><td>Releases</td><td class="bad">none</td></tr>
           </tbody>
