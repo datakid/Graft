@@ -148,3 +148,4 @@ E20 AUDIT TABLE (stable, cargo test -p graft-engine -p graft-cli --locked per mu
 | graft-engine/src/boot.rs | 92 | partition guid compared with disk guid | killed by m_boot_03_bcd_content |
 | graft-engine/src/boot.rs | 113 | source digest change reported Unverified | killed by m_boot_04_source_bcd_untouched |
 AUDIT COUNT: lib.rs 13, boot.rs 13, device.rs 9, guarded.rs 9, lock.rs 9, snapshot.rs 9, verify.rs 9, build failures skipped 0
+READY: engine/e20-audit a3713e1 (merge of main f907f94, supersedes 5977637)
