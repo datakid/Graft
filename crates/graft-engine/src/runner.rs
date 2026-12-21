@@ -868,8 +868,7 @@ fn record_failed_exit(
     outcome: &RunOutcome,
     error: &GraftError,
 ) -> Result<(), GraftError> {
-    store.write_journal(journal)?;
-    store.write_manifest(manifest)?;
+    let _ = store.write_manifest(manifest);
     store.write_failed_verdict(
         failed_exit_verdict(journal, error),
         outcome,
