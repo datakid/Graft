@@ -7,6 +7,9 @@ with open("scripts/live-mutations.json", encoding="utf-8") as handle:
 for row in table:
     if row["id"] != wanted:
         continue
+    if len(sys.argv) > 2 and sys.argv[2] == "--expect":
+        print(row["expect"])
+        sys.exit(0)
     with open(row["file"], encoding="utf-8", newline="") as handle:
         text = handle.read()
     old = row["old"]
