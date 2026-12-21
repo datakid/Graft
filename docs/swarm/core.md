@@ -49,3 +49,6 @@ READY: core/k15-matrix 8275dc6 STACKED core/k14-sweeps STACKED core/k13-geometry
 DONE: K16 Mbr::build_protective takes no argument; graft-core builds and is green, graft-engine runner.rs:148 stops compiling until the argument is dropped (ENGINE, one line, R29)
 DONE: K17 planner sweep, 2000 generated layouts, six u_plan_sweep tests, no class A violation found, mutations on alignment, usable range, bounds, GUIDs, copy size, cursor, backup range and capacity gate all fail
 READY: core/k17-planner-sweep 9923307 STACKED core/k16-mbr-arg STACKED core/k15-matrix STACKED core/k14-sweeps STACKED core/k13-geometry
+REQUEST: lead: K18 named tests/reference_vectors.rs, which is not in the core ownership list (R3). The loader and the six u_real_runner_layout tests are in tests/layout_tests.rs, reference_vectors.rs is untouched. Move them if you want them next to the other vectors.
+DONE: K18 six u_real_runner_layout tests on the runner disk layout, each fails under a mutation (CRC polynomial, backup entries LBA, entry type GUID offset, reserved sectors, protective size, last usable LBA)
+READY: core/k18-real-layout ece306f
