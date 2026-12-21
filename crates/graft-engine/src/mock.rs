@@ -257,6 +257,7 @@ pub struct MockBootWriter {
     files_installed: bool,
     loader_installed: bool,
     fallback: MockFallbackLoader,
+    creates_entry: bool,
     entries: Vec<(Guid, Guid)>,
     entry_target: Option<(Guid, Guid)>,
     source_bcd: Vec<u8>,
@@ -270,6 +271,7 @@ impl MockBootWriter {
             files_installed: false,
             loader_installed: true,
             fallback: MockFallbackLoader::Matching,
+            creates_entry: true,
             entries: Vec::new(),
             entry_target: None,
             source_bcd: b"source-bcd".to_vec(),
@@ -284,6 +286,11 @@ impl MockBootWriter {
 
     pub fn without_loader(mut self) -> MockBootWriter {
         self.loader_installed = false;
+        self
+    }
+
+    pub fn without_bcd_entry(mut self) -> MockBootWriter {
+        self.creates_entry = false;
         self
     }
 
@@ -326,11 +333,22 @@ impl BootWriter for MockBootWriter {
         if !has_esp {
             return Err(BootError::Install("plan has no ESP".to_string()));
         }
+        let windows = plan
+            .partitions
+            .iter()
+            .find(|partition| partition.kind == PartitionKind::Windows)
+            .ok_or_else(|| BootError::Install("plan has no Windows partition".to_string()))?;
         self.files_installed = true;
+        if self.creates_entry {
+            let target = self
+                .entry_target
+                .unwrap_or((plan.disk_guid, windows.new_unique_guid));
+            self.entries.push(target);
+        }
         Ok(())
     }
 
-    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+    fn ensure_fallback_loader(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
         if !self.files_installed {
             return Err(BootError::Install("boot files not installed".to_string()));
         }
@@ -343,15 +361,6 @@ impl BootWriter for MockBootWriter {
                 ));
             }
         }
-        let windows = plan
-            .partitions
-            .iter()
-            .find(|partition| partition.kind == PartitionKind::Windows)
-            .ok_or_else(|| BootError::Install("plan has no Windows partition".to_string()))?;
-        let target = self
-            .entry_target
-            .unwrap_or((plan.disk_guid, windows.new_unique_guid));
-        self.entries.push(target);
         Ok(())
     }
 
