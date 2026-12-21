@@ -63,7 +63,7 @@ DONE: E18 install_boot_files creates the BCD entry in the mock, ensure_fallback_
 NOTE: the resume test observes the lock from the destination reads the gate makes, resume does not copy yet; it keeps its name and will observe the copy once E8 part 2 lands
 NOTE: new MockBootWriter::without_bcd_entry for a store with no entry, used by configured_writer for zero entries
 READY: engine/e18-mock-entry 8e22d9d
-DONE: E20 mutation audit, 72 valid mutations over seven files (at least nine each), 20 survived, 18 closed by tests, 2 equivalent with proof; table below
+DONE: E20 mutation audit, 71 valid mutations over seven files (at least nine each), 20 survived, 18 closed by tests, 2 equivalent with proof; table below
 NOTE: the generator is mechanical (operators, constants, negated conditions, early returns, dropped calls, plus hand mutations in boot.rs); the audit ran on stable only
 NOTE: u_res_liveness_defaults_to_alive_where_it_cannot_be_checked and the Linux only boot id test are the only platform split tests, windows-2022 runs the first
 READY: engine/e20-audit 5977637
