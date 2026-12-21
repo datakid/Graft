@@ -53,3 +53,9 @@ NOTE: tests are u_boot_fallback_loader_is_repaired_when_missing and u_boot_fallb
 NOTE: the mock still creates the Windows BCD entry inside ensure_fallback_loader, kept so m_boot_01 and m_boot_03 stay as they were; the real bcdboot writes the BCD in install_boot_files, WINF W7 should not copy this
 NOTE: the doc line on BootReadBack.loader_present is the only comment added, ordered by E16
 READY: engine/e16-fallback-loader c5e69a7
+DONE: E17 verify reads back and compares all five table regions, verdict.txt recorded on every exit after the first destination write attempt with the error on line 2; 14 of 14 mutations fail named tests after one extra test for the failpoint class
+NOTE: table mismatches reuse Mismatch with partition 4294967295 (TABLE_REGION_PARTITION), core has no table field, so render_text prints that number; ask CORE if a name is wanted
+NOTE: the parse step after the raw compare cannot fail when bytes are equal and the plan is the one the bytes were built from, it is covered by u_verify_table_parse_step_flags_a_table_that_disagrees_with_the_plan on the pure check_table_regions only
+NOTE: recording the failed exit is best effort, an evidence write error there is dropped and the original error is returned
+NOTE: S3 class C notes on backup GPT and MBR and on a missing verdict.txt are closed by this job
+READY: engine/e17-verify-regions 6c722ea
