@@ -259,11 +259,13 @@ impl LayoutPlan {
             .iter()
             .map(|partition| {
                 format!(
-                    "    {{\"source_index\":{},\"kind\":\"{}\",\"type_guid\":\"{}\",\"unique_guid\":\"{}\",\"first_lba\":{},\"last_lba\":{},\"attributes\":{},\"name\":\"{}\",\"action\":\"{}\",\"copy_bytes\":{}}}",
+                    "    {{\"source_index\":{},\"kind\":\"{}\",\"type_guid\":\"{}\",\"unique_guid\":\"{}\",\"source_first_lba\":{},\"source_last_lba\":{},\"first_lba\":{},\"last_lba\":{},\"attributes\":{},\"name\":\"{}\",\"action\":\"{}\",\"copy_bytes\":{}}}",
                     partition.source_index,
                     partition.kind.as_str(),
                     partition.type_guid,
                     partition.new_unique_guid,
+                    partition.source_first_lba,
+                    partition.source_last_lba,
                     partition.first_lba,
                     partition.last_lba,
                     partition.attributes,
@@ -289,6 +291,55 @@ impl LayoutPlan {
             self.total_copy_bytes(),
             parts.join(",\n")
         )
+    }
+
+    pub fn parse_json(text: &str) -> Result<LayoutPlan, GraftError> {
+        let mut reader = JsonReader { rest: text };
+        reader.literal("{\n", "plan object")?;
+        let disk_guid = reader.guid("  ", "disk_guid")?;
+        let sector_size = reader.number(",\n  ", "sector_size")?;
+        let destination_sectors = reader.number(",\n  ", "destination_sectors")?;
+        let source_last_used_lba = reader.number(",\n  ", "source_last_used_lba")?;
+        let first_usable_lba = reader.number(",\n  ", "first_usable_lba")?;
+        let last_usable_lba = reader.number(",\n  ", "last_usable_lba")?;
+        let required_extent_bytes = reader.number(",\n  ", "required_extent_bytes")?;
+        let trailing_free_bytes = reader.number(",\n  ", "trailing_free_bytes")?;
+        let total_copy_bytes: u64 = reader.number(",\n  ", "total_copy_bytes")?;
+        reader.literal(",\n  \"partitions\":[\n", "`partitions`")?;
+        let mut partitions = Vec::new();
+        if !reader.rest.starts_with("\n  ]") {
+            loop {
+                partitions.push(reader.partition()?);
+                if !reader.skip(",\n") {
+                    break;
+                }
+            }
+        }
+        reader.literal("\n  ]\n}\n", "end of plan")?;
+        if !reader.rest.is_empty() {
+            return Err(plan_corrupt("text after the end of plan"));
+        }
+        let copied = partitions
+            .iter()
+            .try_fold(0u64, |sum, partition: &TargetPartition| {
+                sum.checked_add(partition.copy_bytes)
+            });
+        if copied != Some(total_copy_bytes) {
+            return Err(plan_corrupt(
+                "`total_copy_bytes` does not match the partitions",
+            ));
+        }
+        Ok(LayoutPlan {
+            disk_guid,
+            sector_size,
+            destination_sectors,
+            source_last_used_lba,
+            partitions,
+            required_extent_bytes,
+            trailing_free_bytes,
+            first_usable_lba,
+            last_usable_lba,
+        })
     }
 
     pub fn segments_for(&self, partition: &TargetPartition, chunk_bytes: u64) -> Vec<(u64, u64)> {
@@ -324,6 +375,130 @@ fn escape(value: &str) -> String {
         }
     }
     out
+}
+
+fn plan_corrupt(reason: impl Into<String>) -> GraftError {
+    GraftError::PlanCorrupt(reason.into())
+}
+
+struct JsonReader<'a> {
+    rest: &'a str,
+}
+
+impl JsonReader<'_> {
+    fn skip(&mut self, text: &str) -> bool {
+        match self.rest.strip_prefix(text) {
+            Some(rest) => {
+                self.rest = rest;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn literal(&mut self, text: &str, what: &str) -> Result<(), GraftError> {
+        if self.skip(text) {
+            Ok(())
+        } else {
+            Err(plan_corrupt(format!("expected {what}")))
+        }
+    }
+
+    fn key(&mut self, lead: &str, key: &str) -> Result<(), GraftError> {
+        self.literal(&format!("{lead}\"{key}\":"), &format!("`{key}`"))
+    }
+
+    fn number<T: std::str::FromStr>(&mut self, lead: &str, key: &str) -> Result<T, GraftError> {
+        self.key(lead, key)?;
+        let end = self
+            .rest
+            .find(|character: char| !character.is_ascii_digit())
+            .unwrap_or(self.rest.len());
+        let (digits, rest) = self.rest.split_at(end);
+        let value = (crate::manifest::canonical_decimal(digits)
+            && rest.starts_with([',', '}', '\n']))
+        .then(|| digits.parse::<T>().ok())
+        .flatten()
+        .ok_or_else(|| plan_corrupt(format!("bad value for `{key}`")))?;
+        self.rest = rest;
+        Ok(value)
+    }
+
+    fn string(&mut self, lead: &str, key: &str) -> Result<String, GraftError> {
+        self.key(lead, key)?;
+        let bad = || plan_corrupt(format!("bad value for `{key}`"));
+        let mut characters = self.rest.strip_prefix('"').ok_or_else(bad)?.chars();
+        let mut out = String::new();
+        loop {
+            match characters.next().ok_or_else(bad)? {
+                '"' => break,
+                '\\' => out.push(match characters.next().ok_or_else(bad)? {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    escaped @ ('"' | '\\') => escaped,
+                    _ => return Err(bad()),
+                }),
+                '\n' | '\r' | '\t' => return Err(bad()),
+                other => out.push(other),
+            }
+        }
+        self.rest = characters.as_str();
+        Ok(out)
+    }
+
+    fn guid(&mut self, lead: &str, key: &str) -> Result<Guid, GraftError> {
+        let text = self.string(lead, key)?;
+        Guid::parse(&text)
+            .ok()
+            .filter(|guid| guid.to_upper_string() == text)
+            .ok_or_else(|| plan_corrupt(format!("bad value for `{key}`")))
+    }
+
+    fn partition(&mut self) -> Result<TargetPartition, GraftError> {
+        use crate::facts::PartitionKind;
+        self.literal("    {", "partition object")?;
+        let source_index = self.number("", "source_index")?;
+        let kind = match self.string(",", "kind")?.as_str() {
+            "ESP" => PartitionKind::Esp,
+            "MSR" => PartitionKind::Msr,
+            "Windows" => PartitionKind::Windows,
+            "WinRE" => PartitionKind::WinRe,
+            "Basic" => PartitionKind::Basic,
+            "LDM" => PartitionKind::LdmMeta,
+            "Other" => PartitionKind::Other,
+            _ => return Err(plan_corrupt("bad value for `kind`")),
+        };
+        let type_guid = self.guid(",", "type_guid")?;
+        let new_unique_guid = self.guid(",", "unique_guid")?;
+        let source_first_lba = self.number(",", "source_first_lba")?;
+        let source_last_lba = self.number(",", "source_last_lba")?;
+        let first_lba = self.number(",", "first_lba")?;
+        let last_lba = self.number(",", "last_lba")?;
+        let attributes = self.number(",", "attributes")?;
+        let name = self.string(",", "name")?;
+        let action = match self.string(",", "action")?.as_str() {
+            "copy" => TargetAction::Copy,
+            "create" => TargetAction::CreateEmpty,
+            _ => return Err(plan_corrupt("bad value for `action`")),
+        };
+        let copy_bytes = self.number(",", "copy_bytes")?;
+        self.literal("}", "end of partition object")?;
+        Ok(TargetPartition {
+            source_index,
+            kind,
+            type_guid,
+            new_unique_guid,
+            source_first_lba,
+            source_last_lba,
+            first_lba,
+            last_lba,
+            attributes,
+            name,
+            action,
+            copy_bytes,
+        })
+    }
 }
 
 fn align_up(value: u64, alignment: u64) -> u64 {

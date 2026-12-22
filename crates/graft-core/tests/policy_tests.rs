@@ -1287,6 +1287,7 @@ fn u_pol_error_text_is_exact() {
         (E::JournalCorrupt(text("d")), "journal corrupt: d"),
         (E::ManifestCorrupt(text("d")), "manifest corrupt: d"),
         (E::Fat32Corrupt(text("d")), "fat32 corrupt: d"),
+        (E::PlanCorrupt(text("d")), "plan corrupt: d"),
         (E::InvalidName, "gpt entry name is not valid UTF-16"),
         (
             E::DestinationChanged {
