@@ -68,3 +68,84 @@ NOTE: Report is reachable by a non abort error: the final write_manifest, write_
 NOTE: the job text says manifest.txt, the file is manifest.tsv
 NOTE: record_failed_exit now writes the manifest best effort, so an unwritable manifest.tsv still leaves verdict.txt
 READY: engine/e19-survivors 7cb93f8
+DONE: E20 mutation audit, 71 valid mutations over seven files (at least nine each), 20 survived, 18 closed by tests, 2 equivalent with proof; table below
+NOTE: the generator is mechanical (operators, constants, negated conditions, early returns, dropped calls, plus hand mutations in boot.rs); the audit ran on stable only
+NOTE: u_res_liveness_defaults_to_alive_where_it_cannot_be_checked and the Linux only boot id test are the only platform split tests, windows-2022 runs the first
+READY: engine/e20-audit 5977637
+
+E20 AUDIT TABLE (stable, cargo test -p graft-engine -p graft-cli --locked per mutation; BUILD mutants not counted)
+| file | line | mutation | result |
+| --- | --- | --- | --- |
+| graft-engine/src/guarded.rs | 33 | op false -> true | killed by u_write_guarded_writer_rejects_unarmed |
+| graft-engine/src/guarded.rs | 38 | trim dropped | SURVIVED, then killed by u_write_arm_error_messages_name_the_trimmed_serial_and_the_empty_case |
+| graft-engine/src/guarded.rs | 44 | trim dropped | SURVIVED, then killed by u_write_arm_trims_and_compares_the_serial_case_insensitively |
+| graft-engine/src/guarded.rs | 45 | eq_ignore_ascii_case -> ends_with | SURVIVED, then killed by u_write_arm_trims_and_compares_the_serial_case_insensitively |
+| graft-engine/src/guarded.rs | 49 | trim dropped | SURVIVED, then killed by u_write_arm_error_messages_name_the_trimmed_serial_and_the_empty_case |
+| graft-engine/src/guarded.rs | 53 | op true -> false | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/guarded.rs | 57 | early return return true; | SURVIVED, then killed by u_write_arm_trims_and_compares_the_serial_case_insensitively |
+| graft-engine/src/guarded.rs | 61 | early return return 0; | SURVIVED, then killed by u_write_counters_follow_the_writes |
+| graft-engine/src/guarded.rs | 65 | early return return true; | killed by u_evid_verdict_absent_when_the_run_fails_before_its_first_write |
+| graft-engine/src/verify.rs | 13 | early return return true; | killed by t_verify_01_single_bit_corruption_detected |
+| graft-engine/src/verify.rs | 14 | op == -> != | killed by u_cli_selfcheck_has_no_failures |
+| graft-engine/src/verify.rs | 33 | saturating_add -> saturating_sub | SURVIVED, then killed by u_verify_report_counts_sums_and_orders_mismatches |
+| graft-engine/src/verify.rs | 37 | early return return Vec::new(); | killed by t_verify_01_single_bit_corruption_detected |
+| graft-engine/src/verify.rs | 40 | filter negation removed | killed by u_cli_selfcheck_has_no_failures |
+| graft-engine/src/verify.rs | 44 | early return return true; | SURVIVED, then killed by u_verify_report_counts_sums_and_orders_mismatches |
+| graft-engine/src/verify.rs | 48 | early return return None; | SURVIVED, then killed by u_verify_report_counts_sums_and_orders_mismatches |
+| graft-engine/src/verify.rs | 49 | first -> last | SURVIVED, then killed by u_verify_report_counts_sums_and_orders_mismatches |
+| graft-engine/src/verify.rs | 52 | early return return 0; | SURVIVED, then killed by u_verify_report_counts_sums_and_orders_mismatches |
+| graft-engine/src/lock.rs | 25 | early return return String::new(); | SURVIVED, then killed by u_res_boot_id_is_the_kernel_boot_id_without_the_newline |
+| graft-engine/src/lock.rs | 27 | trim dropped | killed by u_cli_platform_lock_round_trip_reports_this_process |
+| graft-engine/src/lock.rs | 31 | early return return true; | killed by u_res_lock_real_liveness_check_linux |
+| graft-engine/src/lock.rs | 32 | negate condition | killed by u_res_lock_real_liveness_check_linux |
+| graft-engine/src/lock.rs | 35 | op true -> false | SURVIVED, equivalent: the branch is reached only where target_os is not linux, the Linux test binary never takes it; u_res_liveness_defaults_to_alive_where_it_cannot_be_checked pins it on windows-2022 |
+| graft-engine/src/lock.rs | 39 | early return return String::new(); | killed by u_cli_platform_lock_round_trip_reports_this_process |
+| graft-engine/src/lock.rs | 43 | early return return None; | killed by u_cli_platform_lock_round_trip_reports_this_process |
+| graft-engine/src/lock.rs | 48 | trim dropped | SURVIVED, then killed by u_res_lock_text_is_read_with_padding_around_the_values |
+| graft-engine/src/lock.rs | 49 | trim dropped | SURVIVED, then killed by u_res_lock_text_is_read_with_padding_around_the_values |
+| graft-engine/src/snapshot.rs | 76 | op <= -> < | SURVIVED, then killed by u_snap_extent_ending_exactly_at_the_disk_end_is_accepted |
+| graft-engine/src/snapshot.rs | 83 | op < -> <= | killed by m_snap_03_snapshot_timeout |
+| graft-engine/src/snapshot.rs | 92 | op false -> true | killed by u_snap_source_is_read_only |
+| graft-engine/src/snapshot.rs | 101 | op false -> true | killed by m_snap_04_snapshot_release_on_every_path |
+| graft-engine/src/snapshot.rs | 110 | op true -> false | killed by m_snap_04_snapshot_release_on_every_path |
+| graft-engine/src/snapshot.rs | 111 | drop call | killed by m_snap_04_snapshot_release_on_every_path |
+| graft-engine/src/snapshot.rs | 118 | negate condition | killed by m_snap_04_snapshot_release_on_every_path |
+| graft-engine/src/snapshot.rs | 119 | op true -> false | SURVIVED, equivalent: dead store in Drop, the value is never read after the assignment; the same assignment in release() (line 110) is killed by u_snap_release_then_drop_releases_the_shadow_copy_once |
+| graft-engine/src/snapshot.rs | 138 | op < -> <= | killed by unknown (-9) |
+| graft-engine/src/boot.rs | 54 | negate condition | killed by m_boot_02_boot_loader_present |
+| graft-engine/src/boot.rs | 69 | op == -> != | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 76 | op != -> == | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 76 | negate condition | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 84 | op != -> == | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 92 | op != -> == | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 112 | negate condition | killed by m_boot_03_bcd_content |
+| graft-engine/src/device.rs | 85 | early return return 0; | killed by u_cli_resume_command_on_blank_demo_destination_is_refused |
+| graft-engine/src/device.rs | 89 | early return return 0; | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/device.rs | 95 | op == -> != | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/device.rs | 95 | negate condition | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/device.rs | 100 | op != -> == | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/device.rs | 100 | op /\/ -> && | killed by t_copy_03_unaligned_chunk_rejected |
+| graft-engine/src/device.rs | 100 | negate condition | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-engine/src/device.rs | 117 | op > -> >= | killed by u_cli_resume_refused_when_phase_is_unsafe |
+| graft-engine/src/device.rs | 117 | negate condition | killed by u_cli_resume_gate_receives_the_real_lock_state |
+| graft-cli/src/lib.rs | 24 | const 2 -> 3 | killed by u_cli_exit_codes_are_stable |
+| graft-cli/src/lib.rs | 26 | const 4 -> 5 | killed by u_cli_exit_codes_are_stable |
+| graft-cli/src/lib.rs | 77 | first -> last | killed by u_cli_evidence_on_source_volume_is_refused_before_any_write |
+| graft-cli/src/lib.rs | 95 | op + -> - | killed by t_cli_03_missing_flag_value_is_usage_error |
+| graft-cli/src/lib.rs | 113 | const 2 -> 3 | killed by u_cli_refusal_r01_same_disk_exact_output |
+| graft-cli/src/lib.rs | 121 | const 2 -> 3 | SURVIVED, then killed by u_cli_parse_every_value_flag_consumes_exactly_its_value |
+| graft-cli/src/lib.rs | 129 | const 2 -> 3 | SURVIVED, then killed by u_cli_parse_every_value_flag_consumes_exactly_its_value |
+| graft-cli/src/lib.rs | 155 | const 512 -> 513 | killed by u_cli_plan_reports_decision |
+| graft-cli/src/lib.rs | 158 | op false -> true | killed by u_cli_plan_reports_decision |
+| graft-cli/src/lib.rs | 160 | op false -> true | killed by u_cli_plan_reports_decision |
+| graft-cli/src/lib.rs | 162 | op false -> true | killed by u_cli_plan_reports_decision |
+| graft-cli/src/lib.rs | 189 | op == -> != | killed by u_cli_plan_reports_decision |
+| graft-cli/src/lib.rs | 206 | op true -> false | SURVIVED, then killed by u_cli_demo_source_is_the_running_system_disk |
+| graft-engine/src/boot.rs | 46 | store missing reported Unverified | killed by m_boot_05_unverifiable_means_not_pass |
+| graft-engine/src/boot.rs | 49 | store unreadable reported Failed | killed by m_boot_05_unverifiable_means_not_pass |
+| graft-engine/src/boot.rs | 84 | disk guid compared with partition guid | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 56 | loader check kind swapped | killed by m_boot_02_boot_loader_present |
+| graft-engine/src/boot.rs | 92 | partition guid compared with disk guid | killed by m_boot_03_bcd_content |
+| graft-engine/src/boot.rs | 113 | source digest change reported Unverified | killed by m_boot_04_source_bcd_untouched |
+AUDIT COUNT: lib.rs 13, boot.rs 13, device.rs 9, guarded.rs 9, lock.rs 9, snapshot.rs 9, verify.rs 9, build failures skipped 0
+READY: engine/e20-audit a3713e1 (merge of main f907f94, supersedes 5977637)

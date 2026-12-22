@@ -767,3 +767,38 @@ fn u_cli_resume_holds_the_lock_during_the_copy() {
     assert!(!lock_path.exists(), "resume did not release the lock");
     let _ = std::fs::remove_dir_all(&state.directory);
 }
+
+#[test]
+fn u_cli_parse_every_value_flag_consumes_exactly_its_value() {
+    let options = parse(&args(&[
+        "plan",
+        "--evidence",
+        "E",
+        "--seed",
+        "S",
+        "--journal",
+        "J",
+        "--confirm-serial",
+        "X",
+        "--destination",
+        "1",
+        "--source",
+        "2",
+        "--help",
+    ]))
+    .unwrap();
+    assert_eq!(options.command, "help");
+    assert_eq!(options.evidence.as_deref(), Some("E"));
+    assert_eq!(options.seed.as_deref(), Some("S"));
+    assert_eq!(options.journal.as_deref(), Some("J"));
+    assert_eq!(options.confirm_serial.as_deref(), Some("X"));
+    assert_eq!(options.destination, Some(1));
+    assert_eq!(options.source, Some(2));
+}
+
+#[test]
+fn u_cli_demo_source_is_the_running_system_disk() {
+    let source = graft_cli::demo_source();
+    assert!(source.disk.system_flag);
+    assert!(source.disk.boot_flag);
+}
