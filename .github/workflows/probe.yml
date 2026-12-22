@@ -1,0 +1,35 @@
+name: probe-bcd-registry
+on:
+  push:
+    branches: ["lead/probe-bcdreg"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2022
+    steps:
+      - shell: pwsh
+        run: |
+          $work = "$env:RUNNER_TEMP\p"
+          New-Item -ItemType Directory $work | Out-Null
+          function Dump($name) {
+            reg query HKLM\BCD00000000 /s | Out-File "$work\$name.txt" -Encoding utf8
+            $code = $LASTEXITCODE
+            $lines = (Get-Content "$work\$name.txt").Count
+            $hash = (Get-FileHash "$work\$name.txt").Hash
+            "::notice::$name exit=$code lines=$lines sha=$hash"
+          }
+          Dump "before"
+          Dump "idle"
+          bcdedit /enum all | Out-Null
+          Dump "after-enum"
+          $vhd = "$work\t.vhdx"
+          @("create vdisk file=`"$vhd`" maximum=256 type=expandable","attach vdisk","convert gpt","create partition efi size=100","format quick fs=fat32","assign letter=T") | Set-Content "$work\dp.txt"
+          diskpart /s "$work\dp.txt" | Out-Null
+          "::notice::diskpart exit=$LASTEXITCODE"
+          bcdboot C:\Windows /s T: /f UEFI
+          "::notice::bcdboot exit=$LASTEXITCODE"
+          Dump "after-bcdboot"
+          $diff = Compare-Object (Get-Content "$work\before.txt") (Get-Content "$work\after-bcdboot.txt")
+          "::notice::changed lines before to after-bcdboot: $(@($diff).Count)"
+          $diff | Select-Object -First 8 | ForEach-Object { "::notice::$($_.SideIndicator) $($_.InputObject)" }
