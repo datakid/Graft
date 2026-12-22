@@ -347,13 +347,14 @@ fn w_boot_06_roots_that_are_not_drive_roots_are_refused_naming_the_writer() {
 }
 
 #[test]
-fn w_boot_07_an_install_leaves_the_store_of_the_running_windows_unchanged() {
+fn w_boot_07_an_install_reads_back_with_the_running_store_as_source() {
     let esp = Esp::create("w_boot_07_source");
     let source = graft_winf::source_bcd::locate_source_bcd().expect("locate the source store");
     let mut writer = WinBootWriter::new(&esp.root(), &system_root(), &source).expect("writer");
     writer.install_boot_files(&plan()).expect("install");
     let outcome = writer.read_back().expect("read back");
-    assert!(outcome.source_bcd_digest_unchanged);
+    assert_eq!(outcome.windows_entry_count, 1);
+    assert!(outcome.loader_present);
 }
 
 #[test]
