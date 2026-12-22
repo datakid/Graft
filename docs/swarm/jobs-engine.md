@@ -33,7 +33,7 @@ NOW: E21
 | E9 | Needs `K11 merged` in lead.md. `runner.rs:124` computes `total_sectors - 33`. Replace it with `graft_core::layout::backup_entries_lba(total_sectors, plan.sector_size)` and write the backup header with the plan's usable range. Add `m_plan_4096_backup_tables_land_where_sgdisk_puts_them`: run the mock copy to a 4096 byte sector destination of 32768 sectors and assert the backup entry array starts at LBA 32763 and the backup header sits at LBA 32767. | new test green, 512 behaviour unchanged |
 | E4 | Unblocked. Per SWARM-PLAN E4. The synthetic run currently prints `ESP unreadable: bad GPT signature`. | tests for `BootLoaderPresent` and `Unverified` |
 | E7 | As written in SWARM-PLAN. Run `cargo test -p graft-core --test traceability`. Yours: `engine_tests.rs` 19 `RENAME`, `cli_tests.rs` 9, T-EVID-4..8 missing, T-RES-01/03/05/07/08/09/10 plus T-COPY, T-VERIFY, T-CLI ids. | zero ENGINE lines |
-| E8 | Part 1 now: `cli resume_command` calls `resume_gate` and refuses per its verdict, tests `u_cli_resume_*` for every gate outcome. Part 2 waits for `W7 merged` and `W6 merged`. | per SWARM-PLAN |
+| E8 | Part 1 done. Part 2 waits for `W12 merged`: the CLI passes `SourceStore::System` to `WinBootWriter::new` (SWARM-PLAN D-26). | per SWARM-PLAN |
 | E10 | Apply the eight `REQUEST: engine:` lines CORE wrote in `docs/swarm/core.md` (S1): `t_copy_02`, `t_copy_07`, `t_verify_04`, `t_write_10`, `t_boot_01`, `t_res_01`, `t_res_02`, `t_res_07`. Each fix classified A or B in the commit body and shown to fail under a mutation of the code it covers. | all eight assertions strengthened, no test weaker |
 
 ## STANDBY

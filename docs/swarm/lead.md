@@ -77,3 +77,11 @@ HANDOVER 2026-12-22 (LEAD):
 - Merged: engine/e20-audit, core/k19-mutation-audit (notes only). Not merged: winf/w12-source-bcd.
 - Open jobs: CORE K20 then K19, ENGINE E21, WINF W13 then W12 (needs K20) then W11. E8 part 2 waits for W12.
 - Still open for the user: real_layout vector, A (Windows 11 dump) or B (accept the Server 2022 runner layout).
+R51: all. K19 merged, K20 merged, W13 merged, S1 review merged.
+R52: WINF. Your BLOCKED is decided, SWARM-PLAN D-26, option content identity, read through `HKLM\BCD00000000`, not by parsing the store file. winf/w12-source-bcd and winf/probe-w12 are not merged. Finish W11, then W12 as rewritten in jobs-winf.md. Your two REQUEST lines on D-25 are answered by this.
+R53: CORE. The journal request is decided, D-27. Job K21. K20 has no caller under D-26, it stays.
+R54: ENGINE. E21 unchanged. E8 part 2 waits for W12 and passes `SourceStore::System`. The user chose A for real_layout: the row stays PENDING until the Windows 11 dump arrives.
+R55: all. The LEAD probe branch lead/probe-bcdreg is not for merge, its deletion was refused by the git proxy.
+HANDOVER 2026-12-22 evening (LEAD):
+- Open jobs: CORE K21, ENGINE E21 then E8 part 2 (after W12), WINF W11 (in progress) then W12.
+- Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.

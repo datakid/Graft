@@ -290,9 +290,13 @@ Survived, open as W13:
 | C15 | `run` carries on when `environment.txt` cannot be written | `graft-cli/src/lib.rs` |
 | C16 | `run` exits 0 when the engine returns an error | `graft-cli/src/lib.rs` |
 
+## K19 and K20 LEAD sample, 32 mutations on core/k20-read-file
+
+31 caught by a named test. F1 survived (`read_file` accepts a file one byte over `max_bytes`, only `vector_gate_complete` fails), open as K21. W13 is closed: LS3, LB1, LB2, LB5 are caught in live-mutations run 50989878769.
+
 ## Open
 
 | Id | Gap | Owner |
 |---|---|---|
-| LS3, LB1, LB2, LB5 | Windows only code: no live test for a release with another set id, a failing `bcdboot`, an empty boot manager, a store with no or two Windows loaders | WINF W13 |
 | E21 | the 25 survivors of the E20 LEAD sample | ENGINE E21 |
+| K21 F1 | size limit boundary of `fat32::read_file` | CORE K21 |

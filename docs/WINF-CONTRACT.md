@@ -130,7 +130,7 @@ Not implemented here. Required behaviour:
 | Destination ESP receives `\EFI\Microsoft\Boot\bootmgfw.efi` and `BCD` | Otherwise it cannot start |
 | The destination BCD names the destination volume and disk GUID | Otherwise it boots the source or nothing |
 | `\EFI\Boot\bootx64.efi` on the destination ESP equals `\EFI\Microsoft\Boot\bootmgfw.efi` | Firmware finds the destination through the UEFI fallback path, no firmware variable is written (D-23) |
-| The source BCD is byte-identical before and after | The source must remain bootable |
+| The source boot configuration has the same keys, values, types and data before and after (SWARM-PLAN D-26) | The source must remain bootable. Windows itself rewrites the store file, so its bytes are not compared |
 | Failure yields `BOOT-CONFIG-UNVERIFIED`, never `PASS` | Honesty about an unproven claim |
 
 Minimum viable implementation: create a temporary mount point on the destination ESP, write the
