@@ -821,6 +821,7 @@ fn exit_directory(tag: &str) -> std::path::PathBuf {
     directory
 }
 
+#[cfg(unix)]
 fn run_into(directory: &std::path::Path) -> Output {
     graft(&[
         "run",
@@ -875,6 +876,7 @@ fn u_cli_exit_run_without_evidence_is_incomplete() {
     assert!(output.stdout.contains("source_serial SRC-SYNTH-001\n"));
 }
 
+#[cfg(unix)]
 #[test]
 fn u_cli_exit_run_evidence_directory_unusable() {
     let directory = exit_directory("unusable");
@@ -890,6 +892,7 @@ fn u_cli_exit_run_evidence_directory_unusable() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[cfg(unix)]
 #[test]
 fn u_cli_exit_run_lock_unusable() {
     let directory = exit_directory("lockdir");
@@ -905,6 +908,7 @@ fn u_cli_exit_run_lock_unusable() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[cfg(unix)]
 #[test]
 fn u_cli_exit_run_engine_error() {
     let directory = exit_directory("engine");

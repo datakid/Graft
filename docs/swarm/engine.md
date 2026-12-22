@@ -188,3 +188,5 @@ NOTE: cargo-mutants 27.1.0 over guarded, verify, lock, snapshot, boot and graft-
 NOTE: the 2 left are selfcheck `failures += 1` to -= or *=; equivalent under test because every selfcheck input is a constant and no check fails, so the line never runs
 NOTE: the plan-error exits of run and resume (2) have no test: build_plan gets fixed demo disks and no flag changes their geometry, so the branch is unreachable from the command line
 READY: engine/e21-survivors STACKED on engine/s1-review
+NOTE: CI run 51193712239 was red on the windows test jobs (three run tests put evidence in the temp dir, on C:, which the demo source owns, so R17 refuses first; now cfg(unix) like the lock tests) and on ownership (two merge bases, fixed by merging origin/main)
+READY: engine/e21-survivors (supersedes 77d3e4e)
