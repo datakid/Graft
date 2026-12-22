@@ -163,3 +163,25 @@ fn w_snap_05_a_path_that_is_not_a_drive_root_is_refused_naming_add_to_snapshot_s
         .expect("refused");
     assert_eq!(error.api(), "AddToSnapshotSet");
 }
+
+#[test]
+fn w_snap_08_a_release_with_another_set_id_is_refused_and_the_snapshot_stays_readable() {
+    let _serial = serialised();
+    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
+    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let other = "{00000000-0000-0000-0000-000000000000}";
+    let refused = provider.release(other);
+    let from_snapshot = first_sector(&mut device);
+    let path = device.info().name.clone();
+    let still_opens = std::fs::File::open(&path).is_ok();
+    drop(device);
+    let released = provider.release(&id);
+    assert_ne!(id, other);
+    assert!(
+        matches!(refused, Err(SnapshotError::ReleaseFailed(_))),
+        "{refused:?}"
+    );
+    assert!(still_opens);
+    assert!(from_snapshot.iter().any(|byte| *byte != 0));
+    released.expect("release the held set");
+}

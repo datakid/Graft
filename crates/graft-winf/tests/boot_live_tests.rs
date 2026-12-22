@@ -3,6 +3,7 @@
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
 use graft_engine::boot::{BootError, BootWriter};
+use graft_winf::bcd::parse_enum_all;
 use graft_winf::WinBootWriter;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -357,4 +358,80 @@ fn w_boot_06_install_without_a_readable_source_store_is_refused_before_bcdboot_r
         "{outcome:?}"
     );
     assert!(!esp.file(r"EFI\Microsoft\Boot\bootmgfw.efi").exists());
+}
+
+fn windows_loader_identifier(store: &str) -> String {
+    let listing = tool(
+        &system32("bcdedit.exe"),
+        &["/store", store, "/enum", "all", "/v"],
+    );
+    parse_enum_all(&listing)
+        .iter()
+        .find(|entry| entry.is_windows_loader())
+        .and_then(|entry| entry.value("identifier"))
+        .expect("a Windows loader in the store")
+        .to_string()
+}
+
+fn store_of(esp: &Esp) -> String {
+    esp.file(r"EFI\Microsoft\Boot\BCD").display().to_string()
+}
+
+#[test]
+fn w_boot_08_a_failing_bcdboot_is_an_install_error_naming_its_exit_code() {
+    let _serial = serialised();
+    let esp = Esp::create("w_boot_08");
+    let source = SourceBcd::new("w_boot_08");
+    let mut writer = WinBootWriter::new(&esp.root(), &esp.root(), &source.0).expect("writer");
+    assert!(!esp.file("Windows").exists());
+    let outcome = writer.install_boot_files(&plan());
+    let Err(BootError::Install(message)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let code = message
+        .strip_prefix("bcdboot exited with ")
+        .and_then(|rest| rest.split_once(':'))
+        .and_then(|(code, _)| code.parse::<i32>().ok());
+    assert!(code.is_some_and(|code| code != 0), "{message}");
+}
+
+#[test]
+fn w_boot_09_an_empty_boot_manager_is_not_a_loader() {
+    let _serial = serialised();
+    let (esp, _source, mut writer) = installed("w_boot_09");
+    std::fs::write(esp.file(r"EFI\Microsoft\Boot\bootmgfw.efi"), b"").expect("truncate");
+    let read_back = writer.read_back().expect("read_back");
+    assert!(!read_back.loader_present);
+}
+
+#[test]
+fn w_boot_10_a_store_without_a_windows_loader_reads_back_with_none() {
+    let _serial = serialised();
+    let (esp, _source, mut writer) = installed("w_boot_10_none");
+    let store = store_of(&esp);
+    let loader = windows_loader_identifier(&store);
+    tool(
+        &system32("bcdedit.exe"),
+        &["/store", &store, "/delete", &loader, "/f"],
+    );
+    let read_back = writer.read_back().expect("read_back");
+    assert_eq!(read_back.windows_entry_count, 0);
+    assert!(read_back.device_disk_guid.is_zero());
+    assert!(read_back.device_partition_guid.is_zero());
+}
+
+#[test]
+fn w_boot_10_a_store_with_a_second_windows_loader_reads_back_with_two() {
+    let _serial = serialised();
+    let (esp, _source, mut writer) = installed("w_boot_10_two");
+    let store = store_of(&esp);
+    let loader = windows_loader_identifier(&store);
+    tool(
+        &system32("bcdedit.exe"),
+        &["/store", &store, "/copy", &loader, "/d", "second"],
+    );
+    let read_back = writer.read_back().expect("read_back");
+    assert_eq!(read_back.windows_entry_count, 2);
+    assert!(read_back.device_disk_guid.is_zero());
+    assert!(read_back.device_partition_guid.is_zero());
 }
