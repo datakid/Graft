@@ -114,3 +114,7 @@ DONE: W13
 NOTE: W13 live-mutations run 50989878769 on winf/mut-w13: LS3 (w_snap_08), LB1 (w_boot_08), LB2 (w_boot_09), LB5 (w_boot_10) CAUGHT, LB3, LB4, LB6 to LB8, LS4, LS5 CAUGHT, LS1, LS2, LB9 EQUIVALENT. winf-live green in run 50989878779.
 REQUEST: lead: before W12, D-25 assumes the running store changes rarely during a run. Measured on windows-2022, the product's own bcdboot makes Windows rewrite it (3212 bytes, sequence number plus one, 179 keys and values identical, idle store unchanged, run 50987319822), so a byte digest around bcdboot can end a correct run as Failed. Suggest digesting keys and values only. Details on winf/w12-source-bcd, docs/swarm/winf.md.
 READY: winf/mut-w13 4b4efbc
+DONE: W12
+NOTE: W12 (D-26) run 51172846330 green on 2a56520 except vectors-gate, winf-live passes w_boot_07 and w_boot_11. New source_bcd.rs, SourceStore replaces the path in WinBootWriter::new, boot test harness moved to tests/boot_support for both live files. 17 mutants of canonical_bytes, all caught. The registry reader has no mutation run, and no live test can show a changed system store because nothing may write to it. live-mutations.json lines unchanged.
+REQUEST: lead: W12 enables windows-sys Win32_System_Registry, not in the SWARM-PLAN section 8 list, add it to the list or reject. ENGINE E8 part 2 passes SourceStore::System.
+READY: winf/w12-system-store 2a56520
