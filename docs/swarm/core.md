@@ -60,6 +60,8 @@ DONE: K20 CI run 50988570864 on d934d54, every job green except vectors-gate, ms
 READY: core/k20-read-file 2226c11 STACKED core/k19-mutation-audit
 DONE: K21 D-27 in new and encode, F1 and refusal_codes_documented tests; size limit, both line break characters, both call sites and all to any each fail a named test, clippy pinned green
 READY: core/k21-small-items defa2cb
+DONE: K22 three commits. D-28 as SourceFacts::non_ntfs_mounted_volume; Manifest::parse_resumable; LayoutPlan::parse_json with source_first_lba and source_last_lba in render_json and a new GraftError::PlanCorrupt. Every new test group was run against mutations of the code it covers, clippy pinned green, cargo check green on 1.77
+READY: core/k22-resume-inputs c71c094 STACKED core/k21-small-items
 
 ## K19 mutation audit
 
