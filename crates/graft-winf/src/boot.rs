@@ -6,6 +6,7 @@ use crate::disk::read_gpt_ids;
 use crate::enumerate::{enumerate_disk_facts, system_directory};
 use crate::error::WinError;
 use crate::parse::gpt_partition_id_at;
+use crate::source_bcd::read_source_bcd;
 use crate::vss_abi::snapshot_volume_root;
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
@@ -124,7 +125,7 @@ impl WinBootWriter {
 
 impl BootWriter for WinBootWriter {
     fn install_boot_files(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
-        let before = std::fs::read(&self.source_bcd).map_err(|error| {
+        let before = read_source_bcd(&self.source_bcd).map_err(|error| {
             BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
         })?;
         let arguments = bcdboot_arguments(&self.windows_root, &self.esp_root).ok_or_else(|| {
@@ -263,7 +264,7 @@ impl WinBootWriter {
                 "install_boot_files has not recorded the source BCD".to_string(),
             ));
         };
-        let after = std::fs::read(&self.source_bcd).map_err(|error| {
+        let after = read_source_bcd(&self.source_bcd).map_err(|error| {
             BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
         })?;
         Ok(&after == before)

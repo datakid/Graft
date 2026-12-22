@@ -46,6 +46,30 @@ pub fn bcdedit_bootmgr_arguments() -> Vec<String> {
     ]
 }
 
+pub fn split_store_path(path: &str) -> Option<(String, &str)> {
+    let (device, relative) = match path.strip_prefix(r"\\?\GLOBALROOT") {
+        Some(rest) => {
+            let rest = rest.strip_prefix(HARDDISK_VOLUME_PREFIX)?;
+            let (number, relative) = rest.split_once('\\')?;
+            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            (
+                format!(r"\\?\GLOBALROOT{HARDDISK_VOLUME_PREFIX}{number}"),
+                relative,
+            )
+        }
+        None => {
+            let (letter, relative) = path.split_once(r":\")?;
+            if letter.len() != 1 || !letter.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+                return None;
+            }
+            (format!(r"\\.\{letter}:"), relative)
+        }
+    };
+    (!relative.is_empty()).then_some((device, relative))
+}
+
 pub fn has_regf_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(REGF_SIGNATURE)
 }
@@ -53,23 +77,38 @@ pub fn has_regf_signature(bytes: &[u8]) -> bool {
 #[cfg(windows)]
 mod locate {
     use super::{
-        bcdedit_bootmgr_arguments, has_regf_signature, parse_boot_manager_device, store_path,
-        PROBE_BYTES,
+        bcdedit_bootmgr_arguments, has_regf_signature, parse_boot_manager_device, split_store_path,
+        store_path,
     };
     use crate::enumerate::system_directory;
     use crate::error::WinError;
-    use std::io::Read;
-    use std::path::PathBuf;
+    use crate::volume_file::{read_fat32_file, BlockSource};
+    use std::io::{Error, ErrorKind};
+    use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
 
     const API: &str = "locate_source_bcd";
     const ERROR_BAD_FORMAT: u32 = 11;
     const ERROR_INVALID_DATA: u32 = 13;
 
-    fn io_code(error: &std::io::Error) -> u32 {
+    fn io_code(error: &Error) -> u32 {
         error
             .raw_os_error()
             .map_or(ERROR_INVALID_DATA, |code| code as u32)
+    }
+
+    pub fn read_source_bcd(path: &Path) -> std::io::Result<Vec<u8>> {
+        let held = match std::fs::read(path) {
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => error,
+            other => return other,
+        };
+        let Some((device, relative)) = path.to_str().and_then(split_store_path) else {
+            return Err(held);
+        };
+        let volume = std::fs::File::open(device)?;
+        read_fat32_file(&mut BlockSource::new(volume), relative)
+            .map_err(|error| Error::new(ErrorKind::InvalidData, error.to_string()))
     }
 
     pub fn locate_source_bcd() -> Result<PathBuf, WinError> {
@@ -102,20 +141,10 @@ mod locate {
             )
         })?;
         let path = PathBuf::from(store_path(device));
-        let mut file = std::fs::File::open(&path)
-            .map_err(|error| WinError::new(API, io_code(&error), path.display().to_string()))?;
-        let mut head = vec![0u8; PROBE_BYTES];
-        let mut filled = 0;
-        while filled < head.len() {
-            let read = file
-                .read(&mut head[filled..])
-                .map_err(|error| WinError::new(API, io_code(&error), path.display().to_string()))?;
-            if read == 0 {
-                break;
-            }
-            filled += read;
-        }
-        if !has_regf_signature(&head[..filled]) {
+        let bytes = read_source_bcd(&path).map_err(|error| {
+            WinError::new(API, io_code(&error), format!("{}: {error}", path.display()))
+        })?;
+        if !has_regf_signature(&bytes) {
             return Err(WinError::new(
                 API,
                 ERROR_BAD_FORMAT,
@@ -127,4 +156,4 @@ mod locate {
 }
 
 #[cfg(windows)]
-pub use locate::locate_source_bcd;
+pub use locate::{locate_source_bcd, read_source_bcd};
