@@ -93,3 +93,4 @@ HANDOVER 2026-12-22 late (LEAD):
 - Open: CORE K21, K22, K23. ENGINE E21, E24, E26, E25, E27, E22, E23, E8. WINF W12, W16, W18, W14, W15, W17.
 - Order of merges: E24 with W14. E8 is last.
 - Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
+R60: all. The user has only a Linux machine for now. `real_layout` stays PENDING and blocks no job, do not ask for the dump again. Windows code is proven on the windows-2022 runners as before. The G11 hardware matrix still needs physical PCs before any release.
