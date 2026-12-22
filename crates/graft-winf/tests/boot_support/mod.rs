@@ -33,7 +33,7 @@ pub fn system32(name: &str) -> String {
     format!(r"{root}\System32\{name}")
 }
 
-fn try_tool(program: &str, arguments: &[&str]) -> Result<String, String> {
+pub fn try_tool(program: &str, arguments: &[&str]) -> Result<String, String> {
     let output = Command::new(program)
         .args(arguments)
         .output()

@@ -5,6 +5,7 @@ pub mod assemble;
 pub mod bcd;
 #[cfg(windows)]
 pub mod boot;
+pub mod destination;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
@@ -17,6 +18,8 @@ mod ffi;
 #[cfg(windows)]
 pub mod handle;
 pub mod liveness;
+#[cfg(windows)]
+mod mount;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;

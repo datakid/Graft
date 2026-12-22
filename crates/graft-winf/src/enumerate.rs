@@ -121,7 +121,7 @@ fn label_and_file_system(guid_path: &str) -> Result<(String, String), WinError> 
     ))
 }
 
-fn first_mount_point(guid_path: &str) -> Result<Option<String>, WinError> {
+pub(crate) fn mount_points(guid_path: &str) -> Result<Vec<String>, WinError> {
     let name = to_wide(&volume_root(guid_path));
     let mut capacity = PATH_NAMES_CHARS;
     for _ in 0..2 {
@@ -138,7 +138,7 @@ fn first_mount_point(guid_path: &str) -> Result<Option<String>, WinError> {
         if done != 0 {
             let names = parse_multi_sz(&buffer)
                 .map_err(|error| invalid("GetVolumePathNamesForVolumeNameW", error))?;
-            return Ok(names.into_iter().next());
+            return Ok(names);
         }
         let code = last_error();
         if code != ERROR_MORE_DATA || needed as usize <= capacity {
@@ -173,6 +173,16 @@ fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
     )
 }
 
+pub(crate) fn volume_layouts() -> Result<Vec<(String, Vec<VolumeExtent>)>, WinError> {
+    let mut layouts = Vec::new();
+    for path in enumerate_volume_paths()? {
+        if let Some(extents) = skip_volume_without_disk(volume_extents(&path))? {
+            layouts.push((path, extents));
+        }
+    }
+    Ok(layouts)
+}
+
 fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
     let Some(extents) = skip_volume_without_disk(volume_extents(guid_path))? else {
         return Ok(None);
@@ -186,7 +196,7 @@ fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
     let (label, fs) = information.unwrap_or_default();
     Ok(Some(VolumeRecord {
         guid_path: guid_path.to_string(),
-        mount_point: first_mount_point(guid_path)?,
+        mount_point: mount_points(guid_path)?.into_iter().next(),
         label,
         fs,
         encrypted: flags.encrypted,
