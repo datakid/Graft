@@ -37,7 +37,7 @@ pub use boot::WinBootWriter;
 #[cfg(all(windows, feature = "live-vhd"))]
 pub use device::open_destination_vhd;
 #[cfg(windows)]
-pub use device::{open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
+pub use device::{device_length, open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
 #[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
 #[cfg(windows)]
