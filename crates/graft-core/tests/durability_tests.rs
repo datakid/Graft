@@ -1057,3 +1057,59 @@ fn u_res_journal_detail_with_line_breaks_round_trips() {
         assert_eq!(parsed.entries()[0].detail, flat);
     }
 }
+
+#[test]
+fn u_res_resumable_manifest_drops_only_an_unterminated_line() {
+    let first = segment(1, 0, true).encode();
+    let second = segment(1, 4096, false).encode();
+    for cut in [1, second.len() / 2, second.len() - 1] {
+        let text = format!("{first}{}", &second[..cut]);
+        let manifest = Manifest::parse_resumable(&text).unwrap();
+        assert_eq!(manifest.records(), [segment(1, 0, true)]);
+        assert!(Manifest::parse(&text).is_err());
+    }
+    assert!(Manifest::parse_resumable(&first[..5])
+        .unwrap()
+        .records()
+        .is_empty());
+    assert!(Manifest::parse_resumable("").unwrap().records().is_empty());
+    assert_eq!(
+        Manifest::parse_resumable(&format!("{first}{second}"))
+            .unwrap()
+            .records()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn u_res_resumable_manifest_rejects_other_bad_lines() {
+    let good = segment(1, 0, true).encode();
+    for text in [
+        format!("bad\n{good}"),
+        format!("{good}bad\n"),
+        format!("{good}bad\n{}", &good[..3]),
+    ] {
+        assert!(matches!(
+            Manifest::parse_resumable(&text),
+            Err(GraftError::ManifestCorrupt(_))
+        ));
+    }
+}
+
+#[test]
+fn u_res_resumable_manifest_keeps_the_later_record() {
+    let text = [
+        segment(1, 0, false),
+        segment(2, 0, false),
+        segment(1, 0, true),
+    ]
+    .map(|record| record.encode())
+    .concat();
+    let manifest = Manifest::parse_resumable(&format!("\n{text}  \n")).unwrap();
+    assert_eq!(
+        manifest.records(),
+        [segment(1, 0, true), segment(2, 0, false)]
+    );
+    assert_eq!(Manifest::parse(&text).unwrap().records().len(), 3);
+}
