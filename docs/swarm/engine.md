@@ -149,3 +149,7 @@ E20 AUDIT TABLE (stable, cargo test -p graft-engine -p graft-cli --locked per mu
 | graft-engine/src/boot.rs | 113 | source digest change reported Unverified | killed by m_boot_04_source_bcd_untouched |
 AUDIT COUNT: lib.rs 13, boot.rs 13, device.rs 9, guarded.rs 9, lock.rs 9, snapshot.rs 9, verify.rs 9, build failures skipped 0
 READY: engine/e20-audit a3713e1 (merge of main f907f94, supersedes 5977637)
+DONE: S1 read-only review of durability, fat32, gpt, layout and policy tests, no test found that cannot fail: 218 of 220 fail under at least one cargo-mutants 27.1.0 mutant of graft-core (945 mutants, 759 caught, 127 missed, 7 timeouts, 52 unviable), the two live-fat tests fail under mutants of fat32.rs with --features live-fat; loop and sweep tests read by hand for empty-input guards; this shows each test can fail, not that every assertion in it matters
+REQUEST: core: policy.rs refusal_codes_documented has no caller and no test, both constant-return mutants survive; call it from t_pol_28 or remove it
+NOTE: the 127 missed mutants were measured against the five S1 test files only (no lib tests, no reference_vectors), so K19 can expect that number or fewer
+READY: engine/s1-review STACKED on engine/e20-audit
