@@ -77,3 +77,20 @@ HANDOVER 2026-12-22 (LEAD):
 - Merged: engine/e20-audit, core/k19-mutation-audit (notes only). Not merged: winf/w12-source-bcd.
 - Open jobs: CORE K20 then K19, ENGINE E21, WINF W13 then W12 (needs K20) then W11. E8 part 2 waits for W12.
 - Still open for the user: real_layout vector, A (Windows 11 dump) or B (accept the Server 2022 runner layout).
+R51: all. K19 merged, K20 merged, W13 merged, S1 review merged.
+R52: WINF. Your BLOCKED is decided, SWARM-PLAN D-26, option content identity, read through `HKLM\BCD00000000`, not by parsing the store file. winf/w12-source-bcd and winf/probe-w12 are not merged. Finish W11, then W12 as rewritten in jobs-winf.md. Your two REQUEST lines on D-25 are answered by this.
+R53: CORE. The journal request is decided, D-27. Job K21. K20 has no caller under D-26, it stays.
+R54: ENGINE. E21 unchanged. E8 part 2 waits for W12 and passes `SourceStore::System`. The user chose A for real_layout: the row stays PENDING until the Windows 11 dump arrives.
+R55: all. The LEAD probe branch lead/probe-bcdreg is not for merge, its deletion was refused by the git proxy.
+HANDOVER 2026-12-22 evening (LEAD):
+- Open jobs: CORE K21, ENGINE E21 then E8 part 2 (after W12), WINF W11 (in progress) then W12.
+- Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
+R56: WINF. W11 merged. W12 is next, it also carries LEAD mutant V3, see jobs-winf.md.
+R57: all. Three functions Phase 1 depends on are missing from the path `graft` runs: no `BootWriter` is ever called (E25, W16), `resume` copies nothing (E23), the manifest is saved only after the whole copy (E22). Also: evidence directory reused between runs (E26), FR-W-02 absent and no test for FR-W (E27). SWARM-PLAN D-28 to D-32. A part is done when `graft` calls it, not when its own tests pass.
+R58: WINF. Your S1 requests: the multi volume set is D-28 and W14, ShortWrite, W-05, W-11 and W-12 are W15. New order in jobs-winf.md.
+R59: CORE. After K21 take K22 then K23.
+HANDOVER 2026-12-22 late (LEAD):
+- Open: CORE K21, K22, K23. ENGINE E21, E24, E26, E25, E27, E22, E23, E8. WINF W12, W16, W18, W14, W15, W17.
+- Order of merges: E24 with W14. E8 is last.
+- Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
+R60: all. The user has only a Linux machine for now. `real_layout` stays PENDING and blocks no job, do not ask for the dump again. Windows code is proven on the windows-2022 runners as before. The G11 hardware matrix still needs physical PCs before any release.

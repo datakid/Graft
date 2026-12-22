@@ -1166,3 +1166,247 @@ fn u_pol_code_matrix_covers_every_code() {
         .count();
     assert_eq!(per_code, Code::ALL.len());
 }
+
+#[test]
+fn u_pol_error_text_is_exact() {
+    use graft_core::GraftError as E;
+    let text = |value: &str| value.to_string();
+    let cases = [
+        (
+            E::TooShort { needed: 2, got: 1 },
+            "buffer too short: needed 2, got 1",
+        ),
+        (E::BadSignature, "bad GPT signature"),
+        (
+            E::UnsupportedRevision(0x000A_000B),
+            "unsupported GPT revision 0x000A000B",
+        ),
+        (E::InvalidHeaderSize(1), "invalid GPT header size 1"),
+        (
+            E::HeaderCrc {
+                stored: 10,
+                computed: 11,
+            },
+            "GPT header CRC mismatch: stored 0000000A, computed 0000000B",
+        ),
+        (
+            E::EntriesCrc {
+                stored: 10,
+                computed: 11,
+            },
+            "GPT entry array CRC mismatch: stored 0000000A, computed 0000000B",
+        ),
+        (
+            E::InvalidBounds {
+                first_usable: 1,
+                last_usable: 2,
+            },
+            "invalid GPT bounds: first usable 1, last usable 2",
+        ),
+        (
+            E::BackupMismatch {
+                expected: 1,
+                found: 2,
+            },
+            "backup GPT mismatch: expected 1, found 2",
+        ),
+        (
+            E::NameTooLong(37),
+            "partition name too long: 37 UTF-16 units",
+        ),
+        (E::EntrySizeUnsupported(1), "unsupported GPT entry size 1"),
+        (E::EntryCountUnsupported(1), "unsupported GPT entry count 1"),
+        (
+            E::Unaligned {
+                requested: 1,
+                alignment: 2,
+            },
+            "unaligned request: 1 against 2",
+        ),
+        (
+            E::OutOfPlan { offset: 1, len: 2 },
+            "write outside confirmed plan at 1 length 2",
+        ),
+        (
+            E::SourceExtent { offset: 1, len: 2 },
+            "write overlaps source extent at 1 length 2",
+        ),
+        (
+            E::ShortWrite {
+                wanted: 2,
+                wrote: 1,
+            },
+            "short write: wanted 2, wrote 1",
+        ),
+        (
+            E::ShortRead { wanted: 2, got: 1 },
+            "short read: wanted 2, got 1",
+        ),
+        (E::EmptyPartition { index: 1 }, "partition 1 is empty"),
+        (
+            E::PartitionsOverlap {
+                first: 1,
+                second: 2,
+            },
+            "partitions 1 and 2 overlap",
+        ),
+        (
+            E::PartitionsUnordered {
+                previous: 1,
+                current: 2,
+            },
+            "partition order invalid: 1 then 2",
+        ),
+        (
+            E::InsufficientCapacity {
+                required: 2,
+                available: 1,
+            },
+            "insufficient capacity: required 2, available 1",
+        ),
+        (
+            E::OutOfBounds {
+                partition: 1,
+                last_lba: 3,
+                last_usable: 2,
+            },
+            "partition 1 ends at LBA 3 beyond usable 2",
+        ),
+        (
+            E::SectorSizeMismatch {
+                source: 512,
+                destination: 4096,
+            },
+            "sector size mismatch: source 512, destination 4096",
+        ),
+        (E::SectorSizeUnsupported(1), "unsupported sector size 1"),
+        (E::JournalCorrupt(text("d")), "journal corrupt: d"),
+        (E::ManifestCorrupt(text("d")), "manifest corrupt: d"),
+        (E::Fat32Corrupt(text("d")), "fat32 corrupt: d"),
+        (E::InvalidName, "gpt entry name is not valid UTF-16"),
+        (
+            E::DestinationChanged {
+                expected: text("a"),
+                found: text("b"),
+            },
+            "destination changed: expected serial a, found b",
+        ),
+        (
+            E::DestinationTableMismatch(text("d")),
+            "destination table mismatch: d",
+        ),
+        (
+            E::SegmentMismatch {
+                offset: 1,
+                len: 2,
+                source_digest: text("a"),
+                destination_digest: text("b"),
+            },
+            "segment mismatch at 1 length 2: source a, destination b",
+        ),
+        (E::Io(text("d")), "io error: d"),
+        (
+            E::Refused(vec![text("R01"), text("R02")]),
+            "refused: R01, R02",
+        ),
+        (E::Aborted(text("d")), "aborted: d"),
+        (E::VerificationFailed(text("d")), "verification failed: d"),
+        (
+            E::BootConfigUnverified(text("d")),
+            "boot configuration unverified: d",
+        ),
+        (E::LockHeld(text("d")), "run lock held: d"),
+    ];
+    for (error, expected) in cases {
+        assert_eq!(error.to_string(), expected);
+    }
+}
+
+fn source_partition(kind: PartitionKind) -> SourcePartition {
+    SourcePartition {
+        index: 3,
+        kind,
+        type_guid: BASIC_DATA_TYPE,
+        unique_guid: BASIC_DATA_TYPE,
+        first_lba: 2048,
+        last_lba: 2048,
+        attributes: 0,
+        name: String::new(),
+        fs: String::new(),
+        used_bytes: 0,
+    }
+}
+
+#[test]
+fn u_pol_partition_helpers_boundaries() {
+    let mut partition = source_partition(PartitionKind::Basic);
+    assert_eq!(partition.sector_len(), 1);
+    partition.attributes = 1 << 63;
+    assert!(partition.has_required_attribute());
+    partition.attributes = !(1 << 63);
+    assert!(!partition.has_required_attribute());
+}
+
+#[test]
+fn u_pol_partition_classification_and_labels() {
+    for (guid, kind, label) in [
+        (ESP_TYPE, PartitionKind::Esp, "ESP"),
+        (MSR_TYPE, PartitionKind::Msr, "MSR"),
+        (WINRE_TYPE, PartitionKind::WinRe, "WinRE"),
+        (BASIC_DATA_TYPE, PartitionKind::Windows, "Windows"),
+    ] {
+        assert_eq!(SourcePartition::classify(&guid), kind);
+        assert_eq!(kind.as_str(), label);
+    }
+    assert_eq!(PartitionKind::Basic.as_str(), "Basic");
+    assert_eq!(PartitionKind::LdmMeta.as_str(), "LDM");
+    assert_eq!(PartitionKind::Other.as_str(), "Other");
+}
+
+#[test]
+fn u_pol_reclassify_needs_index_and_basic_kind() {
+    for (index, kind, expected) in [
+        (3, PartitionKind::Basic, PartitionKind::Windows),
+        (4, PartitionKind::Basic, PartitionKind::Basic),
+        (3, PartitionKind::Other, PartitionKind::Other),
+    ] {
+        let mut partition = source_partition(kind);
+        partition.reclassify_as_windows(index);
+        assert_eq!(partition.kind, expected);
+    }
+}
+
+#[test]
+fn u_pol_disk_description_is_exact() {
+    for (bus, label) in [
+        (BusType::Nvme, "NVMe"),
+        (BusType::Sata, "SATA"),
+        (BusType::Usb, "USB"),
+        (BusType::Raid, "RAID"),
+        (BusType::Virtual, "Virtual"),
+        (BusType::Other, "Other"),
+    ] {
+        assert_eq!(bus.as_str(), label);
+    }
+    let disk = DiskFacts {
+        index: 2,
+        model: "M".to_string(),
+        serial: String::new(),
+        bus: BusType::Nvme,
+        capacity_bytes: 500_107_862_016,
+        sector_size: 512,
+        partition_style: PartitionStyle::Gpt,
+        removable: false,
+        read_only: false,
+        dynamic: false,
+        storage_spaces: false,
+        system_flag: false,
+        boot_flag: false,
+        smart_flagged: false,
+        volumes: Vec::new(),
+    };
+    assert_eq!(
+        disk.describe(),
+        "disk 2 · M · NVMe · 500 GB · 512 B sectors · serial <unknown>"
+    );
+}

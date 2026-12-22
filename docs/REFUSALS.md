@@ -34,7 +34,7 @@ override that converts a refusal into a proceed.
 | R17 | Evidence on a target disk | Evidence directory resolves to the source or destination disk | Choose a folder on a third device | T-POL-20 |
 | R18 | Destination identity changed | Destination serial differs from the serial captured at discovery | Re-plan from scratch | T-POL-21, T-POL-26 |
 | R19 | Another run active | A live lock is held by another instance | Wait, or resolve the stale lock deliberately | T-POL-22 |
-| R20 | Source not NTFS | A Windows partition reports a non-NTFS filesystem | Unsupported installation | T-POL-23 |
+| R20 | Source not NTFS | A Windows partition, or any other mounted volume on the source disk except the ESP, reports a non-NTFS filesystem | Unsupported installation, or remove the drive letter from that volume | T-POL-23 |
 
 ## Warnings
 

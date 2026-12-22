@@ -110,3 +110,69 @@ READY: winf/w7-bootwriter 381f8f5 fix after first CI run, supersedes the earlier
 NOTE: W7 CI evidence, run 50895724514 on winf/w7-bootwriter 9834932, all jobs green except vectors-gate, w_boot_01 to w_boot_06 (ten tests) pass on windows-2022 in winf-live, bcd_tests 32 pass. The assumptions listed in the earlier W7 NOTE held for this runner, the cause of the letter failure is still unproven, the retry loop made it irrelevant.
 NOTE: R44 answered. Item 1 (do not partition in diskpart) is not applied: the failing log of run 50894983610 shows diskpart convert gpt, create partition efi and format fs=fat32 all succeeded ("successfully formatted the volume"), only assign letter=T failed with "The specified drive letter is not free to be assigned", and run 50895724514 passes all ten w_boot tests with the diskpart partitioning kept. Item 2 is applied: a failed tool call now puts stdout and stderr on one line joined by " | ". Item 3 holds: Esp has a Drop that releases the letter and detaches on every path.
 READY: winf/w7-bootwriter 1c14eb8 after R44, run 50895724514 was green on the previous sha, supersedes the earlier sha
+DONE: W13
+NOTE: W13 live-mutations run 50989878769 on winf/mut-w13: LS3 (w_snap_08), LB1 (w_boot_08), LB2 (w_boot_09), LB5 (w_boot_10) CAUGHT, LB3, LB4, LB6 to LB8, LS4, LS5 CAUGHT, LS1, LS2, LB9 EQUIVALENT. winf-live green in run 50989878779.
+REQUEST: lead: before W12, D-25 assumes the running store changes rarely during a run. Measured on windows-2022, the product's own bcdboot makes Windows rewrite it (3212 bytes, sequence number plus one, 179 keys and values identical, idle store unchanged, run 50987319822), so a byte digest around bcdboot can end a correct run as Failed. Suggest digesting keys and values only. Details on winf/w12-source-bcd, docs/swarm/winf.md.
+READY: winf/mut-w13 4b4efbc
+DONE: W11
+NOTE: W11 live run 51101491911 green on 7981776: w_snap_06 passes, w_snap_07 passes, the shadow device answers the length query with the volume's length, so the fallback in open_snapshot is not the path in use. device_length added to device.rs, no new unsafe.
+
+| File | Mutants | Caught at first | Survivors, now caught by |
+|---|---|---|---|
+| vss_abi.rs | 15: guid order, part count, hex check, part length, closing brace, writer state range x2, async query and timeout, volume root x4, hresult padding, volume device path | 13 | no hex check, missing closing brace: u_vss_guid_parse_rejects_malformed_text |
+| align.rs | 12: zero sector, power of two, min, max, zero length x2, remainder, sector count, round up, overflow, buffer alignment, is_empty | 12 | none |
+| liveness.rs | 11: the three open error codes, exit code, STILL_ACTIVE, filetime shift and halves, hex case and padding, system pid, error context | 11 | none |
+| parse.rs | 30: descriptor strings and size, flags, geometry, partition style, layout count, entry number, disk id, LDM, predict failure, extents, wide and multi strings, drive root, storage spaces, BitLocker, bus types, SMART codes | 26 | removable and predict failure byte 2: u_parse_any_nonzero_removable_or_predict_failure_byte_counts_as_set; 1024 partitions: u_parse_layout_accepts_exactly_the_largest_partition_count; entry number offset: u_parse_layout_entry_number_is_read_at_byte_24 |
+
+STACKED: winf/w11-snapshot-tests on winf/mut-w13
+READY: winf/w11-snapshot-tests 7981776
+
+S1: WINF-CONTRACT clause, W job, test id. Supersedes the table on winf/standby-docs. `w_` and live `u_` tests run in winf-live.
+
+| Clause | Job | Test id |
+|---|---|---|
+| 2 info, drive serial | W3, W4 | u_enum_01, u_io_the_vhd_reports_no_serial_and_production_open_refuses_every_serial |
+| 2 read_at exact length | W4 | u_io_01, u_io_02 |
+| 2 write_at partial is ShortWrite | W4 | gap |
+| 2 flush | W4 | u_io_04 |
+| 2 sector size and capacity | W3 | u_enum_01, u_parse_geometry_*, u_parse_length_info_* |
+| 2.1 Win32 calls, 4096 alignment | W1, W4 | u_align_*, u_io_01 |
+| 3 source GENERIC_READ only | W4 | u_src_source_reports_read_only_and_refuses_writes_without_touching_the_device |
+| 3 never exclusive | W4 | gap, share flags only |
+| 3 read through the snapshot | W6 | w_snap_01, w_snap_02, w_snap_06 |
+| 3 release on every path | W1 | u_handle_* |
+| 4 set covers every copied volume | W6 | gap, one volume per provider |
+| 4 refuse on failed creation | W6 | w_snap_05 |
+| 4 refuse on writer failure | W6 | u_vss_writer_state_*, no live failing writer |
+| 4 timeout | W6 | u_vss_async_outcome_* |
+| 4 release in Drop and explicitly | W6, W13 | w_snap_03, w_snap_08 |
+| 4 no drive letter | W6 | gap, by construction |
+| 5 index, model, serial, bus, capacity, sector, style, removable, dynamic | W3 | u_parse_*, u_enum_01, u_enum_05 |
+| 5 read only disk, 4Kn disk, USB disk | W3 | gap, no test disk |
+| 5 system and boot flags, volumes | W3b | u_assemble_*, u_facts_01 to u_facts_06 |
+| 5 page file, hibernation | W3b | u_probe_*, u_flags_01 to u_flags_04 |
+| 5 encryption | W3b | u_parse_bitlocker_*, u_flags_01 |
+| 6 bootmgfw.efi and BCD on destination ESP | W7 | w_boot_01, w_boot_06, w_boot_08, w_boot_09 |
+| 6 BCD names destination disk and volume | W7 | w_boot_02, w_boot_03, w_boot_10 |
+| 6 bootx64.efi equals bootmgfw.efi | W7 | w_boot_01 |
+| 6 source BCD byte identical | W7, W12 | w_boot_04 file source only, running store open |
+| 6 unverified is never PASS | W7 | w_boot_05 |
+| 7 Administrators, SeManageVolumePrivilege | W2 | u_priv_*, w_priv_01 |
+| 7 SeBackup, SeRestore | none | not used |
+| 7 no mid-run drop, no service or task | none | gap |
+| 8 W-01 | W3 | u_enum_01, against diskpart not Get-Disk, one machine |
+| 8 W-02 | W4 | u_io_01 512 only, 4096 dropped by D-14 |
+| 8 W-03, W-04 | W4 | u_io_02, u_io_03 |
+| 8 W-05 | W4 | gap |
+| 8 W-06 | W4 | u_io_01 |
+| 8 W-07 | W4b | w_io_05 |
+| 8 W-08 | W4 | u_src_source_* |
+| 8 W-09 | W6 | w_snap_01 to w_snap_04 |
+| 8 W-10 | W5 | u_lock_01 to u_lock_03 |
+| 8 W-11, W-12 | none | gap |
+
+REQUEST: lead: contract 4 asks for a set covering every copied volume, `SnapshotProvider::create` returns one device and WinSnapshotProvider snapshots one volume. Accept in the contract or give ENGINE and WINF a job.
+REQUEST: lead: no test for 2 ShortWrite and W-05 (needs the transfer accounting as a pure function), W-11 leaked handles, W-12 nothing persists. Give a job or mark accepted.
+DONE: S1
+STACKED: winf/s1-contract-table on winf/w11-snapshot-tests
+READY: winf/s1-contract-table f10dcfe notes only, S1

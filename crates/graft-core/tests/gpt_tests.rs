@@ -819,3 +819,160 @@ fn u_sweep_gpt_table_parse_vectors() {
     );
     assert!(accepted >= 1, "the unmodified vector must be accepted");
 }
+
+#[test]
+fn u_gpt_guid_derive_matches_independent_blake3() {
+    assert_eq!(
+        Guid::derive(&[7u8; 32], 0x0102_0304).to_upper_string(),
+        "DA6CDE01-9526-8FC8-B3D3-45795F89F82B"
+    );
+}
+
+#[test]
+fn u_gpt_crc32_continue_matches_one_pass() {
+    let data = b"123456789";
+    for split in 0..=data.len() {
+        let (head, tail) = data.split_at(split);
+        assert_eq!(
+            graft_core::crc32::crc32_continue(crc32(head), tail),
+            0xCBF4_3926
+        );
+    }
+}
+
+#[test]
+fn u_gpt_header_size_may_fill_the_sector() {
+    let mut header = build_header(0);
+    header.header_size = 512;
+    let bytes = header.encode(512).unwrap();
+    assert_eq!(GptHeader::parse(&bytes).unwrap().header_size, 512);
+}
+
+#[test]
+fn u_gpt_header_keeps_the_reserved_field() {
+    let mut header = build_header(0);
+    header.reserved = 0x1122_3344;
+    let bytes = header.encode(512).unwrap();
+    assert_eq!(GptHeader::parse(&bytes).unwrap().reserved, 0x1122_3344);
+}
+
+#[test]
+fn u_gpt_header_accepts_one_usable_sector() {
+    let mut header = build_header(0);
+    header.last_usable_lba = header.first_usable_lba;
+    let bytes = header.encode(512).unwrap();
+    let parsed = GptHeader::parse(&bytes).unwrap();
+    assert_eq!(parsed.first_usable_lba, parsed.last_usable_lba);
+}
+
+#[test]
+fn u_gpt_entry_name_keeps_trailing_space() {
+    let mut entry = sample_entries().remove(0);
+    entry.name = "data ".to_string();
+    assert_eq!(GptEntry::decode(&entry.encode()).unwrap(), entry);
+}
+
+#[test]
+fn u_gpt_decode_entries_reads_the_last_slot() {
+    let mut entries = vec![GptEntry::unused(); 128];
+    entries[127] = sample_entries().remove(0);
+    let decoded = GptTable::decode_entries(&GptTable::encode_entries(&entries)).unwrap();
+    assert_eq!(decoded, entries);
+}
+
+#[test]
+fn u_gpt_table_parse_ignores_bytes_past_the_array() {
+    let entries = sample_entries();
+    let mut array = GptTable::encode_entries(&entries);
+    let header = build_header(crc32(&array)).encode(512).unwrap();
+    array.extend_from_slice(&[0xAA; 512]);
+    assert_eq!(GptTable::parse(&header, &array).unwrap().entries.len(), 128);
+}
+
+#[test]
+fn u_gpt_table_encode_rejects_other_array_sizes() {
+    for count in [64, 256] {
+        let mut header = build_header(0);
+        header.entry_count = count;
+        let table = GptTable {
+            header,
+            entries: sample_entries(),
+        };
+        assert_eq!(
+            table.encode(512),
+            Err(GraftError::EntryCountUnsupported(count))
+        );
+    }
+}
+
+#[test]
+fn u_gpt_backup_relationship_names_the_wrong_field() {
+    let table = |current_lba, backup_lba| {
+        let mut header = build_header(0);
+        header.current_lba = current_lba;
+        header.backup_lba = backup_lba;
+        header.first_usable_lba = 34;
+        header.last_usable_lba = 966;
+        GptTable {
+            header,
+            entries: Vec::new(),
+        }
+    };
+    for (current, backup) in [(0, 999), (999, 2), (999, 0)] {
+        assert_eq!(
+            table(current, backup).verify_backup_relationship(1000),
+            Err(GraftError::BackupMismatch {
+                expected: 1,
+                found: backup,
+            })
+        );
+    }
+    assert_eq!(table(999, 1).verify_backup_relationship(1000), Ok(()));
+}
+
+#[test]
+fn u_gpt_mbr_parse_reads_every_field_of_every_entry() {
+    let mut sector = [0u8; 512];
+    for index in 0..4usize {
+        let at = 446 + index * 16;
+        let id = index as u32 + 1;
+        sector[at] = 0x80;
+        sector[at + 4] = 0x07;
+        sector[at + 8..at + 12].copy_from_slice(&(0x0102_0300 + id).to_le_bytes());
+        sector[at + 12..at + 16].copy_from_slice(&(0x0506_0700 + id).to_le_bytes());
+    }
+    sector[440..444].copy_from_slice(&0xDEE8_EAB5u32.to_le_bytes());
+    sector[510] = 0x55;
+    sector[511] = 0xAA;
+    let mbr = Mbr::parse(&sector).unwrap();
+    assert_eq!(mbr.disk_signature, 0xDEE8_EAB5);
+    assert_eq!(mbr.used_count(), 4);
+    for (id, entry) in (1u32..).zip(mbr.entries) {
+        assert_eq!(entry.boot_indicator, 0x80);
+        assert_eq!(entry.partition_type, 0x07);
+        assert_eq!(entry.start_lba, 0x0102_0300 + id);
+        assert_eq!(entry.sector_count, 0x0506_0700 + id);
+    }
+}
+
+#[test]
+fn u_gpt_mbr_extended_types() {
+    for partition_type in 0..=u8::MAX {
+        let mut mbr = Mbr::parse(&Mbr::build_protective()).unwrap();
+        mbr.entries[2].partition_type = partition_type;
+        let extended = [0x05, 0x0F, 0x85].contains(&partition_type);
+        assert_eq!(mbr.has_extended(), extended, "{partition_type:#04x}");
+    }
+}
+
+#[test]
+fn u_gpt_protective_mbr_entry_bytes_are_exact() {
+    let mut expected = vec![0u8; 512];
+    expected[446..462].copy_from_slice(&[
+        0x00, 0x00, 0x02, 0x00, 0xEE, 0xFF, 0xFF, 0xFF, 0x01, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
+        0xFF,
+    ]);
+    expected[510] = 0x55;
+    expected[511] = 0xAA;
+    assert_eq!(Mbr::build_protective(), expected);
+}

@@ -52,10 +52,16 @@ READY: core/k17-planner-sweep 9923307 STACKED core/k16-mbr-arg STACKED core/k15-
 REQUEST: lead: K18 named tests/reference_vectors.rs, which is not in the core ownership list (R3). The loader and the six u_real_runner_layout tests are in tests/layout_tests.rs, reference_vectors.rs is untouched. Move them if you want them next to the other vectors.
 DONE: K18 six u_real_runner_layout tests on the runner disk layout, each fails under a mutation (CRC polynomial, backup entries LBA, entry type GUID offset, reserved sectors, protective size, last usable LBA)
 READY: core/k18-real-layout ece306f
+REQUEST: lead: JournalEntry::encode writes detail unescaped, so a newline in a detail gives a journal that parse rejects. Not a K19 change and no caller was checked for it, need decision.
+DONE: K19 194 mutants, 190 killed by a named test, 4 equivalent with a proof below, none open
+READY: core/k19-mutation-audit 8941b5a
+DONE: K20 graft_core::fat32::read_file, u_fat_read_file_* tests, 21 mutants on the new code all fail a named test, clippy pinned green, cargo check green on 1.77. No lib.rs re-export, find_path has none. Every refusal is Fat32Corrupt so no new GraftError variant. A chain longer than the size is accepted and its whole length is validated.
+DONE: K20 CI run 50988570864 on d934d54, every job green except vectors-gate, msrv and clippy stable included
+READY: core/k20-read-file 2226c11 STACKED core/k19-mutation-audit
 
-## K19 mutation audit, partial (stopped by LEAD request)
+## K19 mutation audit
 
-Files done: verdict.rs, progress.rs, crc32.rs, error.rs, guid.rs, facts.rs. Not yet run: journal.rs (J1-J20 written), manifest.rs (M1-M19 written), gpt.rs (T1-T32 written), mbr.rs (B1-B20 written). Scripts are not committed (K19 rule). They are in /home/claude/audit-scratch/ outside the repo, with results.tsv.
+Each mutant ran alone against `cargo test -p graft-core --locked --no-fail-fast`. vector_gate_complete fails without any mutation and is not counted. Scripts are outside the repo. The J, M, T and B batches were rewritten, the first lists did not survive the change of session.
 
 | id | file | line | mutation | result |
 |---|---|---|---|---|
@@ -65,19 +71,19 @@ Files done: verdict.rs, progress.rs, crc32.rs, error.rs, guid.rs, facts.rs. Not 
 | V4 | src/verdict.rs | 109 | failed check negated | KILLED u_verdict_not_run_boot_is_incomplete,u_verdict_pass_requires_everything,u_verdict_unverified_boot_is_incomplete |
 | V5 | src/verdict.rs | 63 | fail exit code | KILLED u_verdict_pass_requires_everything |
 | V6 | src/verdict.rs | 65 | aborted exit code | KILLED u_verdict_no_boot_checks_incomplete,u_verdict_refused_exit_code,u_verdict_unverified_segments_abort |
-| V7 | src/verdict.rs | 36 | required_for_pass wrong variant | SURVIVED |
-| V8 | src/verdict.rs | 128 | and to or | SURVIVED |
-| V9 | src/verdict.rs | 130 | all to any | SURVIVED |
-| V10 | src/verdict.rs | 170 | first mismatch becomes last | SURVIVED |
+| V7 | src/verdict.rs | 36 | required_for_pass wrong variant | KILLED u_verdict_required_check_is_the_bcd_reference |
+| V8 | src/verdict.rs | 128 | and to or | KILLED u_verdict_both_proofs_are_needed |
+| V9 | src/verdict.rs | 130 | all to any | EQUIVALENT: Failed, Unverified and NotRun have returned before line 128, the other variants are all satisfied, and proven_destination implies a non-empty list, so any and all are both true. |
+| V10 | src/verdict.rs | 170 | first mismatch becomes last | KILLED u_verdict_text_shows_details_and_the_first_mismatch |
 | V11 | src/verdict.rs | 30 | BootEntryWritten not satisfied | KILLED u_verdict_pass_requires_everything |
-| V12 | src/verdict.rs | 163 | detail empty negated | SURVIVED |
+| V12 | src/verdict.rs | 163 | detail empty negated | KILLED u_verdict_text_shows_details_and_the_first_mismatch |
 | V13 | src/verdict.rs | 64 | refused exit code | KILLED u_verdict_refused_exit_code |
 | V14 | src/verdict.rs | 70 | incomplete counted as success | KILLED u_verdict_refused_exit_code |
-| V15 | src/verdict.rs | 116 | NotRun dropped from incomplete | SURVIVED |
+| V15 | src/verdict.rs | 116 | NotRun dropped from incomplete | EQUIVALENT: a NotRun entry that passes line 116 is unsatisfied at line 130, so the result is still Incomplete. |
 | P1 | src/progress.rs | 40 | write fraction zero total negated | KILLED u_progress_bar_width_respected,u_progress_fractions |
 | P2 | src/progress.rs | 47 | verify fraction zero total negated | KILLED u_progress_verify_fraction_preferred |
 | P3 | src/progress.rs | 28 | written not capped at total | KILLED u_progress_fractions |
-| P4 | src/progress.rs | 33 | verified not capped at total | SURVIVED |
+| P4 | src/progress.rs | 33 | verified not capped at total | KILLED u_progress_verified_is_capped_at_total |
 | P5 | src/progress.rs | 54 | elapsed operands swapped | KILLED u_progress_rate_and_eta |
 | P6 | src/progress.rs | 59 | rate zero guard constant | KILLED u_progress_zero_elapsed_no_division_error |
 | P7 | src/progress.rs | 62 | rate millis factor | KILLED u_progress_rate_and_eta |
@@ -85,39 +91,39 @@ Files done: verdict.rs, progress.rs, crc32.rs, error.rs, guid.rs, facts.rs. Not 
 | P9 | src/progress.rs | 71 | eta zero rate guard | KILLED u_progress_zero_elapsed_no_division_error |
 | P10 | src/progress.rs | 74 | eta factor | KILLED u_progress_rate_and_eta |
 | P11 | src/progress.rs | 78 | bar always verify fraction | KILLED u_progress_bar_width_respected |
-| P12 | src/progress.rs | 83 | bar round to floor | SURVIVED |
+| P12 | src/progress.rs | 83 | bar round to floor | KILLED u_progress_bar_rounds_to_nearest |
 | P13 | src/progress.rs | 86 | bar fill boundary | KILLED u_progress_bar_width_respected,u_progress_verify_fraction_preferred |
 | P14 | src/progress.rs | 109 | format_bytes 1024 boundary | KILLED u_progress_format_bytes |
 | P15 | src/progress.rs | 114 | format_bytes unit boundary | KILLED u_progress_format_bytes |
 | P16 | src/progress.rs | 128 | format_duration minutes boundary | KILLED u_progress_format_duration |
 | P17 | src/progress.rs | 124 | minutes modulus | KILLED u_progress_format_duration |
-| P18 | src/progress.rs | 100 | summary MiB divisor | SURVIVED |
+| P18 | src/progress.rs | 100 | summary MiB divisor | KILLED u_progress_summary_rate_is_in_mebibytes |
 | P19 | src/progress.rs | 126 | hours branch dead | KILLED u_progress_format_duration |
 | C1 | src/crc32.rs | 9 | polynomial | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
 | C2 | src/crc32.rs | 8 | table branch negated | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
 | C3 | src/crc32.rs | 7 | table bit loop | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
 | C4 | src/crc32.rs | 24 | crc init | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
 | C5 | src/crc32.rs | 29 | crc final xor dropped | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
-| C6 | src/crc32.rs | 33 | continue init xor dropped | SURVIVED |
+| C6 | src/crc32.rs | 33 | continue init xor dropped | KILLED u_gpt_crc32_continue_matches_one_pass |
 | C7 | src/crc32.rs | 4 | table last entry missing | KILLED u_real_runner_layout_backup_header_mirrors_the_primary,u_real_runner_layout_entry_type_guids_classify,u_real_runner_layout_primary_header_and_entries_parse_with_both_crcs (+3) |
 | C8 | src/crc32.rs | 27 | shift in crc32 | KILLED t_gpt_01_header_matches_windows_vector,u_gpt_crc32_reference_vectors,u_plan_4096_geometry_matches_sgdisk_vector (+11) |
 | C9 | src/crc32.rs | 26 | index mask | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_03_crc_rejects_every_single_bit_flip,u_gpt_crc32_reference_vectors (+12) |
-| C10 | src/crc32.rs | 38 | continue final xor dropped | SURVIVED |
-| C11 | src/crc32.rs | 36 | shift in continue | SURVIVED |
-| E1 | src/error.rs | 101 | BadSignature text | SURVIVED |
-| E2 | src/error.rs | 104 | HeaderCrc fields swapped | SURVIVED |
-| E3 | src/error.rs | 106 | InvalidBounds fields swapped | SURVIVED |
-| E4 | src/error.rs | 107 | BackupMismatch fields swapped | SURVIVED |
-| E5 | src/error.rs | 131 | Refused join separator | SURVIVED |
-| E6 | src/error.rs | 115 | ShortRead fields swapped | SURVIVED |
-| E7 | src/error.rs | 120 | OutOfBounds fields swapped | SURVIVED |
-| E8 | src/error.rs | 123 | JournalCorrupt prefix | SURVIVED |
-| E9 | src/error.rs | 121 | SectorSizeMismatch fields swapped | SURVIVED |
-| E10 | src/error.rs | 102 | revision hex case | SURVIVED |
-| E11 | src/error.rs | 105 | EntriesCrc text | SURVIVED |
-| E12 | src/error.rs | 119 | InsufficientCapacity fields swapped | SURVIVED |
-| E13 | src/error.rs | 135 | LockHeld text | SURVIVED |
-| E14 | src/error.rs | 129 | SegmentMismatch offset and len swapped | SURVIVED |
+| C10 | src/crc32.rs | 38 | continue final xor dropped | KILLED u_gpt_crc32_continue_matches_one_pass |
+| C11 | src/crc32.rs | 36 | shift in continue | KILLED u_gpt_crc32_continue_matches_one_pass |
+| E1 | src/error.rs | 101 | BadSignature text | KILLED u_pol_error_text_is_exact |
+| E2 | src/error.rs | 104 | HeaderCrc fields swapped | KILLED u_pol_error_text_is_exact |
+| E3 | src/error.rs | 106 | InvalidBounds fields swapped | KILLED u_pol_error_text_is_exact |
+| E4 | src/error.rs | 107 | BackupMismatch fields swapped | KILLED u_pol_error_text_is_exact |
+| E5 | src/error.rs | 131 | Refused join separator | KILLED u_pol_error_text_is_exact |
+| E6 | src/error.rs | 115 | ShortRead fields swapped | KILLED u_pol_error_text_is_exact |
+| E7 | src/error.rs | 120 | OutOfBounds fields swapped | KILLED u_pol_error_text_is_exact |
+| E8 | src/error.rs | 123 | JournalCorrupt prefix | KILLED u_pol_error_text_is_exact,u_res_exit_of_another_phase_is_rejected,u_res_reentering_completed_phase_is_named |
+| E9 | src/error.rs | 121 | SectorSizeMismatch fields swapped | KILLED u_pol_error_text_is_exact |
+| E10 | src/error.rs | 102 | revision hex case | KILLED u_pol_error_text_is_exact |
+| E11 | src/error.rs | 105 | EntriesCrc text | KILLED u_pol_error_text_is_exact |
+| E12 | src/error.rs | 119 | InsufficientCapacity fields swapped | KILLED u_pol_error_text_is_exact |
+| E13 | src/error.rs | 135 | LockHeld text | KILLED u_pol_error_text_is_exact |
+| E14 | src/error.rs | 129 | SegmentMismatch offset and len swapped | KILLED u_pol_error_text_is_exact |
 | G1 | src/guid.rs | 16 | group count | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_02_header_roundtrip_4096,t_gpt_03_crc_rejects_every_single_bit_flip (+50) |
 | G2 | src/guid.rs | 19 | last group length | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_02_header_roundtrip_4096,t_gpt_03_crc_rejects_every_single_bit_flip (+50) |
 | G3 | src/guid.rs | 42 | from_canonical second field order | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_11_guid_wire_order,t_gpt_12_guid_text_parity (+4) |
@@ -127,13 +133,13 @@ Files done: verdict.rs, progress.rs, crc32.rs, error.rs, guid.rs, facts.rs. Not 
 | G7 | src/guid.rs | 34 | nibble order | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_11_guid_wire_order,t_gpt_12_guid_text_parity (+4) |
 | G8 | src/guid.rs | 78 | version nibble | KILLED t_plan_09_deterministic_guid_derivation |
 | G9 | src/guid.rs | 79 | variant mask | KILLED t_plan_09_deterministic_guid_derivation |
-| G10 | src/guid.rs | 74 | counter endianness | SURVIVED |
+| G10 | src/guid.rs | 74 | counter endianness | KILLED u_gpt_guid_derive_matches_independent_blake3 |
 | G11 | src/guid.rs | 68 | is_zero negated | KILLED t_plan_06_new_uuids_are_unique,u_gpt_sweep_type_guids_counts_and_sector_sizes,u_real_runner_layout_entry_type_guids_classify (+2) |
 | G12 | src/guid.rs | 14 | closing brace not trimmed | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_12_guid_text_parity,u_gpt_guid_text_forms (+1) |
 | G13 | src/guid.rs | 64 | braced string without braces | KILLED t_gpt_12_guid_text_parity,u_gpt_guid_text_forms,u_vec_fifty_diskpart_disk_guids_match_graft_text_for_the_same_bytes (+1) |
 | G14 | src/guid.rs | 73 | seed not hashed | KILLED t_plan_09_deterministic_guid_derivation,u_plan_two_plans_same_seed_identical |
 | G15 | src/guid.rs | 100 | ESP type constant | KILLED t_gpt_11_guid_wire_order,u_real_runner_layout_entry_type_guids_classify |
-| G16 | src/guid.rs | 77 | digest slice offset | SURVIVED |
+| G16 | src/guid.rs | 77 | digest slice offset | KILLED u_gpt_guid_derive_matches_independent_blake3 |
 | G17 | src/guid.rs | 32 | low nibble index | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_11_guid_wire_order,t_gpt_12_guid_text_parity (+4) |
 | G18 | src/guid.rs | 104 | MSR type constant | KILLED u_real_runner_layout_entry_type_guids_classify |
 | G19 | src/guid.rs | 112 | WinRE type constant | KILLED u_real_runner_layout_entry_type_guids_classify |
@@ -141,23 +147,115 @@ Files done: verdict.rs, progress.rs, crc32.rs, error.rs, guid.rs, facts.rs. Not 
 | F2 | src/facts.rs | 110 | mounted negated | KILLED t_pol_03_mounted_volume,t_pol_04_page_file,t_pol_05_hibernation_file (+3) |
 | F3 | src/facts.rs | 116 | page file or to and | KILLED t_pol_04_page_file,t_pol_05_hibernation_file,u_pol_code_r03 |
 | F4 | src/facts.rs | 120 | encrypted negated | KILLED t_pol_10_encrypted_source,t_pol_24_everything_invalid_reports_all,t_pol_27_no_override_of_refusal (+1) |
-| F5 | src/facts.rs | 129 | describe GB divisor | SURVIVED |
-| F6 | src/facts.rs | 156 | sector_len empty boundary | SURVIVED |
+| F5 | src/facts.rs | 129 | describe GB divisor | KILLED u_pol_disk_description_is_exact |
+| F6 | src/facts.rs | 156 | sector_len empty boundary | KILLED u_pol_partition_helpers_boundaries |
 | F7 | src/facts.rs | 159 | sector_len inclusive | KILLED t_plan_07_out_of_bounds_one_sector_smaller,u_plan_equal_size_destination_accepts_end_at_last_usable,u_real_runner_layout_source_layout_plans_onto_three_sizes |
-| F8 | src/facts.rs | 168 | required attribute bit | SURVIVED |
-| F9 | src/facts.rs | 176 | WinRE classify | SURVIVED |
-| F10 | src/facts.rs | 186 | reclassify precondition | SURVIVED |
+| F8 | src/facts.rs | 168 | required attribute bit | KILLED u_pol_partition_helpers_boundaries |
+| F9 | src/facts.rs | 176 | WinRE classify | KILLED u_pol_partition_classification_and_labels |
+| F10 | src/facts.rs | 186 | reclassify precondition | KILLED u_pol_reclassify_needs_index_and_basic_kind |
 | F11 | src/facts.rs | 221 | last used lba min | KILLED t_plan_02_insufficient_capacity,t_pol_02_same_disk,t_pol_03_mounted_volume (+56) |
 | F12 | src/facts.rs | 232 | non-ntfs negation dropped | KILLED t_pol_01_baseline_passes,t_pol_02_same_disk,t_pol_03_mounted_volume (+72) |
 | F13 | src/facts.rs | 245 | ratio plus one | KILLED u_plan_windows_used_ratio,u_pol_used_ratio_boundary_w04 |
 | F14 | src/facts.rs | 238 | ratio zero guard | KILLED u_plan_windows_used_ratio |
 | F15 | src/facts.rs | 245 | ratio percent factor | KILLED t_pol_32_many_warnings_allowed,u_plan_windows_used_ratio,u_pol_code_w04 (+2) |
-| F16 | src/facts.rs | 23 | bus label | SURVIVED |
+| F16 | src/facts.rs | 23 | bus label | KILLED u_pol_disk_description_is_exact |
 | F17 | src/facts.rs | 215 | windows partition index negated | KILLED t_pol_32_many_warnings_allowed,u_plan_windows_used_ratio,u_pol_code_w04 (+2) |
 | F18 | src/facts.rs | 209 | esp lookup kind | KILLED t_pol_08_no_esp,u_pol_code_r06 |
-| F19 | src/facts.rs | 57 | kind label | SURVIVED |
-| F20 | src/facts.rs | 172 | ESP classify | SURVIVED |
-
-Open survivors (need a test or an equivalence proof): V7 V8 V9 V10 V12 V15 P4 P12 P18 C6 C10 C11 E1-E14 G10 G16 F5 F6 F8 F9 F10 F16 F19 F20.
-
-Next steps for a new chat: run the remaining batches (journal, manifest, gpt, mbr) with the harness in audit-scratch (it edits one mutant at a time, runs cargo test -p graft-core --locked, restores the file, appends to results.tsv); then write a test or a one line equivalence proof per survivor; then re-run the table; then READY.
+| F19 | src/facts.rs | 57 | kind label | KILLED u_pol_partition_classification_and_labels |
+| F20 | src/facts.rs | 172 | ESP classify | KILLED u_pol_partition_classification_and_labels |
+| J1 | src/journal.rs | 63 | removed: Phase::Copy \|  | KILLED u_res_every_boundary_classified,u_res_interrupted_copy_is_resumable,u_res_resume_phases_are_exact_set |
+| J2 | src/journal.rs | 63 | removed:  \| Phase::Report | KILLED u_res_every_boundary_classified,u_res_resume_phases_are_exact_set |
+| J3 | src/journal.rs | 68 | Phase::Snapshot -> Phase::Confirm | KILLED u_res_only_snapshot_may_be_omitted |
+| J4 | src/journal.rs | 73 | index + 1 -> index | KILLED crash |
+| J5 | src/journal.rs | 144 | != 4 -> < 3 | KILLED u_res_journal_decode_rejects_each_class,u_sweep_journal_parse_full_run |
+| J6 | src/journal.rs | 143 | trim_end_matches('\n') -> trim_end() | KILLED u_res_exit_without_enter,u_res_journal_decode_rejects_each_class,u_res_journal_roundtrip (+3) |
+| J7 | src/journal.rs | 143 | splitn(4,  -> splitn(5,  | KILLED u_res_detail_keeps_tabs |
+| J8 | src/journal.rs | 167 | end <= start -> end < start | EQUIVALENT: the only caller, state(), returns at line 262 when the entered phase is not after the completed one, so end > start always and both tests are false. |
+| J9 | src/journal.rs | 170 | start + 1..end -> start..end | KILLED u_res_complete_run_state,u_res_destroyed_flag_recorded,u_res_every_boundary_classified (+3) |
+| J10 | src/journal.rs | 173 | !phase.is_skippable() -> phase.is_skippable() | KILLED u_res_only_snapshot_may_be_omitted |
+| J11 | src/journal.rs | 210 | += 1 -> += 0 | KILLED u_res_journal_roundtrip |
+| J12 | src/journal.rs | 216 | removed: !text.is_empty() &&  | KILLED u_res_parse_accepts_empty_and_blank_lines |
+| J13 | src/journal.rs | 224 | line.trim().is_empty() -> line.is_empty() | KILLED u_res_parse_accepts_empty_and_blank_lines |
+| J14 | src/journal.rs | 228 | entry.seq != expected -> entry.seq > expected | KILLED t_res_06_inconsistent_journal,u_res_duplicate_sequence_detected |
+| J15 | src/journal.rs | 237 | removed: journal.next_seq = expected; | KILLED u_res_append_after_parse_continues_the_sequence |
+| J16 | src/journal.rs | 254 | entered.is_some() -> false | KILLED u_res_nested_enter_detected |
+| J17 | src/journal.rs | 262 | entry.phase <= last_completed -> entry.phase < last_completed | KILLED u_res_reentering_completed_phase_is_named |
+| J18 | src/journal.rs | 282 | open == entry.phase -> open >= entry.phase | KILLED u_res_exit_of_another_phase_is_rejected |
+| J19 | src/journal.rs | 297 | removed: entered = None; | KILLED u_res_complete_run_state,u_res_destroyed_flag_recorded,u_res_every_boundary_classified (+3) |
+| J20 | src/journal.rs | 300 | == Phase::Done -> >= Phase::Report | KILLED u_res_only_done_completes_the_run |
+| J21 | src/journal.rs | 304 | destroyed = true, -> {} | KILLED u_res_destroyed_flag_recorded |
+| J22 | src/journal.rs | 310 | None => false, -> None => true, | KILLED u_res_complete_run_state |
+| M1 | src/manifest.rs | 20 | "v" } else { "u" -> "u" } else { "v" | KILLED t_res_04_untrusted_segment_records,u_res_manifest_roundtrip,u_sweep_manifest_parse_records |
+| M2 | src/manifest.rs | 26 | != 5 -> < 5 | KILLED u_res_manifest_decode_rejects_each_class |
+| M3 | src/manifest.rs | 43 | offset.checked_add(len).is_none() -> offset.checked_mul(len).is_none() | KILLED u_res_manifest_decode_rejects_each_class |
+| M4 | src/manifest.rs | 49 | != 64 -> < 64 | KILLED u_res_manifest_decode_rejects_each_class |
+| M5 | src/manifest.rs | 52 | 'a'..='f' -> 'a'..='g' | KILLED u_res_manifest_decode_rejects_each_class |
+| M6 | src/manifest.rs | 52 | '0'..='9' -> '1'..='9' | KILLED t_res_02_manifest_durability,t_res_04_untrusted_segment_records,u_res_manifest_roundtrip |
+| M7 | src/manifest.rs | 61 | other => return Err(GraftError::ManifestCorrupt(format!("bad state `{other}`"))), -> _ => false, | KILLED u_res_manifest_decode_rejects_each_class,u_res_manifest_rejects_bad_state,u_sweep_manifest_parse_records |
+| M8 | src/manifest.rs | 91 | removed:  && candidate.offset == record.offset | KILLED u_res_manifest_roundtrip |
+| M9 | src/manifest.rs | 91 | removed: candidate.partition == record.partition &&  | KILLED u_res_manifest_keys_on_partition_and_offset |
+| M10 | src/manifest.rs | 93 | removed: *existing = record; | KILLED u_res_manifest_record_is_idempotent |
+| M11 | src/manifest.rs | 103 | removed:  && candidate.offset == offset | KILLED u_res_manifest_keys_on_partition_and_offset |
+| M12 | src/manifest.rs | 113 | && record.len == len -> && record.len >= len | KILLED u_res_manifest_completion_needs_the_exact_length |
+| M13 | src/manifest.rs | 114 | removed: && record.verified | KILLED t_res_04_untrusted_segment_records,u_res_manifest_detects_unverified |
+| M14 | src/manifest.rs | 120 | removed:  && !record.verified | KILLED u_res_manifest_detects_unverified |
+| M15 | src/manifest.rs | 125 | removed: !text.is_empty() &&  | KILLED t_res_02_manifest_durability |
+| M16 | src/manifest.rs | 132 | line.trim().is_empty() -> line.is_empty() | KILLED u_res_parse_accepts_empty_and_blank_lines |
+| M17 | src/manifest.rs | 145 | record.verified -> !record.verified | KILLED u_res_manifest_keys_on_partition_and_offset |
+| M18 | src/manifest.rs | 151 | hasher.update(record.encode().as_bytes()); -> hasher.update(record.digest.as_bytes()); | KILLED u_res_manifest_digest_covers_whole_records |
+| M19 | src/manifest.rs | 164 | text.len() == 1 -> text.len() <= 2 | KILLED u_res_journal_decode_rejects_each_class,u_res_manifest_decode_rejects_each_class |
+| M20 | src/manifest.rs | 162 | !text.is_empty() -> true | EQUIVALENT: for empty text every caller then runs str::parse, which fails on empty input and yields the same error. |
+| T1 | src/gpt.rs | 56 | < GPT_HEADER_SIZE -> <= GPT_HEADER_SIZE | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_02_header_roundtrip_4096,t_gpt_03_crc_rejects_every_single_bit_flip (+18) |
+| T2 | src/gpt.rs | 56 | > sector_size -> >= sector_size | KILLED u_gpt_header_size_may_fill_the_sector |
+| T3 | src/gpt.rs | 63 | &0u32 -> &1u32 | KILLED t_gpt_01_header_matches_windows_vector,t_gpt_02_header_roundtrip_4096,t_gpt_08_entry_array_roundtrip (+12) |
+| T4 | src/gpt.rs | 64 | self.reserved -> 0u32 | KILLED u_gpt_header_keeps_the_reserved_field |
+| T6 | src/gpt.rs | 91 | revision != GPT_REVISION -> revision < GPT_REVISION | KILLED t_gpt_03_crc_rejects_every_single_bit_flip,t_gpt_05_revision_rejection |
+| T7 | src/gpt.rs | 95 | < GPT_HEADER_SIZE -> < GPT_HEADER_SIZE - 1 | KILLED t_gpt_06_header_size_bounds |
+| T8 | src/gpt.rs | 95 | > buffer.len() -> >= buffer.len() | KILLED t_gpt_02_header_roundtrip_4096,t_gpt_06_header_size_bounds |
+| T9 | src/gpt.rs | 107 | ..=GPT_MAX_ENTRY_SIZE -> ..GPT_MAX_ENTRY_SIZE | KILLED u_gpt_entry_size_bounds |
+| T10 | src/gpt.rs | 110 | removed: entry_count == 0 \|\|  | KILLED u_gpt_entry_count_bounds |
+| T11 | src/gpt.rs | 110 | > 1024 -> >= 1024 | KILLED u_gpt_entry_count_bounds |
+| T12 | src/gpt.rs | 110 | > 1024 -> > 1025 | KILLED u_gpt_entry_count_bounds |
+| T13 | src/gpt.rs | 117 | read_u32(buffer, 20) -> 0 | KILLED u_gpt_header_keeps_the_reserved_field |
+| T14 | src/gpt.rs | 128 | > header.last_usable_lba -> >= header.last_usable_lba | KILLED u_gpt_header_accepts_one_usable_sector |
+| T15 | src/gpt.rs | 171 | take(GPT_NAME_UNITS) -> take(GPT_NAME_UNITS - 1) | KILLED t_gpt_09_entry_name_length,u_sweep_gpt_decode_entries_vector |
+| T16 | src/gpt.rs | 181 | > GPT_NAME_UNITS -> >= GPT_NAME_UNITS | KILLED t_gpt_09_entry_name_length |
+| T18 | src/gpt.rs | 202 | == 0 -> <= 32 | KILLED u_gpt_entry_name_keeps_trailing_space |
+| T19 | src/gpt.rs | 229 | take(GPT_ENTRY_COUNT as usize) -> take(GPT_ENTRY_COUNT as usize - 1) | KILLED t_gpt_08_entry_array_roundtrip |
+| T20 | src/gpt.rs | 239 | < needed -> < needed - 1 | KILLED u_sweep_gpt_decode_entries_vector |
+| T21 | src/gpt.rs | 247 | < GPT_ENTRY_COUNT as usize -> < GPT_ENTRY_COUNT as usize - 1 | KILLED u_gpt_decode_entries_reads_the_last_slot |
+| T22 | src/gpt.rs | 262 | < needed -> < needed - 1 | KILLED u_gpt_table_truncated_entries,u_sweep_gpt_table_parse_vectors |
+| T23 | src/gpt.rs | 268 | removed: [0..needed] | KILLED u_gpt_table_parse_ignores_bytes_past_the_array |
+| T24 | src/gpt.rs | 269 | computed != header.entries_crc -> false | KILLED t_gpt_10_entries_crc,u_sweep_gpt_table_parse_vectors |
+| T25 | src/gpt.rs | 290 | entry.is_used() -> true | KILLED u_gpt_sweep_type_guids_counts_and_sector_sizes,u_real_runner_layout_entry_type_guids_classify,u_real_runner_layout_primary_header_and_entries_parse_with_both_crcs (+1) |
+| T26 | src/gpt.rs | 300 | needed != entries.len() -> needed > entries.len() | KILLED u_gpt_table_encode_rejects_other_array_sizes |
+| T27 | src/gpt.rs | 303 | removed: header.entries_crc = crc32(&entries); | KILLED u_gpt_sweep_type_guids_counts_and_sector_sizes |
+| T28 | src/gpt.rs | 309 | saturating_sub(1) -> saturating_sub(2) | KILLED t_gpt_13_usable_bounds,t_gpt_14_backup_relationship,u_vec_windows_backup_header_mirrors_the_primary (+1) |
+| T29 | src/gpt.rs | 310 | == 1 -> <= 1 | KILLED u_gpt_backup_relationship_names_the_wrong_field |
+| T30 | src/gpt.rs | 318 | != 1 -> == 0 | KILLED u_gpt_backup_relationship_names_the_wrong_field |
+| T31 | src/gpt.rs | 324 | != expected_backup -> > expected_backup | KILLED t_gpt_14_backup_relationship |
+| T32 | src/gpt.rs | 331 | >= device_sectors -> > device_sectors | KILLED t_gpt_13_usable_bounds |
+| T5 | src/gpt.rs | 81 | < GPT_HEADER_SIZE as usize -> < 88 | KILLED t_gpt_07_truncated_buffer |
+| T17 | src/gpt.rs | 188 | < GPT_ENTRY_SIZE as usize -> < 127 | KILLED u_gpt_table_truncated_entries |
+| B1 | src/mbr.rs | 44 | < 512 -> < 511 | KILLED u_sweep_mbr_parse_protective_vector |
+| B2 | src/mbr.rs | 44 | < 512 -> <= 512 | KILLED t_gpt_15_protective_mbr,u_gpt_mbr_parse_rejects_no_signature,u_gpt_protective_mbr_is_constant_and_parses (+3) |
+| B3 | src/mbr.rs | 50 | removed:  \|\| buffer[511] != MBR_SIGNATURE[1] | KILLED u_sweep_mbr_parse_protective_vector |
+| B4 | src/mbr.rs | 50 | removed: buffer[510] != MBR_SIGNATURE[0] \|\|  | KILLED u_sweep_mbr_parse_protective_vector |
+| B5 | src/mbr.rs | 55 | < MBR_MAX_PRIMARY -> < MBR_MAX_PRIMARY - 1 | KILLED u_gpt_mbr_parse_reads_every_field_of_every_entry |
+| B6 | src/mbr.rs | 58 | buffer[offset], -> buffer[offset + 1], | KILLED u_gpt_mbr_parse_reads_every_field_of_every_entry |
+| B7 | src/mbr.rs | 59 | offset + 4 -> offset + 3 | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_real_runner_layout_protective_mbr_is_the_ffffffff_form (+1) |
+| B8 | src/mbr.rs | 61 | buffer[offset + 8], -> buffer[offset + 9], | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_real_runner_layout_protective_mbr_is_the_ffffffff_form (+1) |
+| B9 | src/mbr.rs | 70 | buffer[offset + 15], -> 0, | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_real_runner_layout_protective_mbr_is_the_ffffffff_form (+1) |
+| B10 | src/mbr.rs | 76 | buffer[443] -> 0 | KILLED u_gpt_mbr_parse_reads_every_field_of_every_entry |
+| B11 | src/mbr.rs | 28 | != 0 -> == 0xEE | KILLED u_gpt_mbr_parse_reads_every_field_of_every_entry |
+| B12 | src/mbr.rs | 32 | removed:  \| 0x85 | KILLED u_gpt_mbr_extended_types |
+| B13 | src/mbr.rs | 32 | removed: 0x05 \|  | KILLED u_gpt_mbr_extended_types |
+| B14 | src/mbr.rs | 84 | entries[0] -> entries[1] | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_real_runner_layout_protective_mbr_is_the_ffffffff_form (+1) |
+| B15 | src/mbr.rs | 88 | any( -> all( | KILLED u_gpt_mbr_extended_types |
+| B16 | src/mbr.rs | 100 | 0x02 -> 0x01 | KILLED u_gpt_protective_mbr_matches_windows_vector,u_real_runner_layout_protective_mbr_is_the_ffffffff_form |
+| B17 | src/mbr.rs | 103 | 0xFF -> 0xFE | KILLED u_gpt_protective_mbr_entry_bytes_are_exact |
+| B18 | src/mbr.rs | 104 | 0xFF -> 0xFE | KILLED u_gpt_protective_mbr_entry_bytes_are_exact |
+| B19 | src/mbr.rs | 105 | 0xFF -> 0xFE | KILLED u_gpt_protective_mbr_entry_bytes_are_exact |
+| B20 | src/mbr.rs | 106 | 0x01 -> 0x02 | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_gpt_protective_mbr_matches_windows_vector (+1) |
+| B21 | src/mbr.rs | 96 | 512 -> 520 | KILLED t_gpt_15_protective_mbr |
+| B22 | src/mbr.rs | 113 | removed: buffer[511] = MBR_SIGNATURE[1]; | KILLED t_gpt_15_protective_mbr,u_gpt_protective_mbr_is_constant_and_parses,u_gpt_protective_mbr_matches_windows_vector (+1) |

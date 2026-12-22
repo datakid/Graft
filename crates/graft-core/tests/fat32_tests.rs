@@ -1,4 +1,6 @@
-use graft_core::fat32::{find_boot_loader, find_path, parse_layout, ByteSource};
+use graft_core::fat32::{
+    find_boot_loader, find_path, parse_layout, read_file, ByteSource, FoundFile,
+};
 use graft_core::GraftError;
 
 const SECTOR: usize = 512;
@@ -629,4 +631,218 @@ fn u_sweep_fat32_parse_layout_vector() {
         }
     }
     assert!(accepted >= 1, "the unmodified boot sector must be accepted");
+}
+
+fn file(first_cluster: u32, size_bytes: u32) -> FoundFile {
+    FoundFile {
+        long_name: "BCD".to_string(),
+        short_name: "BCD".to_string(),
+        first_cluster,
+        size_bytes,
+    }
+}
+
+fn chain_image(links: &[(u32, u32)]) -> Vec<u8> {
+    let mut image = vec![0u8; DATA_START + 16 * CLUSTER];
+    put_boot_sector(&mut image, 1);
+    for &(cluster, value) in links {
+        write_fat_entry(&mut image, cluster, value);
+    }
+    for cluster in 2..18u32 {
+        let start = cluster_offset(cluster);
+        for (index, byte) in image[start..start + CLUSTER].iter_mut().enumerate() {
+            *byte = (cluster as usize * 31 + index) as u8;
+        }
+    }
+    image
+}
+
+fn cluster_bytes_of(image: &[u8], cluster: u32) -> &[u8] {
+    &image[cluster_offset(cluster)..cluster_offset(cluster) + CLUSTER]
+}
+
+fn read(image: &[u8], target: &FoundFile, max_bytes: u64) -> Result<Vec<u8>, GraftError> {
+    let mut source = image;
+    let layout = parse_layout(&mut source).unwrap();
+    read_file(&mut source, &layout, target, max_bytes)
+}
+
+fn refusal(image: &[u8], target: &FoundFile) -> String {
+    match read(image, target, 1 << 20) {
+        Err(GraftError::Fat32Corrupt(message)) => message,
+        other => panic!("expected Fat32Corrupt, got {other:?}"),
+    }
+}
+
+const END: u32 = 0x0FFF_FFFF;
+
+#[test]
+fn u_fat_read_file_zero_bytes() {
+    let image = chain_image(&[]);
+    assert_eq!(read(&image, &file(0, 0), 0), Ok(Vec::new()));
+}
+
+#[test]
+fn u_fat_read_file_one_cluster() {
+    let image = chain_image(&[(5, END)]);
+    assert_eq!(
+        read(&image, &file(5, 100), 100).unwrap(),
+        &cluster_bytes_of(&image, 5)[..100]
+    );
+}
+
+#[test]
+fn u_fat_read_file_follows_a_non_contiguous_chain() {
+    let image = chain_image(&[(9, 4), (4, 17), (17, 0x0FFF_FFF8)]);
+    let data = read(&image, &file(9, 1030), 4096).unwrap();
+    let mut expected = cluster_bytes_of(&image, 9).to_vec();
+    expected.extend_from_slice(cluster_bytes_of(&image, 4));
+    expected.extend_from_slice(&cluster_bytes_of(&image, 17)[..6]);
+    assert_eq!(data, expected);
+}
+
+#[test]
+fn u_fat_read_file_cluster_boundary() {
+    let image = chain_image(&[(2, 3), (3, END)]);
+    let one = read(&image, &file(2, 512), 4096).unwrap();
+    assert_eq!(one, cluster_bytes_of(&image, 2));
+    let two = read(&image, &file(2, 513), 4096).unwrap();
+    assert_eq!(two.len(), 513);
+    assert_eq!(two[512], cluster_bytes_of(&image, 3)[0]);
+    assert_eq!(read(&image, &file(2, 1024), 4096).unwrap().len(), 1024);
+    assert_eq!(
+        refusal(&image, &file(2, 1025)),
+        "cluster chain ends after 2 of 3 clusters"
+    );
+}
+
+#[test]
+fn u_fat_read_file_ignores_clusters_past_the_size() {
+    let image = chain_image(&[(2, 3), (3, END)]);
+    assert_eq!(
+        read(&image, &file(2, 10), 10).unwrap(),
+        &cluster_bytes_of(&image, 2)[..10]
+    );
+}
+
+#[test]
+fn u_fat_read_file_limit_is_checked_first() {
+    let image = chain_image(&[(5, END)]);
+    assert_eq!(read(&image, &file(5, 100), 100).unwrap().len(), 100);
+    assert_eq!(
+        read(&image, &file(0, u32::MAX), 99),
+        Err(GraftError::Fat32Corrupt(
+            "file size 4294967295 is over the limit 99".to_string()
+        ))
+    );
+}
+
+#[test]
+fn u_fat_read_file_cluster_outside_the_volume() {
+    let image = chain_image(&[(17, END)]);
+    assert_eq!(read(&image, &file(17, 1), 1).unwrap().len(), 1);
+    for first in [0, 1, 18] {
+        assert_eq!(
+            refusal(&image, &file(first, 1)),
+            format!("cluster {first} outside the volume")
+        );
+    }
+    let image = chain_image(&[(2, 18)]);
+    assert_eq!(
+        refusal(&image, &file(2, 1)),
+        "cluster 18 outside the volume"
+    );
+}
+
+#[test]
+fn u_fat_read_file_faulty_fat_entries() {
+    for (value, fault) in [
+        (0, "free"),
+        (1, "reserved"),
+        (0x0FFF_FFF0, "reserved"),
+        (0x0FFF_FFF6, "reserved"),
+        (0x0FFF_FFF7, "bad"),
+    ] {
+        let image = chain_image(&[(2, 3), (3, value)]);
+        for size in [1, 1024] {
+            assert_eq!(
+                refusal(&image, &file(2, size)),
+                format!("{fault} FAT entry in the chain at cluster 3")
+            );
+        }
+    }
+}
+
+#[test]
+fn u_fat_read_file_chain_loop() {
+    for links in [&[(2, 2)][..], &[(2, 3), (3, 2)][..]] {
+        let image = chain_image(links);
+        assert_eq!(refusal(&image, &file(2, 1)), "cluster chain loops at 2");
+    }
+}
+
+#[test]
+fn u_fat_read_file_truncated_volume() {
+    let mut image = chain_image(&[(17, END)]);
+    image.truncate(cluster_offset(17) + 10);
+    assert_eq!(read(&image, &file(17, 10), 10).unwrap().len(), 10);
+    assert!(matches!(
+        read(&image, &file(17, 11), 11),
+        Err(GraftError::ShortRead { .. })
+    ));
+}
+
+#[test]
+fn u_fat_read_file_after_find_path() {
+    let mut image = image_with_loader();
+    write_fat_entry(&mut image, 9, END);
+    let start = cluster_offset(9);
+    image[start..start + 4].copy_from_slice(b"text");
+    let mut source = image.as_slice();
+    let layout = parse_layout(&mut source).unwrap();
+    let found = find_path(&mut source, &layout, "README.TXT")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        read_file(&mut source, &layout, &found, 16).unwrap(),
+        b"text"
+    );
+}
+
+#[test]
+fn u_fat_read_file_longer_than_the_directory_walk_limit() {
+    let clusters = 9000u32;
+    let fat_sectors = 71u32;
+    let data_start = SECTOR * (1 + fat_sectors as usize);
+    let mut image = vec![0u8; data_start + clusters as usize * CLUSTER];
+    put_boot_sector(&mut image, fat_sectors);
+    image[32..36].copy_from_slice(&(1 + fat_sectors + clusters).to_le_bytes());
+    for cluster in 2..clusters + 1 {
+        write_fat_entry(&mut image, cluster, cluster + 1);
+    }
+    write_fat_entry(&mut image, clusters + 1, END);
+    let size = clusters * CLUSTER as u32;
+    assert_eq!(
+        read(&image, &file(2, size), u64::from(size)).unwrap().len(),
+        size as usize
+    );
+}
+
+#[test]
+fn u_fat_read_file_zero_cluster_size() {
+    let image = chain_image(&[(2, END)]);
+    let mut source = image.as_slice();
+    let mut layout = parse_layout(&mut source).unwrap();
+    layout.sectors_per_cluster = 0;
+    assert_eq!(
+        read_file(&mut source, &layout, &file(2, 1), 1),
+        Err(GraftError::Fat32Corrupt("cluster size is zero".to_string()))
+    );
+}
+
+#[test]
+fn u_fat_read_file_does_not_read_clusters_past_the_size() {
+    let mut image = chain_image(&[(2, 17), (17, END)]);
+    image.truncate(cluster_offset(3));
+    assert_eq!(read(&image, &file(2, 10), 10).unwrap().len(), 10);
 }

@@ -329,7 +329,7 @@ This is the difference between a copy and a migration. Without it, `verdict()` r
 4. Make sure `\EFI\Boot\bootx64.efi` on the destination ESP equals `\EFI\Microsoft\Boot\bootmgfw.efi`. No firmware variable is written, see SWARM-PLAN D-23.
 5. Verify: re-open the destination BCD and assert exactly one Windows entry, referencing the
    destination identifiers.
-6. Assert the source BCD is byte-identical before and after, by digest.
+6. Assert the source boot configuration is content identical before and after (SWARM-PLAN D-26).
 7. Change `check_boot_configuration` to return `BootCheck::BcdReferencesDestination` only when the
    read-back proves it. Anything less returns `Unverified`.
 
@@ -340,7 +340,7 @@ This is the difference between a copy and a migration. Without it, `verdict()` r
 | `w_boot_01` | `bootmgfw.efi` exists on the destination ESP with non-zero length |
 | `w_boot_02` | the destination BCD has exactly one Windows entry |
 | `w_boot_03` | that entry's device element matches the plan's destination GUIDs |
-| `w_boot_04` | the source BCD digest is unchanged |
+| `w_boot_04` | the source boot configuration is unchanged |
 | `w_boot_05` | revoking read access to the destination BCD yields `Incomplete`, never `Pass` |
 | `w_boot_06` | a destination ESP with no BCD yields `Failed`, never `Unverified` passed as success |
 

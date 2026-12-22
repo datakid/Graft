@@ -2,7 +2,7 @@
 
 use graft_engine::device::BlockDevice;
 use graft_engine::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
-use graft_winf::{WinDisk, WinSnapshotProvider};
+use graft_winf::{device_length, WinDisk, WinSnapshotProvider};
 use std::io::Read;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -162,4 +162,55 @@ fn w_snap_05_a_path_that_is_not_a_drive_root_is_refused_naming_add_to_snapshot_s
         .err()
         .expect("refused");
     assert_eq!(error.api(), "AddToSnapshotSet");
+}
+
+#[test]
+fn w_snap_08_a_release_with_another_set_id_is_refused_and_the_snapshot_stays_readable() {
+    let _serial = serialised();
+    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
+    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let other = "{00000000-0000-0000-0000-000000000000}";
+    let refused = provider.release(other);
+    let from_snapshot = first_sector(&mut device);
+    let path = device.info().name.clone();
+    let still_opens = std::fs::File::open(&path).is_ok();
+    drop(device);
+    let released = provider.release(&id);
+    assert_ne!(id, other);
+    assert!(
+        matches!(refused, Err(SnapshotError::ReleaseFailed(_))),
+        "{refused:?}"
+    );
+    assert!(still_opens);
+    assert!(from_snapshot.iter().any(|byte| *byte != 0));
+    released.expect("release the held set");
+}
+
+#[test]
+fn w_snap_06_snapshot_of_the_system_volume() {
+    let _serial = serialised();
+    let system = format!(r"{}\", std::env::var("SystemDrive").expect("SystemDrive"));
+    let mut provider = WinSnapshotProvider::new(&system).expect("provider");
+    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let sector = first_sector(&mut device);
+    let path = device.info().name.clone();
+    drop(device);
+    provider.release(&id).expect("release");
+    assert_eq!(&sector[3..11], b"NTFS    ");
+    assert!(std::fs::File::open(&path).is_err(), "{path}");
+}
+
+#[test]
+fn w_snap_07_snapshot_length_matches_the_volume() {
+    let _serial = serialised();
+    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
+    let SnapshotSet { id, device } = provider.create(TIMEOUT).expect("snapshot");
+    let from_shadow = device_length(&device.info().name);
+    let from_volume = device_length(&format!(r"\\.\{}:", letter()));
+    let reported = device.info().capacity_bytes;
+    drop(device);
+    provider.release(&id).expect("release");
+    let from_volume = from_volume.expect("volume length");
+    assert_eq!(from_shadow.expect("shadow device length"), from_volume);
+    assert_eq!(reported, from_volume);
 }
