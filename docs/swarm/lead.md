@@ -85,3 +85,4 @@ R55: all. The LEAD probe branch lead/probe-bcdreg is not for merge, its deletion
 HANDOVER 2026-12-22 evening (LEAD):
 - Open jobs: CORE K21, ENGINE E21 then E8 part 2 (after W12), WINF W11 (in progress) then W12.
 - Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
+R56: WINF. W11 merged. W12 is next, it also carries LEAD mutant V3, see jobs-winf.md.

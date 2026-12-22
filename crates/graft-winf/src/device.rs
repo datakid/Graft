@@ -144,6 +144,11 @@ impl WinDisk {
     }
 }
 
+pub fn device_length(path: &str) -> Result<u64, WinError> {
+    let handle = open_device(path, GENERIC_READ)?;
+    length_from_handle(&handle)
+}
+
 pub fn open_source(index: u32) -> Result<WinDisk, WinError> {
     let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
     let identity = identity_from_handle(index, &handle)?;
