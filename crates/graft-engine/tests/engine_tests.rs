@@ -3307,3 +3307,162 @@ fn u_evid_failed_exit_in_report_by_an_io_error_is_incomplete_and_still_records_t
     assert_eq!(lines.next(), Some("INCOMPLETE"));
     assert_eq!(lines.next(), Some(error.to_string().as_str()));
 }
+
+fn first_writable_offset(plan: &graft_core::layout::LayoutPlan) -> u64 {
+    plan.partitions[0].first_lba * 512
+}
+
+#[test]
+fn u_write_arm_trims_and_compares_the_serial_case_insensitively() {
+    let (_source, mut destination, plan) = devices();
+    let offset = first_writable_offset(&plan);
+    for typed in ["DST0001", "  DST0001  ", "dst0001", "\tdst0001\n"] {
+        let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+        assert!(!writer.is_armed());
+        writer
+            .arm(typed)
+            .unwrap_or_else(|error| panic!("{typed:?} {error:?}"));
+        assert!(writer.is_armed());
+        writer.write(&mut destination, offset, &[7u8; 512]).unwrap();
+    }
+    for typed in ["XDST0001", "PREFIX-DST0001", "DST00011", "DST000"] {
+        let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+        assert!(writer.arm(typed).is_err(), "{typed:?} armed the writer");
+        assert!(!writer.is_armed());
+    }
+}
+
+#[test]
+fn u_write_arm_error_messages_name_the_trimmed_serial_and_the_empty_case() {
+    let (_source, _destination, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    assert_eq!(
+        writer.arm("  WRONG  "),
+        Err(refused(
+            "typed serial `WRONG` does not match destination `DST0001`"
+        ))
+    );
+    assert_eq!(writer.arm(""), Err(refused("typed serial is empty")));
+    assert_eq!(writer.arm("   \t "), Err(refused("typed serial is empty")));
+}
+
+#[test]
+fn u_write_counters_follow_the_writes() {
+    let (_source, mut destination, plan) = devices();
+    let offset = first_writable_offset(&plan);
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    assert_eq!(writer.bytes_written(), 0);
+    assert!(!writer.write_attempted());
+    writer.arm("DST0001").unwrap();
+    writer.write(&mut destination, offset, &[1u8; 512]).unwrap();
+    writer
+        .write(&mut destination, offset + 512, &[2u8; 1024])
+        .unwrap();
+    assert_eq!(writer.bytes_written(), 1536);
+    assert!(writer.write_attempted());
+    assert_eq!(writer.writes().len(), 2);
+}
+
+#[test]
+fn u_verify_report_counts_sums_and_orders_mismatches() {
+    use graft_engine::verify::{SegmentDigest, VerificationReport};
+    let segment = |partition: u32, offset: u64, len: u64, destination: &str| SegmentDigest {
+        partition,
+        offset,
+        len,
+        source_digest: "aa".to_string(),
+        destination_digest: destination.to_string(),
+    };
+    let mut report = VerificationReport::new();
+    assert!(report.is_clean());
+    assert_eq!(report.total_segments(), 0);
+    assert_eq!(report.first_mismatch(), None);
+    report.record(segment(0, 0, 10, "aa"));
+    report.record(segment(1, 100, 20, "bb"));
+    report.record(segment(2, 200, 30, "cc"));
+    assert_eq!(report.bytes_verified, 60);
+    assert_eq!(report.total_segments(), 3);
+    assert!(!report.is_clean());
+    assert_eq!(report.mismatches().len(), 2);
+    assert_eq!(report.first_mismatch().unwrap().partition, 1);
+    let text = report.render_text();
+    assert!(text.contains("first mismatch     partition 1 offset 100 length 20"));
+
+    let mut saturated = VerificationReport::new();
+    saturated.record(segment(0, 0, u64::MAX, "aa"));
+    saturated.record(segment(0, 1, 5, "aa"));
+    assert_eq!(saturated.bytes_verified, u64::MAX);
+}
+
+fn lock_probe_path(tag: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("graft-lockaudit-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory.join("run.lock")
+}
+
+#[test]
+fn u_res_lock_text_is_read_with_padding_around_the_values() {
+    use graft_engine::lock::{LockHolder, LockState, RunLock};
+    let path = lock_probe_path("padding");
+    std::fs::write(&path, "pid  4242 \nboot_id  abc-def \n").unwrap();
+    assert_eq!(
+        RunLock::inspect(&path, &|_| true, "abc-def").unwrap(),
+        LockState::Held(LockHolder {
+            pid: 4242,
+            boot_id: "abc-def".to_string()
+        })
+    );
+    assert_eq!(
+        RunLock::inspect(&path, &|_| true, "other").unwrap(),
+        LockState::Stale(LockHolder {
+            pid: 4242,
+            boot_id: "abc-def".to_string()
+        })
+    );
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn u_res_boot_id_is_the_kernel_boot_id_without_the_newline() {
+    let raw = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let id = graft_engine::lock::current_boot_id();
+    assert!(!id.is_empty());
+    assert_ne!(id, "unknown");
+    assert_eq!(id, raw.trim());
+    assert!(!id.contains('\n'));
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn u_res_liveness_defaults_to_alive_where_it_cannot_be_checked() {
+    assert!(graft_engine::lock::process_is_alive(u32::MAX));
+}
+
+#[test]
+fn u_snap_extent_ending_exactly_at_the_disk_end_is_accepted() {
+    let (mut raw, _destination, _plan) = devices();
+    let (_, length) = windows_extent();
+    let start = raw.info().capacity_bytes - length;
+    let mut provider = snapshot_provider();
+    let source = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        start,
+        length,
+        Duration::from_secs(30),
+    );
+    assert!(source.is_ok());
+}
+
+#[test]
+fn u_snap_release_then_drop_releases_the_shadow_copy_once() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let source = open_source(&mut provider, &mut raw).unwrap();
+    source.release().unwrap();
+    assert_eq!(provider.release_calls(), 1);
+    assert_eq!(provider.live_count(), 0);
+}
