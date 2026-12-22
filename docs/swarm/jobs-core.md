@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K21, then STANDBY
+NOW: K21, then K22, then K23
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -35,6 +35,8 @@ NOW: K21, then STANDBY
 | K17 | Planner invariant sweep. A deterministic xorshift generator with a fixed seed builds 2000 source layouts (1 to 6 partitions, sector size 512 or 4096, random sizes and used bytes, ESP and MSR present or absent) and destination sizes from just enough to far more. For each plan that is returned assert: partitions do not overlap, all lie inside first and last usable LBA of `gpt_reserved_sectors`, each is 1 MiB aligned (or the sector equivalent), type GUIDs preserved, `writable_ranges` cover exactly the table areas plus the partition extents, every used source LBA maps to exactly one destination LBA, and a refusal is returned instead for every layout that does not fit. A violation is class A with the fix. `u_plan_sweep_<invariant>` names. | all invariants asserted on the 2000 layouts |
 | K8 | Parser hardening per SWARM-PLAN. | negative test per malformed class |
 | K9 | Feature `live-fat` per SWARM-PLAN. The fixtures so far are hand-built. Real ESPs use NT lowercase case flags (`bootmgfw.efi` is stored as `BOOTMGFWEFI`) and long names for `Microsoft`. Cover both with `mkfs.fat` and `mcopy` output. | `REQUEST` to LEAD sent |
+| K22 | Three parts, one commit each. (1) SWARM-PLAN D-28: R20 also fires for a mounted volume on the source disk, other than the ESP, whose `fs` is not NTFS. Match volume to partition by `offset_bytes == first_lba * sector_size`. Tests: FAT32 data volume with a letter refuses, the same volume without a mount point does not, the ESP with a letter does not. (2) `Manifest::parse_resumable(text)`: like `parse` but an unterminated final line is dropped, every other bad line is still an error, a later record for the same partition and offset replaces the earlier one. `parse` is unchanged. (3) `LayoutPlan::parse_json`, the strict inverse of `render_json`. Add `source_first_lba` and `source_last_lba` to the rendered partition. Round trip test with a name that needs escaping, and one rejection test per missing or malformed field. | tests green, each shown to fail under a mutation |
+| K23 | Requirement audit, notes only. One row per FR id of `docs/SPEC.md`: the file and line that meets it on the path `graft-cli` really runs, and the test that proves it, or `NOT MET` with one line why. A function that exists and is never called does not count: `WinBootWriter` and `SnapshotBackedSource` were both in that state. | table in `docs/swarm/core.md` |
 
 ## STANDBY
 
