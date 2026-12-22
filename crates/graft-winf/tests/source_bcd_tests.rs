@@ -44,6 +44,9 @@ fn u_srcbcd_devices_that_are_not_a_plain_partition_are_refused() {
         r"partition=\Device\HarddiskVolumeX",
         r"partition=\Device\HarddiskVolume2\x",
         r"partition=\Device\HarddiskVolume-1",
+        r"partition=\Device\HarddiskVolume+2",
+        r"partition=\Other\HarddiskVolume2",
+        r"\Device\HarddiskVolume2",
         r"partition=\Device\HarddiskVolume99999999999",
         r"partition=\Device\CdRom0",
         r"ramdisk=[T:]\boot.wim,{guid}",
@@ -62,12 +65,23 @@ fn u_srcbcd_devices_that_are_not_a_plain_partition_are_refused() {
 fn u_srcbcd_text_without_a_device_line_gives_nothing() {
     assert_eq!(parse_boot_manager_device(""), None);
     assert_eq!(parse_boot_manager_device("Access is denied.\n"), None);
-    let without: String = SAMPLE
+    let without = SAMPLE
         .lines()
         .filter(|line| !line.starts_with("device"))
-        .map(|line| format!("{line}\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(parse_boot_manager_device(&without), None);
+}
+
+#[test]
+fn u_srcbcd_the_first_entry_with_a_device_wins_over_later_loaders() {
+    let text = format!(
+        "{SAMPLE}\nWindows Boot Loader\n-------------------\ndevice                  partition=C:\n"
+    );
+    assert_eq!(
+        parse_boot_manager_device(&text),
+        Some(BootDevice::Letter('T'))
+    );
 }
 
 #[test]
@@ -96,6 +110,7 @@ fn u_srcbcd_only_a_buffer_that_starts_with_regf_has_the_signature() {
     assert!(has_regf_signature(b"regf"));
     assert!(has_regf_signature(b"regf\x00\x01rest"));
     assert!(!has_regf_signature(b"reg"));
+    assert!(!has_regf_signature(b"regx"));
     assert!(!has_regf_signature(b""));
     assert!(!has_regf_signature(b"Regf"));
     assert!(!has_regf_signature(b"xregf"));

@@ -17,13 +17,13 @@ pub fn parse_boot_manager_device(text: &str) -> Option<BootDevice> {
     let entry = entries
         .iter()
         .find(|entry| entry.value("device").is_some())?;
-    let value = entry.value("device")?.trim();
+    let value = entry.value("device")?;
     if let Some(letter) = device_drive_letter(value) {
         return Some(BootDevice::Letter(letter));
     }
     let rest = value.strip_prefix("partition=")?;
     let digits = rest.strip_prefix(HARDDISK_VOLUME_PREFIX)?;
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     digits.parse().ok().map(BootDevice::HarddiskVolume)
@@ -47,7 +47,7 @@ pub fn bcdedit_bootmgr_arguments() -> Vec<String> {
 }
 
 pub fn has_regf_signature(bytes: &[u8]) -> bool {
-    bytes.len() >= REGF_SIGNATURE.len() && &bytes[..REGF_SIGNATURE.len()] == REGF_SIGNATURE
+    bytes.starts_with(REGF_SIGNATURE)
 }
 
 #[cfg(windows)]
