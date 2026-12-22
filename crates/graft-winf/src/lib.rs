@@ -25,6 +25,7 @@ pub mod probe;
 pub mod process;
 #[cfg(windows)]
 pub mod snapshot;
+pub mod source_bcd;
 #[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
