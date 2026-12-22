@@ -29,6 +29,7 @@ pub const ENTRY_OFFSET_GPT_ID: usize = 48;
 pub const LAYOUT_OFFSET_STYLE: usize = 0;
 pub const LAYOUT_OFFSET_COUNT: usize = 4;
 pub const LAYOUT_OFFSET_ENTRIES: usize = 48;
+pub const LAYOUT_OFFSET_GPT_DISK_ID: usize = 8;
 pub const LAYOUT_MAX_PARTITIONS: usize = 1024;
 
 pub const PREDICT_FAILURE_SIZE: usize = 516;
@@ -379,6 +380,24 @@ pub fn parse_drive_layout(buffer: &[u8]) -> Result<DriveLayout, ParseError> {
         entries.push(parse_entry(region)?);
     }
     Ok(DriveLayout { style, entries })
+}
+
+pub fn parse_gpt_disk_id(buffer: &[u8]) -> Result<Guid, ParseError> {
+    let raw = u32_at(buffer, LAYOUT_OFFSET_STYLE, "layout style")?;
+    if parse_partition_style(raw)? != PartitionStyle::Gpt {
+        return Err(ParseError::Invalid {
+            what: "layout style is not GPT",
+            value: raw as u64,
+        });
+    }
+    guid_at(buffer, LAYOUT_OFFSET_GPT_DISK_ID, "gpt disk id")
+}
+
+pub fn gpt_partition_id_at(layout: &DriveLayout, starting_offset: u64) -> Option<Guid> {
+    layout.entries.iter().find_map(|entry| match &entry.kind {
+        EntryKind::Gpt { id, .. } if entry.starting_offset == starting_offset => Some(*id),
+        _ => None,
+    })
 }
 
 pub fn layout_is_dynamic(layout: &DriveLayout) -> bool {

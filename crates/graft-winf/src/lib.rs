@@ -2,6 +2,9 @@
 
 pub mod align;
 pub mod assemble;
+pub mod bcd;
+#[cfg(windows)]
+pub mod boot;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
@@ -29,6 +32,8 @@ pub mod vss_abi;
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
+#[cfg(windows)]
+pub use boot::WinBootWriter;
 #[cfg(all(windows, feature = "live-vhd"))]
 pub use device::open_destination_vhd;
 #[cfg(windows)]
