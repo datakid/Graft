@@ -175,3 +175,4 @@ REQUEST: lead: contract 4 asks for a set covering every copied volume, `Snapshot
 REQUEST: lead: no test for 2 ShortWrite and W-05 (needs the transfer accounting as a pure function), W-11 leaked handles, W-12 nothing persists. Give a job or mark accepted.
 DONE: S1
 STACKED: winf/s1-contract-table on winf/w11-snapshot-tests
+READY: winf/s1-contract-table f10dcfe notes only, S1
