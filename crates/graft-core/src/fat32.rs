@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::error::GraftError;
 
 pub trait ByteSource {
@@ -169,11 +171,15 @@ pub fn parse_layout(source: &mut dyn ByteSource) -> Result<Fat32Layout, GraftErr
     })
 }
 
-fn next_cluster(
+const FAT_END_OF_CHAIN: u32 = 0x0FFF_FFF8;
+const FAT_BAD_CLUSTER: u32 = 0x0FFF_FFF7;
+const FAT_RESERVED_START: u32 = 0x0FFF_FFF0;
+
+fn fat_entry(
     source: &mut dyn ByteSource,
     layout: &Fat32Layout,
     cluster: u32,
-) -> Result<Option<u32>, GraftError> {
+) -> Result<u32, GraftError> {
     let fat_entries = layout.fat_size_sectors as u64 * layout.bytes_per_sector as u64 / 4;
     if cluster as u64 >= fat_entries {
         return Err(GraftError::Fat32Corrupt(format!(
@@ -181,8 +187,16 @@ fn next_cluster(
         )));
     }
     let entry = source.read_vec(layout.fat_offset(cluster), 4)?;
-    let raw = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF;
-    if !(2..0x0FFF_FFF8).contains(&raw) {
+    Ok(u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]) & 0x0FFF_FFFF)
+}
+
+fn next_cluster(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    cluster: u32,
+) -> Result<Option<u32>, GraftError> {
+    let raw = fat_entry(source, layout, cluster)?;
+    if !(2..FAT_END_OF_CHAIN).contains(&raw) {
         Ok(None)
     } else {
         Ok(Some(raw))
@@ -382,6 +396,81 @@ pub fn find_path(
         position += 1;
     }
     Ok(None)
+}
+
+fn file_chain(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    first_cluster: u32,
+) -> Result<Vec<u32>, GraftError> {
+    let data_sectors = layout
+        .total_sectors
+        .saturating_sub(layout.data_start_sector());
+    let end = data_sectors / u64::from(layout.sectors_per_cluster) + 2;
+    let mut seen = BTreeSet::new();
+    let mut chain = Vec::new();
+    let mut current = first_cluster;
+    loop {
+        if current < 2 || u64::from(current) >= end {
+            return Err(GraftError::Fat32Corrupt(format!(
+                "cluster {current} outside the volume"
+            )));
+        }
+        if !seen.insert(current) {
+            return Err(GraftError::Fat32Corrupt(format!(
+                "cluster chain loops at {current}"
+            )));
+        }
+        chain.push(current);
+        let fault = match fat_entry(source, layout, current)? {
+            0 => "free",
+            FAT_BAD_CLUSTER => "bad",
+            1 | FAT_RESERVED_START..=0x0FFF_FFF6 => "reserved",
+            FAT_END_OF_CHAIN.. => return Ok(chain),
+            next => {
+                current = next;
+                continue;
+            }
+        };
+        return Err(GraftError::Fat32Corrupt(format!(
+            "{fault} FAT entry in the chain at cluster {current}"
+        )));
+    }
+}
+
+pub fn read_file(
+    source: &mut dyn ByteSource,
+    layout: &Fat32Layout,
+    file: &FoundFile,
+    max_bytes: u64,
+) -> Result<Vec<u8>, GraftError> {
+    let size = u64::from(file.size_bytes);
+    if size > max_bytes {
+        return Err(GraftError::Fat32Corrupt(format!(
+            "file size {size} is over the limit {max_bytes}"
+        )));
+    }
+    if size == 0 {
+        return Ok(Vec::new());
+    }
+    let cluster_bytes = layout.cluster_bytes();
+    if cluster_bytes == 0 {
+        return Err(GraftError::Fat32Corrupt("cluster size is zero".to_string()));
+    }
+    let chain = file_chain(source, layout, file.first_cluster)?;
+    let needed = size.div_ceil(cluster_bytes);
+    if (chain.len() as u64) < needed {
+        return Err(GraftError::Fat32Corrupt(format!(
+            "cluster chain ends after {} of {needed} clusters",
+            chain.len()
+        )));
+    }
+    let mut data = Vec::with_capacity(size as usize);
+    for cluster in chain.into_iter().take(needed as usize) {
+        let wanted = cluster_bytes.min(size - data.len() as u64);
+        data.extend_from_slice(&source.read_vec(layout.cluster_offset(cluster), wanted)?);
+    }
+    Ok(data)
 }
 
 pub fn find_boot_loader(source: &mut dyn ByteSource) -> Result<Option<FoundFile>, GraftError> {
