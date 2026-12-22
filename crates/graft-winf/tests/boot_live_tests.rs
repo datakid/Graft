@@ -346,62 +346,116 @@ fn w_boot_06_roots_that_are_not_drive_roots_are_refused_naming_the_writer() {
     assert_eq!(windows.api(), "WinBootWriter");
 }
 
+fn le32(b: &[u8], at: usize) -> usize {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize
+}
+
+fn le16(b: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([b[at], b[at + 1]]) as usize
+}
+
+fn cell(b: &[u8], offset: usize) -> usize {
+    4096 + offset + 4
+}
+
+fn subkeys(b: &[u8], list: usize, out: &mut Vec<usize>) {
+    let at = cell(b, list);
+    for index in 0..le16(b, at + 2) {
+        match &b[at..at + 2] {
+            b"lf" | b"lh" => out.push(le32(b, at + 4 + index * 8)),
+            b"li" => out.push(le32(b, at + 4 + index * 4)),
+            _ => subkeys(b, le32(b, at + 4 + index * 4), out),
+        }
+    }
+}
+
+fn walk(b: &[u8], key: usize, path: &str, out: &mut std::collections::BTreeSet<String>) {
+    let at = cell(b, key);
+    let name = String::from_utf8_lossy(&b[at + 76..at + 76 + le16(b, at + 72)]).into_owned();
+    let path = format!("{path}/{name}");
+    out.insert(path.clone());
+    let values = le32(b, at + 36);
+    for index in 0..values {
+        let vk = cell(b, le32(b, cell(b, le32(b, at + 40)) + index * 4));
+        let name = String::from_utf8_lossy(&b[vk + 20..vk + 20 + le16(b, vk + 2)]).into_owned();
+        let raw = le32(b, vk + 4);
+        let size = raw & 0x7FFF_FFFF;
+        let data = if raw & 0x8000_0000 != 0 {
+            b[vk + 8..vk + 8 + size.min(4)].to_vec()
+        } else if size == 0 {
+            Vec::new()
+        } else {
+            let start = cell(b, le32(b, vk + 8));
+            b[start..(start + size).min(b.len())].to_vec()
+        };
+        out.insert(format!("{path}:{name}={} {data:02x?}", le32(b, vk + 12)));
+    }
+    if le32(b, at + 20) > 0 {
+        let mut children = Vec::new();
+        subkeys(b, le32(b, at + 28), &mut children);
+        for child in children {
+            walk(b, child, &path, out);
+        }
+    }
+}
+
+fn content(b: &[u8]) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    walk(b, le32(b, 36), "", &mut out);
+    out
+}
+
 #[test]
 fn w_boot_07_an_install_leaves_the_store_of_the_running_windows_unchanged() {
     use graft_winf::source_bcd::{locate_source_bcd, read_source_bcd};
     let esp = Esp::create("w_boot_07_source");
     let source = locate_source_bcd().expect("locate the source store");
-    let read = || read_source_bcd(&source).expect("read the store");
-    let live = || {
-        let out = std::process::Command::new("bcdedit.exe")
-            .args(["/enum", "all", "/v"])
+    let mut report = Vec::new();
+    let mut last = read_source_bcd(&source).expect("read");
+    let mut step = |name: &str, action: &mut dyn FnMut()| {
+        action();
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        let now = read_source_bcd(&source).expect("read");
+        let bytes = last.iter().zip(&now).filter(|(a, b)| a != b).count();
+        let (old, new) = (content(&last), content(&now));
+        let gone: Vec<&String> = old.difference(&new).take(4).collect();
+        let added: Vec<&String> = new.difference(&old).take(4).collect();
+        report.push(format!(
+            "{name}: len {} bytes {bytes} seq {}/{} items {} gone {gone:?} added {added:?}",
+            now.len(),
+            le32(&now, 4),
+            le32(&now, 8),
+            new.len()
+        ));
+        last = now;
+    };
+    let tool = |name: &str, arguments: &[&str]| {
+        let out = std::process::Command::new(name)
+            .args(arguments)
             .output()
-            .expect("bcdedit");
-        String::from_utf8_lossy(&out.stdout).into_owned()
+            .expect("tool");
+        assert!(out.status.success(), "{name} {arguments:?}");
     };
-    let wait = |seconds| std::thread::sleep(std::time::Duration::from_secs(seconds));
-    let diff = |name: &str, a: &[u8], b: &[u8]| {
-        let at: Vec<usize> = (0..a.len().min(b.len()))
-            .filter(|&i| a[i] != b[i])
-            .collect();
-        let mut ranges: Vec<(usize, usize)> = Vec::new();
-        for &i in &at {
-            match ranges.last_mut() {
-                Some(last) if i <= last.1 + 4 => last.1 = i,
-                _ => ranges.push((i, i)),
-            }
-        }
-        let count = ranges.len();
-        ranges.truncate(14);
-        format!(
-            "{name} len {} {} bytes {} ranges {count} {ranges:?}",
-            a.len(),
-            b.len(),
-            at.len()
-        )
-    };
-    let early = read();
-    wait(30);
-    let before = read();
-    let entries_before = live();
-    let mut writer = WinBootWriter::new(&esp.root(), &system_root(), &source).expect("writer");
-    writer.install_boot_files(&plan()).expect("install");
-    let after = read();
-    wait(60);
-    let later = read();
-    let entries_after = live();
-    let changed: Vec<String> = entries_before
-        .lines()
-        .filter(|line| !entries_after.contains(*line))
-        .map(|line| line.trim().to_string())
-        .collect();
-    panic!(
-        "{} | {} | {} | live equal {} changed {changed:?}",
-        diff("idle", &early, &before),
-        diff("install", &before, &after),
-        diff("settle", &after, &later),
-        entries_before == entries_after
-    );
+    let windows = format!("{}Windows", system_root());
+    let letter = esp.root()[..2].to_string();
+    step("idle", &mut || {});
+    step("enum-bootmgr", &mut || {
+        tool("bcdedit.exe", &["/enum", "{bootmgr}", "/v"])
+    });
+    step("enum-all", &mut || {
+        tool("bcdedit.exe", &["/enum", "all", "/v"])
+    });
+    step("bcdboot-1", &mut || {
+        tool("bcdboot.exe", &[&windows, "/s", &letter, "/f", "UEFI"])
+    });
+    step("bcdboot-2", &mut || {
+        tool("bcdboot.exe", &[&windows, "/s", &letter, "/f", "UEFI"])
+    });
+    step("enum-store", &mut || {
+        let store = format!(r"{letter}\EFI\Microsoft\Boot\BCD");
+        tool("bcdedit.exe", &["/store", &store, "/enum", "all", "/v"])
+    });
+    panic!("{}", report.join(" | "));
 }
 
 #[test]
