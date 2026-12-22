@@ -56,6 +56,7 @@ REQUEST: lead: JournalEntry::encode writes detail unescaped, so a newline in a d
 DONE: K19 194 mutants, 190 killed by a named test, 4 equivalent with a proof below, none open
 READY: core/k19-mutation-audit 8941b5a
 DONE: K20 graft_core::fat32::read_file, u_fat_read_file_* tests, 21 mutants on the new code all fail a named test, clippy pinned green, cargo check green on 1.77. No lib.rs re-export, find_path has none. Every refusal is Fat32Corrupt so no new GraftError variant. A chain longer than the size is accepted and its whole length is validated.
+DONE: K20 CI run 50988570864 on d934d54, every job green except vectors-gate, msrv and clippy stable included
 READY: core/k20-read-file 2226c11 STACKED core/k19-mutation-audit
 
 ## K19 mutation audit
