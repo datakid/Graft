@@ -18,7 +18,7 @@ required. If this file and any other document disagree, this file is correct.
 | `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices only | Never run against a physical disk |
 | Windows device layer (`graft-winf`) | Partly written: error mapping, aligned buffers, handles, privilege, disk and volume queries, volume lock and dismount, raw disk handles | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job. Never run against a physical disk. Not wired into the CLI |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
-| BCD and boot-entry writer | Not written | The engine side has an interface and a mock only |
+| BCD and boot-entry writer | Written, not verified on hardware | Runs `bcdboot` onto the ESP of a scratch GPT VHD on `windows-2022` in the `winf-live` job and reads the store back through `bcdedit`. The CLI does not call it yet. Never booted a machine |
 | Reference vectors | 7 of 8 captured from Windows and `sgdisk` | The real Windows 11 layout dump is pending |
 | Physical hardware qualification | Not started | |
 | Independent boot verification | Not started | |
@@ -46,7 +46,7 @@ required. If this file and any other document disagree, this file is correct.
 
 ---
 
-## What is not written yet
+## What is not proven yet
 
 ### VSS snapshot capture of a real system volume
 
@@ -54,7 +54,7 @@ The provider is written. The interface is declared by hand from `docs/WINF-VSS-A
 
 ### The boot configuration writer
 
-Interface and mock exist in `graft-engine`. The Windows side, which writes the boot files and a BCD store and reads the store back, is not written. This is the difference between a copy and a
+Interface and mock exist in `graft-engine`, and `graft-winf` implements it. The writer is not called by the CLI yet, and nothing it wrote has booted a machine. This is the difference between a copy and a
 migration.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
