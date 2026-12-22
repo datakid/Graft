@@ -348,12 +348,60 @@ fn w_boot_06_roots_that_are_not_drive_roots_are_refused_naming_the_writer() {
 
 #[test]
 fn w_boot_07_an_install_leaves_the_store_of_the_running_windows_unchanged() {
+    use graft_winf::source_bcd::{locate_source_bcd, read_source_bcd};
     let esp = Esp::create("w_boot_07_source");
-    let source = graft_winf::source_bcd::locate_source_bcd().expect("locate the source store");
+    let source = locate_source_bcd().expect("locate the source store");
+    let read = || read_source_bcd(&source).expect("read the store");
+    let live = || {
+        let out = std::process::Command::new("bcdedit.exe")
+            .args(["/enum", "all", "/v"])
+            .output()
+            .expect("bcdedit");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let wait = |seconds| std::thread::sleep(std::time::Duration::from_secs(seconds));
+    let diff = |name: &str, a: &[u8], b: &[u8]| {
+        let at: Vec<usize> = (0..a.len().min(b.len()))
+            .filter(|&i| a[i] != b[i])
+            .collect();
+        let mut ranges: Vec<(usize, usize)> = Vec::new();
+        for &i in &at {
+            match ranges.last_mut() {
+                Some(last) if i <= last.1 + 4 => last.1 = i,
+                _ => ranges.push((i, i)),
+            }
+        }
+        let count = ranges.len();
+        ranges.truncate(14);
+        format!(
+            "{name} len {} {} bytes {} ranges {count} {ranges:?}",
+            a.len(),
+            b.len(),
+            at.len()
+        )
+    };
+    let early = read();
+    wait(30);
+    let before = read();
+    let entries_before = live();
     let mut writer = WinBootWriter::new(&esp.root(), &system_root(), &source).expect("writer");
     writer.install_boot_files(&plan()).expect("install");
-    let outcome = writer.read_back().expect("read back");
-    assert!(outcome.source_bcd_digest_unchanged);
+    let after = read();
+    wait(60);
+    let later = read();
+    let entries_after = live();
+    let changed: Vec<String> = entries_before
+        .lines()
+        .filter(|line| !entries_after.contains(*line))
+        .map(|line| line.trim().to_string())
+        .collect();
+    panic!(
+        "{} | {} | {} | live equal {} changed {changed:?}",
+        diff("idle", &early, &before),
+        diff("install", &before, &after),
+        diff("settle", &after, &later),
+        entries_before == entries_after
+    );
 }
 
 #[test]
