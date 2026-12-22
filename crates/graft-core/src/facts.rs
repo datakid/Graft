@@ -233,6 +233,22 @@ impl SourceFacts {
         })
     }
 
+    pub fn non_ntfs_mounted_volume(&self) -> Option<(&SourcePartition, &VolumeFacts)> {
+        let sector = u64::from(self.disk.sector_size);
+        self.partitions
+            .iter()
+            .filter(|partition| partition.kind != PartitionKind::Esp)
+            .find_map(|partition| {
+                let start = partition.first_lba.checked_mul(sector)?;
+                let volume = self.disk.volumes.iter().find(|volume| {
+                    volume.offset_bytes == start
+                        && volume.mount_point.is_some()
+                        && !volume.fs.eq_ignore_ascii_case("NTFS")
+                })?;
+                Some((partition, volume))
+            })
+    }
+
     pub fn windows_used_ratio_percent(&self) -> Option<u32> {
         let partition = self.windows_partition()?;
         if partition.used_bytes == 0 {

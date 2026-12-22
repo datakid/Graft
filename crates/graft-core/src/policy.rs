@@ -417,10 +417,18 @@ pub fn evaluate(
         findings.push(Finding::new(Code::R19));
     }
 
-    if let Some(partition) = source.non_ntfs_windows_partition() {
+    let non_ntfs = source
+        .non_ntfs_windows_partition()
+        .map(|partition| (partition.index, partition.fs.as_str()))
+        .or_else(|| {
+            source
+                .non_ntfs_mounted_volume()
+                .map(|(partition, volume)| (partition.index, volume.fs.as_str()))
+        });
+    if let Some((index, fs)) = non_ntfs {
         findings.push(Finding::with_detail(
             Code::R20,
-            format!("partition {} reports {}", partition.index, partition.fs),
+            format!("partition {index} reports {fs}"),
         ));
     }
 

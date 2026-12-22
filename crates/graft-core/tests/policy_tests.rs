@@ -1414,3 +1414,78 @@ fn u_pol_disk_description_is_exact() {
         "disk 2 · M · NVMe · 500 GB · 512 B sectors · serial <unknown>"
     );
 }
+
+fn with_volume(partition: usize, mount_point: Option<&str>, fs: &str) -> SourceFacts {
+    let mut source = base_source();
+    let offset_bytes = source.partitions[partition].first_lba * 512;
+    source.disk.volumes.push(VolumeFacts {
+        guid_path: "\\\\?\\Volume{data}\\".to_string(),
+        mount_point: mount_point.map(str::to_string),
+        label: "data".to_string(),
+        fs: fs.to_string(),
+        encrypted: false,
+        page_file: false,
+        hibernation_file: false,
+        disk_index: 0,
+        offset_bytes,
+        len_bytes: 1000,
+    });
+    source
+}
+
+fn data_volume(mount_point: Option<&str>, fs: &str) -> Decision {
+    let mut source = with_volume(3, mount_point, fs);
+    source.partitions[3].kind = PartitionKind::Basic;
+    source.partitions[3].fs = fs.to_string();
+    decision_for(&source, &base_disk(1, 512))
+}
+
+#[test]
+fn u_pol_mounted_non_ntfs_data_volume_refuses() {
+    for (mount_point, fs) in [
+        ("D:\\", "FAT32"),
+        ("C:\\mnt\\data\\", "exFAT"),
+        ("E:\\", ""),
+    ] {
+        let decision = data_volume(Some(mount_point), fs);
+        assert_eq!(only_code(&decision), Code::R20);
+        assert_eq!(
+            decision.findings[0].detail,
+            format!("partition 3 reports {fs}")
+        );
+    }
+}
+
+#[test]
+fn u_pol_unmounted_or_ntfs_data_volume_passes() {
+    assert!(data_volume(None, "FAT32").allowed);
+    assert!(data_volume(Some("D:\\"), "NTFS").allowed);
+    assert!(data_volume(Some("D:\\"), "ntfs").allowed);
+}
+
+#[test]
+fn u_pol_mounted_esp_passes() {
+    let source = with_volume(0, Some("S:\\"), "FAT32");
+    assert!(decision_for(&source, &base_disk(1, 512)).allowed);
+}
+
+#[test]
+fn u_pol_volume_matches_the_partition_by_byte_offset() {
+    let mut source = with_volume(3, Some("D:\\"), "FAT32");
+    source.disk.volumes[0].offset_bytes += 512;
+    assert!(decision_for(&source, &base_disk(1, 512)).allowed);
+    let mut source = with_volume(3, Some("D:\\"), "FAT32");
+    source.disk.sector_size = 4096;
+    assert!(source.non_ntfs_mounted_volume().is_none());
+    source.disk.volumes[0].offset_bytes = source.partitions[3].first_lba * 4096;
+    let (partition, volume) = source.non_ntfs_mounted_volume().unwrap();
+    assert_eq!((partition.index, volume.fs.as_str()), (3, "FAT32"));
+}
+
+#[test]
+fn u_pol_mounted_refusal_reports_the_volume_filesystem() {
+    let source = with_volume(3, Some("D:\\"), "FAT32");
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(only_code(&decision), Code::R20);
+    assert_eq!(decision.findings[0].detail, "partition 3 reports FAT32");
+}
