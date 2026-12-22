@@ -527,6 +527,10 @@ fn t_pol_27_no_override_of_refusal() {
 #[test]
 fn t_pol_28_every_code_documented() {
     let document = include_str!("../../../docs/REFUSALS.md");
+    assert!(graft_core::policy::refusal_codes_documented(document));
+    assert!(!graft_core::policy::refusal_codes_documented(
+        &document.replace("R20", "")
+    ));
     for code in Code::ALL {
         assert!(
             document.contains(code.as_str()),
