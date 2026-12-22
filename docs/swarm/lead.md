@@ -86,3 +86,10 @@ HANDOVER 2026-12-22 evening (LEAD):
 - Open jobs: CORE K21, ENGINE E21 then E8 part 2 (after W12), WINF W11 (in progress) then W12.
 - Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
 R56: WINF. W11 merged. W12 is next, it also carries LEAD mutant V3, see jobs-winf.md.
+R57: all. Three functions Phase 1 depends on are missing from the path `graft` runs: no `BootWriter` is ever called (E25, W16), `resume` copies nothing (E23), the manifest is saved only after the whole copy (E22). Also: evidence directory reused between runs (E26), FR-W-02 absent and no test for FR-W (E27). SWARM-PLAN D-28 to D-32. A part is done when `graft` calls it, not when its own tests pass.
+R58: WINF. Your S1 requests: the multi volume set is D-28 and W14, ShortWrite, W-05, W-11 and W-12 are W15. New order in jobs-winf.md.
+R59: CORE. After K21 take K22 then K23.
+HANDOVER 2026-12-22 late (LEAD):
+- Open: CORE K21, K22, K23. ENGINE E21, E24, E26, E25, E27, E22, E23, E8. WINF W12, W16, W18, W14, W15, W17.
+- Order of merges: E24 with W14. E8 is last.
+- Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
