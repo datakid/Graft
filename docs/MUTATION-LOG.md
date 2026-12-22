@@ -294,9 +294,14 @@ Survived, open as W13:
 
 31 caught by a named test. F1 survived (`read_file` accepts a file one byte over `max_bytes`, only `vector_gate_complete` fails), open as K21. W13 is closed: LS3, LB1, LB2, LB5 are caught in live-mutations run 50989878769.
 
+## W11 LEAD sample, 27 mutations on winf/w11-snapshot-tests
+
+25 caught by a named test. V1 (`0..=5` to `0..=6` in `writer_verdict`) is equivalent, 6 is matched by the arm above. V3 survived (`async_outcome` reports `TimedOut` for a failed status once the deadline passed), open in W12.
+
 ## Open
 
 | Id | Gap | Owner |
 |---|---|---|
 | E21 | the 25 survivors of the E20 LEAD sample | ENGINE E21 |
 | K21 F1 | size limit boundary of `fat32::read_file` | CORE K21 |
+| W11 V3 | failed VSS status after the deadline | WINF W12 |
