@@ -28,6 +28,7 @@ pub mod snapshot;
 pub mod source_bcd;
 #[cfg(windows)]
 pub mod volume;
+pub mod volume_file;
 pub mod vss_abi;
 
 pub use align::{

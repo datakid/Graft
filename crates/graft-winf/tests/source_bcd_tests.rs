@@ -116,3 +116,37 @@ fn u_srcbcd_only_a_buffer_that_starts_with_regf_has_the_signature() {
     assert!(!has_regf_signature(b"xregf"));
     assert_eq!(PROBE_BYTES, 4096);
 }
+
+#[test]
+fn u_srcbcd_a_store_path_splits_into_its_volume_and_the_file_on_it() {
+    assert_eq!(
+        split_store_path(&store_path(BootDevice::HarddiskVolume(3))),
+        Some((
+            r"\\?\GLOBALROOT\Device\HarddiskVolume3".to_string(),
+            STORE_RELATIVE_PATH
+        ))
+    );
+    assert_eq!(
+        split_store_path(&store_path(BootDevice::Letter('T'))),
+        Some((r"\\.\T:".to_string(), STORE_RELATIVE_PATH))
+    );
+}
+
+#[test]
+fn u_srcbcd_a_path_that_names_no_volume_is_not_split() {
+    for path in [
+        "",
+        "BCD",
+        r"T:\",
+        r"1:\BCD",
+        r"TT:\BCD",
+        r"\\server\share\BCD",
+        r"\\?\GLOBALROOT\Device\HarddiskVolume3",
+        r"\\?\GLOBALROOT\Device\HarddiskVolume3\",
+        r"\\?\GLOBALROOT\Device\HarddiskVolume\BCD",
+        r"\\?\GLOBALROOT\Device\HarddiskVolumeX\BCD",
+        r"\\?\GLOBALROOT\Device\CdRom0\BCD",
+    ] {
+        assert_eq!(split_store_path(path), None, "{path}");
+    }
+}

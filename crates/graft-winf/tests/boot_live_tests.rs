@@ -347,6 +347,16 @@ fn w_boot_06_roots_that_are_not_drive_roots_are_refused_naming_the_writer() {
 }
 
 #[test]
+fn w_boot_07_an_install_leaves_the_store_of_the_running_windows_unchanged() {
+    let esp = Esp::create("w_boot_07_source");
+    let source = graft_winf::source_bcd::locate_source_bcd().expect("locate the source store");
+    let mut writer = WinBootWriter::new(&esp.root(), &system_root(), &source).expect("writer");
+    writer.install_boot_files(&plan()).expect("install");
+    let outcome = writer.read_back().expect("read back");
+    assert!(outcome.source_bcd_digest_unchanged);
+}
+
+#[test]
 fn w_boot_06_install_without_a_readable_source_store_is_refused_before_bcdboot_runs() {
     let esp = Esp::create("w_boot_06_nosource");
     let missing = std::env::temp_dir().join("graft_boot_no_such_source.bcd");
