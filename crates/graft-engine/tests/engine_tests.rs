@@ -3466,3 +3466,467 @@ fn u_snap_release_then_drop_releases_the_shadow_copy_once() {
     assert_eq!(provider.release_calls(), 1);
     assert_eq!(provider.live_count(), 0);
 }
+
+struct ScriptedDevice {
+    info: DeviceInfo,
+    failure: Option<DeviceError>,
+    writes: Vec<(u64, usize)>,
+    reads: u64,
+    flushes: u64,
+}
+
+impl ScriptedDevice {
+    fn new(serial: &str, sector_size: u32, failure: Option<DeviceError>) -> ScriptedDevice {
+        ScriptedDevice {
+            info: DeviceInfo {
+                name: "scripted".to_string(),
+                serial: serial.to_string(),
+                capacity_bytes: 128 * 1024 * 1024,
+                sector_size,
+                writable: true,
+            },
+            failure,
+            writes: Vec::new(),
+            reads: 0,
+            flushes: 0,
+        }
+    }
+
+    fn outcome(&self) -> Result<(), DeviceError> {
+        match &self.failure {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+}
+
+impl BlockDevice for ScriptedDevice {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn read_at(&mut self, _offset: u64, _buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.reads += 1;
+        self.outcome()
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.writes.push((offset, data.len()));
+        self.outcome()
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.flushes += 1;
+        self.outcome()
+    }
+}
+
+fn armed_writer() -> (GuardedWriter, LayoutPlan) {
+    let (_, _, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    (writer, plan)
+}
+
+#[test]
+fn u_guard_zero_length_write_never_reaches_the_device() {
+    let (mut writer, _) = armed_writer();
+    let mut device = ScriptedDevice::new("DST0001", 512, None);
+    assert_eq!(
+        writer.write(&mut device, 0, &[]),
+        Err(GraftError::Io("zero length write".to_string()))
+    );
+    assert!(device.writes.is_empty());
+    assert!(!writer.write_attempted());
+    assert!(writer.writes().is_empty());
+}
+
+#[test]
+fn u_guard_verify_destination_checks_serial_and_sector_size() {
+    let (writer, _) = armed_writer();
+    let matching = ScriptedDevice::new("dst0001", 512, None);
+    assert_eq!(writer.verify_destination(&matching), Ok(()));
+    let wide = ScriptedDevice::new("DST0001", 4096, None);
+    assert_eq!(
+        writer.verify_destination(&wide),
+        Err(GraftError::SectorSizeMismatch {
+            source: 512,
+            destination: 4096
+        })
+    );
+    let other = ScriptedDevice::new("OTHER", 512, None);
+    assert_eq!(
+        writer.verify_destination(&other),
+        Err(GraftError::DestinationChanged {
+            expected: "DST0001".to_string(),
+            found: "OTHER".to_string()
+        })
+    );
+}
+
+#[test]
+fn u_guard_unaligned_read_never_reaches_the_device() {
+    let (mut writer, _) = armed_writer();
+    let mut device = ScriptedDevice::new("DST0001", 512, None);
+    for (offset, len) in [(1u64, 512usize), (0, 100)] {
+        let mut buffer = vec![0u8; len];
+        assert_eq!(
+            writer.read(&mut device, offset, &mut buffer),
+            Err(GraftError::Unaligned {
+                requested: offset,
+                alignment: 512
+            })
+        );
+    }
+    assert_eq!(device.reads, 0);
+    let mut buffer = vec![0u8; 512];
+    assert_eq!(writer.read(&mut device, 512, &mut buffer), Ok(()));
+    assert_eq!(device.reads, 1);
+}
+
+#[test]
+fn u_guard_every_device_error_arm_is_mapped() {
+    let cases = [
+        (
+            DeviceError::Cancelled,
+            GraftError::Aborted("cancelled".to_string()),
+        ),
+        (
+            DeviceError::Disconnected("gone".to_string()),
+            GraftError::Aborted("device disconnected: gone".to_string()),
+        ),
+        (
+            DeviceError::ShortRead {
+                wanted: 1024,
+                got: 512,
+            },
+            GraftError::ShortRead {
+                wanted: 1024,
+                got: 512,
+            },
+        ),
+        (
+            DeviceError::ShortWrite {
+                wanted: 2048,
+                wrote: 512,
+            },
+            GraftError::ShortWrite {
+                wanted: 2048,
+                wrote: 512,
+            },
+        ),
+        (
+            DeviceError::Unaligned {
+                offset: 4096,
+                len: 100,
+                alignment: 512,
+            },
+            GraftError::Unaligned {
+                requested: 4096,
+                alignment: 512,
+            },
+        ),
+        (
+            DeviceError::Unaligned {
+                offset: 0,
+                len: 100,
+                alignment: 512,
+            },
+            GraftError::Unaligned {
+                requested: 100,
+                alignment: 512,
+            },
+        ),
+        (
+            DeviceError::ReadOnly,
+            GraftError::Io("device is read-only".to_string()),
+        ),
+        (
+            DeviceError::OutOfRange {
+                offset: 512,
+                len: 1024,
+                capacity: 4096,
+            },
+            GraftError::OutOfPlan {
+                offset: 512,
+                len: 4096,
+            },
+        ),
+        (
+            DeviceError::Io("boom".to_string()),
+            GraftError::Io("device io error: boom".to_string()),
+        ),
+    ];
+    for (raised, expected) in cases {
+        let (mut writer, _) = armed_writer();
+        let mut device = ScriptedDevice::new("DST0001", 512, Some(raised.clone()));
+        let mut buffer = vec![0u8; 512];
+        assert_eq!(
+            writer.read(&mut device, 0, &mut buffer),
+            Err(expected),
+            "{raised:?}"
+        );
+    }
+}
+
+#[test]
+fn u_guard_flush_reaches_the_device_and_reports_its_failure() {
+    let (mut writer, _) = armed_writer();
+    let mut healthy = ScriptedDevice::new("DST0001", 512, None);
+    assert_eq!(writer.flush(&mut healthy), Ok(()));
+    assert_eq!(healthy.flushes, 1);
+    let mut failing =
+        ScriptedDevice::new("DST0001", 512, Some(DeviceError::Io("boom".to_string())));
+    assert_eq!(
+        writer.flush(&mut failing),
+        Err(GraftError::Io("device io error: boom".to_string()))
+    );
+    assert_eq!(failing.flushes, 1);
+}
+
+#[test]
+fn u_guard_write_accounting_follows_the_device() {
+    let (mut writer, plan) = armed_writer();
+    assert!(writer.is_armed());
+    assert_eq!(writer.allowed_ranges(), plan.writable_ranges().as_slice());
+    let mut device = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
+    let data = vec![0xAB; 512];
+    writer.write(&mut device, 0, &data).unwrap();
+    assert_eq!(device.peek(0, 512), data);
+    assert!(writer.write_attempted());
+    assert_eq!(writer.bytes_written(), 512);
+    assert_eq!(writer.writes().len(), 1);
+    assert_eq!(
+        (writer.writes()[0].offset, writer.writes()[0].len),
+        (0, 512)
+    );
+
+    let (mut writer, _) = armed_writer();
+    let mut failing =
+        ScriptedDevice::new("DST0001", 512, Some(DeviceError::Io("boom".to_string())));
+    assert_eq!(
+        writer.write(&mut failing, 0, &data),
+        Err(GraftError::Io("device io error: boom".to_string()))
+    );
+    assert_eq!(failing.writes, vec![(0, 512)]);
+    assert!(writer.write_attempted());
+    assert_eq!(writer.bytes_written(), 0);
+    assert!(writer.writes().is_empty());
+}
+
+#[test]
+fn u_guard_arm_decides_whether_the_device_is_written() {
+    let (_, _, plan) = devices();
+    let data = vec![1u8; 512];
+    for typed in ["", "   ", "OTHER"] {
+        let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+        assert!(writer.arm(typed).is_err(), "{typed:?}");
+        assert!(!writer.is_armed());
+        let mut device = ScriptedDevice::new("DST0001", 512, None);
+        assert!(writer.write(&mut device, 0, &data).is_err());
+        assert!(device.writes.is_empty());
+    }
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm(" dst0001 ").unwrap();
+    let mut device = ScriptedDevice::new("DST0001", 512, None);
+    writer.write(&mut device, 0, &data).unwrap();
+    assert_eq!(device.writes, vec![(0, 512)]);
+}
+
+#[test]
+fn u_verify_accumulator_counts_every_byte() {
+    let mut accumulator = DigestAccumulator::new();
+    accumulator.update(&[1u8; 700]);
+    accumulator.update(&[2u8; 300]);
+    assert_eq!(accumulator.bytes(), 1000);
+    assert_eq!(accumulator.finish().1, 1000);
+}
+
+#[test]
+fn u_verify_report_text_is_exact() {
+    let mut report = graft_engine::verify::VerificationReport::new();
+    for (offset, source, destination) in [(0u64, "a", "a"), (512, "b", "c"), (1024, "d", "d")] {
+        report.record(graft_engine::verify::SegmentDigest {
+            partition: 2,
+            offset,
+            len: 512,
+            source_digest: source.to_string(),
+            destination_digest: destination.to_string(),
+        });
+    }
+    assert_eq!(
+        report.render_text(),
+        "segments checked   3\nbytes verified     1536\nmismatches         1\nfirst mismatch     partition 2 offset 512 length 512\n  source      b\n  destination c\n"
+    );
+}
+
+fn guard_lock_directory(tag: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("graft-e21-lock-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+#[test]
+fn u_lock_reclaim_leaves_a_held_lock_in_place() {
+    let directory = guard_lock_directory("held");
+    let path = directory.join("run.lock");
+    let text = "pid 7\nboot_id here\n";
+    std::fs::write(&path, text).unwrap();
+    let result = graft_engine::lock::RunLock::reclaim_stale(&path, &|_| true, "here");
+    assert_eq!(
+        result,
+        Err(GraftError::Refused(vec![
+            "run lock held by process 7".to_string()
+        ]))
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_lock_that_cannot_be_read_is_not_free() {
+    let directory = guard_lock_directory("unreadable");
+    let path = directory.join("run.lock");
+    std::fs::create_dir_all(&path).unwrap();
+    let result = graft_engine::lock::RunLock::inspect(&path, &|_| true, "here");
+    assert!(matches!(result, Err(GraftError::Io(_))), "{result:?}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+struct CountingSnapshots {
+    created: u32,
+}
+
+impl graft_engine::snapshot::SnapshotProvider for CountingSnapshots {
+    type Device = MockDevice;
+
+    fn create(
+        &mut self,
+        _timeout: Duration,
+    ) -> Result<
+        graft_engine::snapshot::SnapshotSet<MockDevice>,
+        graft_engine::snapshot::SnapshotError,
+    > {
+        self.created += 1;
+        Ok(graft_engine::snapshot::SnapshotSet {
+            id: "set".to_string(),
+            device: MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512),
+        })
+    }
+
+    fn release(&mut self, _id: &str) -> Result<(), graft_engine::snapshot::SnapshotError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn u_snapshot_empty_extent_is_refused_before_a_snapshot_exists() {
+    let mut provider = CountingSnapshots { created: 0 };
+    let mut raw = MockDevice::new("source", "SRC0001", 4 * 1024 * 1024, 512);
+    let refused = matches!(
+        SnapshotBackedSource::open(
+            &mut provider,
+            &mut raw,
+            1024 * 1024,
+            0,
+            Duration::from_secs(1)
+        ),
+        Err(GraftError::Refused(_))
+    );
+    assert!(refused);
+    assert_eq!(provider.created, 0);
+}
+
+#[test]
+fn u_boot_plan_without_windows_partition_is_failed() {
+    let (_, _, mut plan) = devices();
+    plan.partitions
+        .retain(|partition| partition.kind != PartitionKind::Windows);
+    let checks = boot_checks_from_read_back(
+        &plan,
+        Ok(graft_engine::boot::BootReadBack {
+            windows_entry_count: 1,
+            device_disk_guid: plan.disk_guid,
+            device_partition_guid: plan.disk_guid,
+            loader_present: true,
+            source_bcd_digest_unchanged: true,
+        }),
+    );
+    assert_eq!(
+        check_kinds(&checks),
+        vec![BootCheck::BootLoaderPresent, BootCheck::Failed]
+    );
+    assert_eq!(checks[1].1, "plan has no Windows partition to match");
+}
+
+#[test]
+fn u_lock_creation_failure_is_reported_as_such() {
+    let directory = guard_lock_directory("nocreate");
+    let path = directory.join("missing").join("run.lock");
+    match graft_engine::lock::RunLock::acquire_with(&path, &|_| true, "here") {
+        Err(GraftError::Io(message)) => {
+            assert!(message.starts_with("create lock "), "{message}")
+        }
+        other => panic!("expected Io, got {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+struct FailingRelease {
+    releases: u32,
+}
+
+impl graft_engine::snapshot::SnapshotProvider for FailingRelease {
+    type Device = MockDevice;
+
+    fn create(
+        &mut self,
+        _timeout: Duration,
+    ) -> Result<
+        graft_engine::snapshot::SnapshotSet<MockDevice>,
+        graft_engine::snapshot::SnapshotError,
+    > {
+        Ok(graft_engine::snapshot::SnapshotSet {
+            id: "set".to_string(),
+            device: MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512),
+        })
+    }
+
+    fn release(&mut self, _id: &str) -> Result<(), graft_engine::snapshot::SnapshotError> {
+        self.releases += 1;
+        Err(graft_engine::snapshot::SnapshotError::ReleaseFailed(
+            "stuck".to_string(),
+        ))
+    }
+}
+
+#[test]
+fn u_snapshot_failed_release_is_reported_once() {
+    let mut provider = FailingRelease { releases: 0 };
+    let mut raw = MockDevice::new("source", "SRC0001", 4 * 1024 * 1024, 512);
+    let result = SnapshotBackedSource::open(
+        &mut provider,
+        &mut raw,
+        0,
+        1024 * 1024,
+        Duration::from_secs(1),
+    )
+    .and_then(|source| source.release());
+    assert_eq!(
+        result,
+        Err(GraftError::Refused(vec![
+            "VSS snapshot release failed: stuck".to_string()
+        ]))
+    );
+    assert_eq!(provider.releases, 1);
+}
+
+#[test]
+fn u_verify_digest_buffer_is_blake3() {
+    assert_eq!(
+        graft_engine::verify::digest_buffer(b"abc"),
+        blake3::hash(b"abc").to_hex().to_string()
+    );
+}

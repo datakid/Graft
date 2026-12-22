@@ -14,7 +14,7 @@ use graft_engine::device::{BlockDevice, CancelToken};
 use graft_engine::evidence::Evidence;
 use graft_engine::mock::MockDevice;
 use graft_engine::run;
-use graft_engine::runner::{environment_text, write_full_environment, RunConfig};
+use graft_engine::runner::{environment_text, write_full_environment, RunConfig, RunReport};
 use std::collections::BTreeMap;
 
 pub const RUN_ID: &str = "cli-run";
@@ -636,35 +636,42 @@ fn execute_run(options: &Options) -> i32 {
         Some(&cancel),
         store.as_ref(),
     ) {
-        Ok(report) => {
-            print!("{}", report.outcome.render_text());
-            println!();
-            println!(
-                "{}",
-                environment_text(&source_facts.disk, &destination_facts, config.windows_build)
-            );
-            if let Some(store) = &store {
-                if let Err(error) = write_full_environment(
-                    store,
-                    &source_facts.disk,
-                    &destination_facts,
-                    config.windows_build,
-                    report.verdict,
-                ) {
-                    eprintln!("environment.txt not written: {error}");
-                    return EXIT_ABORTED;
-                }
-            }
-            if let Some(root) = &report.evidence_root {
-                println!("evidence {root}");
-            }
-            report.verdict.exit_code()
-        }
+        Ok(report) => finish_run(
+            &report,
+            store.as_ref(),
+            &source_facts.disk,
+            &destination_facts,
+            config.windows_build,
+        ),
         Err(error) => {
             eprintln!("aborted: {error}");
             EXIT_ABORTED
         }
     }
+}
+
+pub fn finish_run(
+    report: &RunReport,
+    store: Option<&Evidence>,
+    source: &DiskFacts,
+    destination: &DiskFacts,
+    windows_build: u32,
+) -> i32 {
+    print!("{}", report.outcome.render_text());
+    println!();
+    println!("{}", environment_text(source, destination, windows_build));
+    if let Some(store) = store {
+        if let Err(error) =
+            write_full_environment(store, source, destination, windows_build, report.verdict)
+        {
+            eprintln!("environment.txt not written: {error}");
+            return EXIT_ABORTED;
+        }
+    }
+    if let Some(root) = &report.evidence_root {
+        println!("evidence {root}");
+    }
+    report.verdict.exit_code()
 }
 
 pub fn selfcheck() -> String {

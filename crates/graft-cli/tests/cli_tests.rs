@@ -128,9 +128,14 @@ fn u_cli_evidence_on_source_volume_is_refused_before_any_write() {
         directory,
     ]))
     .unwrap();
-    assert!(graft_cli::evidence_on_target(&options));
-    assert_eq!(execute(&options), EXIT_REFUSED);
-    assert!(!std::path::Path::new(directory).exists());
+    let _ = std::fs::remove_dir_all(directory);
+    let flagged = graft_cli::evidence_on_target(&options);
+    let code = execute(&options);
+    let created = std::path::Path::new(directory).exists();
+    let _ = std::fs::remove_dir_all(directory);
+    assert!(flagged);
+    assert_eq!(code, EXIT_REFUSED);
+    assert!(!created);
 }
 
 #[test]
@@ -508,6 +513,7 @@ fn u_cli_refusal_r18_wrong_serial_exact_output() {
 #[test]
 fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
     let directory = "C:\\graft-r17-exact";
+    let _ = std::fs::remove_dir_all(directory);
     let output = graft(&[
         "run",
         "--confirm-serial",
@@ -515,6 +521,8 @@ fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
         "--evidence",
         directory,
     ]);
+    let created = std::path::Path::new(directory).exists();
+    let _ = std::fs::remove_dir_all(directory);
     assert_eq!(output.code, 2);
     assert_eq!(
         refusal_lines(&output),
@@ -524,7 +532,7 @@ fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
         .stdout
         .contains("1 refusal(s), 2 warning(s), allowed: false\n"));
     assert_eq!(output.stderr, "refused: no device was written\n");
-    assert!(!std::path::Path::new(directory).exists());
+    assert!(!created);
 }
 
 #[test]
@@ -540,6 +548,7 @@ fn u_cli_refusal_missing_serial_exact_message() {
 
 #[test]
 fn u_cli_refusal_sweep_reaches_only_r01_r17_r18() {
+    let _ = std::fs::remove_dir_all("C:\\graft-sweep");
     let mut seen = std::collections::BTreeSet::new();
     for source in ["0", "1", "2"] {
         for destination in ["0", "1", "2"] {
@@ -559,6 +568,7 @@ fn u_cli_refusal_sweep_reaches_only_r01_r17_r18() {
                         arguments.push(path);
                     }
                     let output = graft(&arguments);
+                    let _ = std::fs::remove_dir_all("C:\\graft-sweep");
                     let lines = refusal_lines(&output);
                     let expected_code = if lines.is_empty() { 0 } else { 2 };
                     assert_eq!(output.code, expected_code, "{arguments:?}");
@@ -801,4 +811,326 @@ fn u_cli_demo_source_is_the_running_system_disk() {
     let source = graft_cli::demo_source();
     assert!(source.disk.system_flag);
     assert!(source.disk.boot_flag);
+}
+
+fn exit_directory(tag: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("graft-cli-exit-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+fn run_into(directory: &std::path::Path) -> Output {
+    graft(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--evidence",
+        directory.to_str().unwrap(),
+    ])
+}
+
+#[test]
+fn u_cli_exit_report_and_verify_every_verdict_line() {
+    let directory = exit_directory("report");
+    for command in ["report", "verify"] {
+        for (text, expected) in [
+            ("PASS\n", 0),
+            ("FAIL\n", 1),
+            ("REFUSED\n", 2),
+            ("ABORTED\n", 3),
+            ("INCOMPLETE\n", 3),
+            ("SOMETHING\n", 4),
+            ("", 4),
+        ] {
+            std::fs::write(directory.join("verdict.txt"), text).unwrap();
+            let output = graft(&[command, "--evidence", directory.to_str().unwrap()]);
+            assert_eq!(output.code, expected, "{command} {text:?}");
+            assert_eq!(output.stdout, text);
+        }
+        assert_eq!(graft(&[command]).code, 4);
+        let absent = directory.join("absent");
+        let output = graft(&[command, "--evidence", absent.to_str().unwrap()]);
+        assert_eq!(output.code, 4);
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
+    let output = graft(&["run", "--confirm-serial", "   "]);
+    assert_eq!(output.code, 2);
+    assert_eq!(output.stdout, "");
+    assert_eq!(
+        output.stderr,
+        "refused: --confirm-serial <destination serial> is required\n"
+    );
+}
+
+#[test]
+fn u_cli_exit_run_without_evidence_is_incomplete() {
+    let output = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
+    assert_eq!(output.code, 3);
+    assert!(output.stdout.contains("source_serial SRC-SYNTH-001\n"));
+}
+
+#[test]
+fn u_cli_exit_run_evidence_directory_unusable() {
+    let directory = exit_directory("unusable");
+    let file = directory.join("file");
+    std::fs::write(&file, "x").unwrap();
+    let output = run_into(&file.join("evidence"));
+    assert_eq!(output.code, 3);
+    assert!(
+        output.stderr.starts_with("evidence directory unusable: "),
+        "{}",
+        output.stderr
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_run_lock_unusable() {
+    let directory = exit_directory("lockdir");
+    std::fs::create_dir_all(directory.join("cli-run").join("run.lock")).unwrap();
+    let output = run_into(&directory);
+    assert_eq!(output.code, 3);
+    assert!(
+        output.stderr.starts_with("run lock unusable: "),
+        "{}",
+        output.stderr
+    );
+    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_run_engine_error() {
+    let directory = exit_directory("engine");
+    std::fs::create_dir_all(directory.join("cli-run").join("journal.tsv")).unwrap();
+    let output = run_into(&directory);
+    assert_eq!(output.code, 3);
+    assert!(output.stderr.starts_with("aborted: "), "{}", output.stderr);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_exit_run_stale_lock_is_not_reported_as_held() {
+    let directory = exit_directory("stale");
+    std::fs::create_dir_all(directory.join("cli-run")).unwrap();
+    std::fs::write(
+        directory.join("cli-run").join("run.lock"),
+        "pid 4194303\nboot_id some-other-boot\n",
+    )
+    .unwrap();
+    assert!(!decide(&run_options(&directory)).has(graft_core::policy::Code::R19));
+    let output = run_into(&directory);
+    assert_eq!(output.code, 2);
+    assert_eq!(
+        output.stderr,
+        "refused: run lock left by dead process 4194303; reclaim it explicitly\n"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write() {
+    let options = parse(&args(&["run"])).unwrap();
+    let source = graft_cli::source_for(&options).disk;
+    let destination = graft_cli::destination_for(&options);
+    let plan = graft_cli::plan_for(&options).unwrap();
+    let directory = exit_directory("finish");
+    let store = Evidence::create(&directory, "run-f").unwrap();
+    let mut report = graft_engine::runner::RunReport {
+        verdict: Verdict::Pass,
+        outcome: RunOutcome::default(),
+        plan,
+        evidence_root: None,
+        journal: Journal::new(),
+    };
+    for (verdict, expected) in [
+        (Verdict::Pass, 0),
+        (Verdict::Fail, 1),
+        (Verdict::Refused, 2),
+        (Verdict::Aborted, 3),
+        (Verdict::Incomplete, 3),
+    ] {
+        report.verdict = verdict;
+        let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
+        assert_eq!(code, expected, "{}", verdict.as_str());
+        let written = std::fs::read_to_string(store.root().join("environment.txt")).unwrap();
+        assert!(written.ends_with(&format!("verdict {}\n", verdict.as_str())));
+    }
+    report.verdict = Verdict::Pass;
+    std::fs::remove_file(store.root().join("environment.txt")).unwrap();
+    std::fs::create_dir_all(store.root().join("environment.txt")).unwrap();
+    let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
+    assert_eq!(code, EXIT_ABORTED);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_source_and_destination_flags_reach_the_disks() {
+    let options = parse(&args(&["plan", "--source", "5", "--destination", "7"])).unwrap();
+    assert_eq!(graft_cli::source_for(&options).disk.index, 5);
+    assert_eq!(graft_cli::destination_for(&options).index, 7);
+}
+
+fn journal_up_to_copy() -> Journal {
+    let mut journal = Journal::new();
+    for phase in Phase::ORDERED {
+        if phase == Phase::Snapshot {
+            continue;
+        }
+        journal.append(phase, Event::Enter, "");
+        if phase == Phase::Copy {
+            break;
+        }
+        if phase == Phase::LockDestination {
+            journal.append(phase, Event::DestinationDestroyed, "serial=X");
+        }
+        journal.append(phase, Event::Exit, "");
+    }
+    journal
+}
+
+fn resume_cli(journal: &std::path::Path) -> Output {
+    graft(&[
+        "resume",
+        "--journal",
+        journal.to_str().unwrap(),
+        "--confirm-serial",
+        "DST-SYNTH-001",
+    ])
+}
+
+#[test]
+fn u_cli_exit_resume_missing_arguments_and_file() {
+    assert_eq!(graft(&["resume", "--confirm-serial", "X"]).code, 4);
+    assert_eq!(graft(&["resume", "--journal", "nowhere.tsv"]).code, 4);
+    let directory = exit_directory("nofile");
+    assert_eq!(resume_cli(&directory.join("journal.tsv")).code, 4);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_resume_corrupt_journal_in_each_reader() {
+    let directory = exit_directory("corrupt");
+    let path = directory.join("journal.tsv");
+    let unparsable = "0\tNoSuchPhase\tenter\t\n";
+    let inconsistent = "0\tPreflight\texit\t\n";
+    let unidentified = journal_up_to_copy().render();
+    assert!(Journal::parse(unparsable).is_err());
+    assert!(Journal::parse(inconsistent).unwrap().state().is_err());
+    assert!(Journal::parse(&unidentified).unwrap().state().is_ok());
+    for text in [unparsable, inconsistent, unidentified.as_str()] {
+        std::fs::write(&path, text).unwrap();
+        let output = resume_cli(&path);
+        assert_eq!(output.code, 3, "{text:?}");
+        assert!(
+            output.stderr.starts_with("journal unreadable: "),
+            "{text:?} {}",
+            output.stderr
+        );
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_resume_recorded_verdicts() {
+    for (verdict, expected) in [
+        (Verdict::Pass, 0),
+        (Verdict::Fail, 1),
+        (Verdict::Refused, 2),
+        (Verdict::Aborted, 3),
+        (Verdict::Incomplete, 3),
+    ] {
+        let (journal, directory) = completed_journal("recorded", Some(verdict));
+        let output = resume_cli(std::path::Path::new(&journal));
+        assert_eq!(output.code, expected, "{}", verdict.as_str());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+    let (journal, directory) = completed_journal("garbled", None);
+    let verdict_path = std::path::Path::new(&journal).with_file_name("verdict.txt");
+    std::fs::write(verdict_path, "MAYBE\n").unwrap();
+    let output = resume_cli(std::path::Path::new(&journal));
+    assert_eq!(output.code, 3);
+    assert!(
+        output.stderr.starts_with("recorded verdict unreadable: "),
+        "{}",
+        output.stderr
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_resume_lock_unusable() {
+    let directory = exit_directory("resumelock");
+    let path = directory.join("journal.tsv");
+    std::fs::write(&path, journal_up_to_copy().render()).unwrap();
+    std::fs::create_dir_all(directory.join("run.lock")).unwrap();
+    let output = resume_cli(&path);
+    assert_eq!(output.code, 3);
+    assert!(
+        output.stderr.starts_with("run lock unusable: "),
+        "{}",
+        output.stderr
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_demo_source_facts_are_exact() {
+    let source = graft_cli::demo_source();
+    assert_eq!(source.disk.capacity_bytes, 1_073_741_824);
+    assert_eq!(source.disk.volumes[0].offset_bytes, 122_683_392);
+    assert_eq!(source.disk.volumes[0].len_bytes, 798_916_608);
+    let types: Vec<_> = source
+        .partitions
+        .iter()
+        .map(|partition| partition.type_guid)
+        .collect();
+    assert_eq!(
+        types,
+        vec![
+            graft_core::guid::ESP_TYPE,
+            graft_core::guid::MSR_TYPE,
+            graft_core::guid::BASIC_DATA_TYPE,
+            graft_core::guid::WINRE_TYPE,
+        ]
+    );
+}
+
+#[test]
+fn u_cli_probe_prints_both_disks_and_every_partition() {
+    let output = graft(&["probe"]);
+    assert_eq!(output.code, 0);
+    for expected in [
+        "SRC-SYNTH-001",
+        "DST-SYNTH-001",
+        "EFI System Partition",
+        "Microsoft reserved partition",
+        "Basic data partition",
+        "Recovery",
+        "firmware UEFI",
+    ] {
+        assert!(output.stdout.contains(expected), "probe lacks {expected}");
+    }
+}
+
+#[test]
+fn u_cli_exit_resume_command_sizes_the_destination_like_the_run() {
+    let state = interrupted_at("sized", Phase::Copy, Boundary::Enter);
+    let output = resume_cli(std::path::Path::new(&state.journal_path));
+    assert_eq!(output.code, 2);
+    assert!(
+        output
+            .stderr
+            .starts_with("resume refused: destination table mismatch"),
+        "{}",
+        output.stderr
+    );
+    let _ = std::fs::remove_dir_all(&state.directory);
 }

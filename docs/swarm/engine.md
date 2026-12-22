@@ -154,3 +154,37 @@ REQUEST: core: policy.rs refusal_codes_documented has no caller and no test, bot
 NOTE: the 127 missed mutants were measured against the five S1 test files only (no lib tests, no reference_vectors), so K19 can expect that number or fewer
 READY: engine/s1-review STACKED on engine/e20-audit
 NOTE: lead: the user chose A for the real_layout vector on 2026-12-22, a Windows 11 dump from scripts/dump-real-layout.ps1; the dump file is not captured yet, keep the row PENDING
+DONE: E21 all 25 survivors of the E20 LEAD sample re-applied by hand and caught; C13 applied at each of its three readers
+NOTE: execute_run now reports through the public finish_run so the second environment.txt write can be failed in a test; no behaviour change
+E21 TABLE (cargo test -p graft-engine -p graft-cli --locked per mutation)
+| Id | Killed by |
+|---|---|
+| G2 | u_guard_zero_length_write_never_reaches_the_device |
+| G6 | u_guard_verify_destination_checks_serial_and_sector_size |
+| G8 | u_guard_unaligned_read_never_reaches_the_device |
+| G9 | u_guard_every_device_error_arm_is_mapped |
+| G10 | u_guard_every_device_error_arm_is_mapped |
+| G11 | u_guard_every_device_error_arm_is_mapped |
+| G12 | u_guard_flush_reaches_the_device_and_reports_its_failure |
+| V1 | u_verify_accumulator_counts_every_byte |
+| V2 | u_verify_report_text_is_exact |
+| V3 | u_verify_report_text_is_exact |
+| L2 | u_lock_reclaim_leaves_a_held_lock_in_place |
+| L5 | u_lock_that_cannot_be_read_is_not_free |
+| S1 | u_snapshot_empty_extent_is_refused_before_a_snapshot_exists |
+| B3 | u_boot_plan_without_windows_partition_is_failed |
+| C2 | u_cli_exit_run_stale_lock_is_not_reported_as_held |
+| C5 | u_cli_exit_run_blank_serial_stops_at_the_first_check |
+| C7 | u_cli_exit_report_and_verify_every_verdict_line |
+| C8 | u_cli_exit_report_and_verify_every_verdict_line |
+| C9 | u_cli_exit_report_and_verify_every_verdict_line |
+| C10 | u_cli_exit_report_and_verify_every_verdict_line |
+| C11 | u_cli_source_and_destination_flags_reach_the_disks |
+| C13 | u_cli_exit_resume_corrupt_journal_in_each_reader |
+| C14 | u_cli_exit_resume_recorded_verdicts |
+| C15 | u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write |
+| C16 | u_cli_exit_run_engine_error |
+NOTE: cargo-mutants 27.1.0 over guarded, verify, lock, snapshot, boot and graft-cli lib.rs, 242 mutants: first run 185 caught, 19 missed, 12 timeouts (test hang), 26 unviable; 17 of the missed now have tests (rerun of the affected functions: 35 caught, 2 missed, 3 unviable)
+NOTE: the 2 left are selfcheck `failures += 1` to -= or *=; equivalent under test because every selfcheck input is a constant and no check fails, so the line never runs
+NOTE: the plan-error exits of run and resume (2) have no test: build_plan gets fixed demo disks and no flag changes their geometry, so the branch is unreachable from the command line
+READY: engine/e21-survivors STACKED on engine/s1-review
