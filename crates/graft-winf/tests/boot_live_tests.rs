@@ -354,12 +354,12 @@ fn le16(b: &[u8], at: usize) -> usize {
     u16::from_le_bytes([b[at], b[at + 1]]) as usize
 }
 
-fn cell(b: &[u8], offset: usize) -> usize {
+fn cell(offset: usize) -> usize {
     4096 + offset + 4
 }
 
 fn subkeys(b: &[u8], list: usize, out: &mut Vec<usize>) {
-    let at = cell(b, list);
+    let at = cell(list);
     for index in 0..le16(b, at + 2) {
         match &b[at..at + 2] {
             b"lf" | b"lh" => out.push(le32(b, at + 4 + index * 8)),
@@ -370,13 +370,13 @@ fn subkeys(b: &[u8], list: usize, out: &mut Vec<usize>) {
 }
 
 fn walk(b: &[u8], key: usize, path: &str, out: &mut std::collections::BTreeSet<String>) {
-    let at = cell(b, key);
+    let at = cell(key);
     let name = String::from_utf8_lossy(&b[at + 76..at + 76 + le16(b, at + 72)]).into_owned();
     let path = format!("{path}/{name}");
     out.insert(path.clone());
     let values = le32(b, at + 36);
     for index in 0..values {
-        let vk = cell(b, le32(b, cell(b, le32(b, at + 40)) + index * 4));
+        let vk = cell(le32(b, cell(le32(b, at + 40)) + index * 4));
         let name = String::from_utf8_lossy(&b[vk + 20..vk + 20 + le16(b, vk + 2)]).into_owned();
         let raw = le32(b, vk + 4);
         let size = raw & 0x7FFF_FFFF;
@@ -385,7 +385,7 @@ fn walk(b: &[u8], key: usize, path: &str, out: &mut std::collections::BTreeSet<S
         } else if size == 0 {
             Vec::new()
         } else {
-            let start = cell(b, le32(b, vk + 8));
+            let start = cell(le32(b, vk + 8));
             b[start..(start + size).min(b.len())].to_vec()
         };
         out.insert(format!("{path}:{name}={} {data:02x?}", le32(b, vk + 12)));
@@ -439,21 +439,20 @@ fn w_boot_07_an_install_leaves_the_store_of_the_running_windows_unchanged() {
     let windows = format!("{}Windows", system_root());
     let letter = esp.root()[..2].to_string();
     step("idle", &mut || {});
-    step("enum-bootmgr", &mut || {
-        tool("bcdedit.exe", &["/enum", "{bootmgr}", "/v"])
-    });
-    step("enum-all", &mut || {
-        tool("bcdedit.exe", &["/enum", "all", "/v"])
-    });
     step("bcdboot-1", &mut || {
         tool("bcdboot.exe", &[&windows, "/s", &letter, "/f", "UEFI"])
     });
     step("bcdboot-2", &mut || {
         tool("bcdboot.exe", &[&windows, "/s", &letter, "/f", "UEFI"])
     });
-    step("enum-store", &mut || {
-        let store = format!(r"{letter}\EFI\Microsoft\Boot\BCD");
-        tool("bcdedit.exe", &["/store", &store, "/enum", "all", "/v"])
+    step("enum-all-1", &mut || {
+        tool("bcdedit.exe", &["/enum", "all", "/v"])
+    });
+    step("enum-all-2", &mut || {
+        tool("bcdedit.exe", &["/enum", "all", "/v"])
+    });
+    step("bcdboot-3", &mut || {
+        tool("bcdboot.exe", &[&windows, "/s", &letter, "/f", "UEFI"])
     });
     panic!("{}", report.join(" | "));
 }
