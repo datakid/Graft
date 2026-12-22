@@ -245,6 +245,9 @@ fn u_vss_guid_parse_rejects_malformed_text() {
         "{1234ABCD-0F0E-0D0C-0102-0304050607FG}",
         "{1234ABCD0F0E-0D0C-0102-0304050607FF}",
         "{1234ABCD-0F0E-0D0C-0102-0304050607FF-00}",
+        "{+234ABCD-0F0E-0D0C-0102-0304050607FF}",
+        "{1234ABCD-0F0E-0D0C-0102-0304050607FF",
+        "{1234ABCD-0F0E-0D0C-0102-0304050607FF}}",
     ] {
         assert_eq!(VssGuid::parse_braced(text), None, "{text}");
     }

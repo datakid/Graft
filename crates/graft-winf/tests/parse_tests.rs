@@ -781,3 +781,28 @@ fn u_parse_drive_root_refuses_anything_that_is_not_a_drive_letter_path() {
         assert!(drive_root(path).is_err(), "{path}");
     }
 }
+
+#[test]
+fn u_parse_any_nonzero_removable_or_predict_failure_byte_counts_as_set() {
+    let mut raw = descriptor(&fields());
+    raw[DESCRIPTOR_OFFSET_REMOVABLE] = 2;
+    assert!(parse_device_descriptor(&raw).expect("parse").removable);
+    let mut buffer = vec![0u8; PREDICT_FAILURE_SIZE];
+    put_u32(&mut buffer, 0, 2);
+    assert_eq!(parse_predict_failure(&buffer), Ok(true));
+}
+
+#[test]
+fn u_parse_layout_accepts_exactly_the_largest_partition_count() {
+    let entries = vec![entry(STYLE_RAW, 0, 1, 1, &[0u8; 16], &[0u8; 16]); LAYOUT_MAX_PARTITIONS];
+    let parsed = parse_drive_layout(&layout(STYLE_GPT, &entries)).expect("parse");
+    assert_eq!(parsed.entries.len(), LAYOUT_MAX_PARTITIONS);
+}
+
+#[test]
+fn u_parse_layout_entry_number_is_read_at_byte_24() {
+    let mut raw = entry(STYLE_RAW, 0, 1, 0, &[0u8; 16], &[0u8; 16]);
+    raw[24..28].copy_from_slice(&7u32.to_le_bytes());
+    let parsed = parse_drive_layout(&layout(STYLE_GPT, &[raw])).expect("parse");
+    assert_eq!(parsed.entries[0].number, 7);
+}
