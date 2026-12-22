@@ -153,3 +153,4 @@ DONE: S1 read-only review of durability, fat32, gpt, layout and policy tests, no
 REQUEST: core: policy.rs refusal_codes_documented has no caller and no test, both constant-return mutants survive; call it from t_pol_28 or remove it
 NOTE: the 127 missed mutants were measured against the five S1 test files only (no lib tests, no reference_vectors), so K19 can expect that number or fewer
 READY: engine/s1-review STACKED on engine/e20-audit
+NOTE: lead: the user chose A for the real_layout vector on 2026-12-22, a Windows 11 dump from scripts/dump-real-layout.ps1; the dump file is not captured yet, keep the row PENDING
