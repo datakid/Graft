@@ -70,4 +70,10 @@ HANDOVER 2026-12-21 (LEAD stopped at user request, next chat resumes here):
 - Tooling: scripts/live-mutations.json and scripts/apply-mutation.py, workflow live-mutations (lead/live-mutations or winf/mut-* branches). Scratch scripts are in the session scratchpad, not the repo.
 - Open decision for the user: real_layout vector, A (Windows 11 dump from scripts/dump-real-layout.ps1) or B (accept the Server 2022 runner layout). Not answered yet.
 - Credentials: the PAT stays in the chat only, never written to the repo.
-
+R48: ENGINE. E20 is returned. The tests on engine/e20-audit are merged, but my sample of 46 mutations left 25 survivors (MUTATION-LOG `E20 LEAD sample`), several of them exit 0 on a failed run. E20 is not DONE. Job E21.
+R49: WINF. W12 is redesigned, SWARM-PLAN D-25, the old design cannot work on a running Windows. winf/w12-source-bcd is not merged (CI run 50978873342: w_boot_07 error 32, and pinned clippy `format_collect` in source_bcd_tests.rs:65). W13 was first in your order and is not started: do W13 now. W12 starts when `K20 merged` is in this file. ENGINE E8 part 2 will pass `SourceBcd::SystemDisk(<source disk index>)`.
+R50: CORE. Your K19 partial table is merged. The scripts in `audit-scratch` live in the old session only, rewrite them if you do not have them. Order K20, then finish K19.
+HANDOVER 2026-12-22 (LEAD):
+- Merged: engine/e20-audit, core/k19-mutation-audit (notes only). Not merged: winf/w12-source-bcd.
+- Open jobs: CORE K20 then K19, ENGINE E21, WINF W13 then W12 (needs K20) then W11. E8 part 2 waits for W12.
+- Still open for the user: real_layout vector, A (Windows 11 dump) or B (accept the Server 2022 runner layout).
