@@ -114,3 +114,15 @@ DONE: W13
 NOTE: W13 live-mutations run 50989878769 on winf/mut-w13: LS3 (w_snap_08), LB1 (w_boot_08), LB2 (w_boot_09), LB5 (w_boot_10) CAUGHT, LB3, LB4, LB6 to LB8, LS4, LS5 CAUGHT, LS1, LS2, LB9 EQUIVALENT. winf-live green in run 50989878779.
 REQUEST: lead: before W12, D-25 assumes the running store changes rarely during a run. Measured on windows-2022, the product's own bcdboot makes Windows rewrite it (3212 bytes, sequence number plus one, 179 keys and values identical, idle store unchanged, run 50987319822), so a byte digest around bcdboot can end a correct run as Failed. Suggest digesting keys and values only. Details on winf/w12-source-bcd, docs/swarm/winf.md.
 READY: winf/mut-w13 4b4efbc
+DONE: W11
+NOTE: W11 live run 51101491911 green on 7981776: w_snap_06 passes, w_snap_07 passes, the shadow device answers the length query with the volume's length, so the fallback in open_snapshot is not the path in use. device_length added to device.rs, no new unsafe.
+
+| File | Mutants | Caught at first | Survivors, now caught by |
+|---|---|---|---|
+| vss_abi.rs | 15: guid order, part count, hex check, part length, closing brace, writer state range x2, async query and timeout, volume root x4, hresult padding, volume device path | 13 | no hex check, missing closing brace: u_vss_guid_parse_rejects_malformed_text |
+| align.rs | 12: zero sector, power of two, min, max, zero length x2, remainder, sector count, round up, overflow, buffer alignment, is_empty | 12 | none |
+| liveness.rs | 11: the three open error codes, exit code, STILL_ACTIVE, filetime shift and halves, hex case and padding, system pid, error context | 11 | none |
+| parse.rs | 30: descriptor strings and size, flags, geometry, partition style, layout count, entry number, disk id, LDM, predict failure, extents, wide and multi strings, drive root, storage spaces, BitLocker, bus types, SMART codes | 26 | removable and predict failure byte 2: u_parse_any_nonzero_removable_or_predict_failure_byte_counts_as_set; 1024 partitions: u_parse_layout_accepts_exactly_the_largest_partition_count; entry number offset: u_parse_layout_entry_number_is_read_at_byte_24 |
+
+STACKED: winf/w11-snapshot-tests on winf/mut-w13
+READY: winf/w11-snapshot-tests 7981776
