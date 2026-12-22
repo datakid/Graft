@@ -820,3 +820,222 @@ fn u_sweep_manifest_parse_records() {
     );
     assert!(accepted >= 1, "the unmodified text must be accepted");
 }
+
+fn journal_message(text: &str) -> String {
+    Journal::parse(text)
+        .and_then(|journal| journal.state().map(|_| ()))
+        .unwrap_err()
+        .to_string()
+}
+
+#[test]
+fn u_res_only_snapshot_may_be_omitted() {
+    for phase in Phase::ORDERED {
+        assert_eq!(phase.is_skippable(), phase == Phase::Snapshot);
+    }
+    for omitted in Phase::ORDERED.into_iter().take(11).skip(1) {
+        let mut journal = Journal::new();
+        for phase in Phase::ORDERED {
+            if phase != omitted {
+                journal.append(phase, Event::Enter, "");
+                journal.append(phase, Event::Exit, "");
+            }
+        }
+        assert_eq!(
+            journal.state().is_ok(),
+            omitted == Phase::Snapshot,
+            "{omitted:?}"
+        );
+    }
+}
+
+#[test]
+fn u_res_reentering_completed_phase_is_named() {
+    let text = "0\tPreflight\tenter\t\n1\tPreflight\texit\t\n2\tPreflight\tenter\t\n";
+    assert_eq!(
+        journal_message(text),
+        "journal corrupt: phase Preflight entered after Preflight"
+    );
+}
+
+#[test]
+fn u_res_exit_of_another_phase_is_rejected() {
+    for (open, closed) in [("Copy", "Plan"), ("Plan", "Copy")] {
+        let text = format!("0\t{open}\tenter\t\n1\t{closed}\texit\t\n");
+        assert_eq!(
+            journal_message(&text),
+            format!("journal corrupt: phase {closed} exited while {open} was open")
+        );
+    }
+}
+
+#[test]
+fn u_res_only_done_completes_the_run() {
+    let mut journal = Journal::new();
+    for phase in Phase::ORDERED {
+        journal.append(phase, Event::Enter, "");
+        journal.append(phase, Event::Exit, "");
+        assert_eq!(journal.state().unwrap().complete, phase == Phase::Done);
+    }
+}
+
+#[test]
+fn u_res_parse_accepts_empty_and_blank_lines() {
+    assert!(Journal::parse("").unwrap().entries().is_empty());
+    let journal = Journal::parse("  \n0\tPreflight\tenter\t\n\t\n").unwrap();
+    assert_eq!(journal.entries().len(), 1);
+    assert!(Manifest::parse("").unwrap().records().is_empty());
+    assert!(Manifest::parse("  \n\t\n").unwrap().records().is_empty());
+}
+
+#[test]
+fn u_res_append_after_parse_continues_the_sequence() {
+    let mut journal = Journal::parse(&full_run().render()).unwrap();
+    let count = journal.entries().len() as u64;
+    let entry = journal.append(Phase::Done, Event::Note, "resumed");
+    assert_eq!(entry.seq, count);
+    assert_eq!(
+        Journal::parse(&journal.render()).unwrap().entries(),
+        journal.entries()
+    );
+}
+
+#[test]
+fn u_res_detail_keeps_tabs() {
+    let mut journal = Journal::new();
+    journal.append(Phase::Preflight, Event::Note, "a\tb");
+    let parsed = Journal::parse(&journal.render()).unwrap();
+    assert_eq!(parsed.entries()[0].detail, "a\tb");
+}
+
+fn segment(partition: u32, offset: u64, verified: bool) -> SegmentRecord {
+    SegmentRecord {
+        partition,
+        offset,
+        len: 4096,
+        digest: digest_bytes(&offset.to_le_bytes()),
+        verified,
+    }
+}
+
+#[test]
+fn u_res_manifest_keys_on_partition_and_offset() {
+    let mut manifest = Manifest::new();
+    manifest.record(segment(1, 0, false));
+    manifest.record(segment(2, 0, false));
+    manifest.record(segment(2, 4096, false));
+    assert_eq!(manifest.records().len(), 3);
+    manifest.mark_verified(2, 4096);
+    let verified: Vec<bool> = manifest.records().iter().map(|r| r.verified).collect();
+    assert_eq!(verified, [false, false, true]);
+    assert_eq!(manifest.verified_count(), 1);
+}
+
+#[test]
+fn u_res_manifest_completion_needs_the_exact_length() {
+    let mut manifest = Manifest::new();
+    manifest.record(segment(1, 0, true));
+    assert!(manifest.is_complete(1, 0, 4096));
+    assert!(!manifest.is_complete(1, 0, 4095));
+    assert!(!manifest.is_complete(1, 0, 4097));
+}
+
+#[test]
+fn u_res_manifest_digest_covers_whole_records() {
+    let mut manifest = Manifest::new();
+    manifest.record(segment(1, 0, false));
+    manifest.record(segment(1, 4096, true));
+    assert_eq!(
+        manifest.digest(),
+        digest_bytes(manifest.render().as_bytes())
+    );
+}
+
+fn proven_outcome() -> RunOutcome {
+    RunOutcome {
+        segments_total: 1,
+        segments_verified: 1,
+        boot_checks: vec![
+            (BootCheck::BootLoaderPresent, String::new()),
+            (BootCheck::BcdReferencesDestination, "store".to_string()),
+        ],
+        ..RunOutcome::default()
+    }
+}
+
+#[test]
+fn u_verdict_required_check_is_the_bcd_reference() {
+    for check in [
+        BootCheck::NotRun,
+        BootCheck::BootLoaderPresent,
+        BootCheck::BootEntryWritten,
+        BootCheck::BcdReferencesDestination,
+        BootCheck::Unverified,
+        BootCheck::Failed,
+    ] {
+        assert_eq!(
+            check.required_for_pass(),
+            check == BootCheck::BcdReferencesDestination
+        );
+    }
+}
+
+#[test]
+fn u_verdict_both_proofs_are_needed() {
+    assert_eq!(proven_outcome().verdict(), Verdict::Pass);
+    for removed in 0..2 {
+        let mut outcome = proven_outcome();
+        outcome.boot_checks.remove(removed);
+        assert_eq!(outcome.verdict(), Verdict::Incomplete);
+    }
+}
+
+#[test]
+fn u_verdict_one_unrun_check_defeats_the_pass() {
+    let mut outcome = proven_outcome();
+    outcome.boot_checks.push((BootCheck::NotRun, String::new()));
+    assert_eq!(outcome.verdict(), Verdict::Incomplete);
+    outcome.boot_checks.remove(0);
+    assert_eq!(outcome.verdict(), Verdict::Incomplete);
+}
+
+#[test]
+fn u_verdict_text_shows_details_and_the_first_mismatch() {
+    let mut outcome = proven_outcome();
+    for partition in [3, 4] {
+        outcome.mismatches.push(Mismatch {
+            partition,
+            offset: 0,
+            len: 1,
+            source_digest: "a".to_string(),
+            destination_digest: "b".to_string(),
+        });
+    }
+    let text = outcome.render_text();
+    assert!(text.contains("\n  BOOT-LOADER-PRESENT\n"));
+    assert!(text.contains("\n  BCD-REFERENCES-DESTINATION — store\n"));
+    assert!(text.contains("first mismatch         partition 3 "));
+    assert!(!text.contains("partition 4 "));
+}
+
+#[test]
+fn u_progress_verified_is_capped_at_total() {
+    let mut transfer = Transfer::new(10, 1);
+    transfer.advance_verified(25);
+    assert_eq!(transfer.verified_bytes, 10);
+}
+
+#[test]
+fn u_progress_bar_rounds_to_nearest() {
+    let mut transfer = Transfer::new(100, 1);
+    transfer.advance_written(19);
+    assert_eq!(transfer.render_progress_bar(10), "##........");
+}
+
+#[test]
+fn u_progress_summary_rate_is_in_mebibytes() {
+    let mut transfer = Transfer::new(200 << 20, 1);
+    transfer.advance_written(100 << 20);
+    transfer.now_millis = 1000;
+    assert!(transfer.render_summary().contains(" 100.0 MiB/s "));
+}
