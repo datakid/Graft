@@ -258,8 +258,41 @@ Survived, open as W13:
 | LB2 | an empty boot manager counts as present | `crates/graft-winf/src/boot.rs` |
 | LB5 | zero Windows loaders in the store index the first element | `crates/graft-winf/src/boot.rs` |
 
+## E20 LEAD sample, 46 mutations on engine/e20-audit
+
+21 caught (S5, `cursor <= self.extent_end` in `snapshot.rs`, hangs the tests), 25 survived. Open as E21.
+
+| Id | Mutation that survived | File |
+|---|---|---|
+| G2 | zero length write is accepted | `guarded.rs` |
+| G6 | `verify_destination` ignores the sector size | `guarded.rs` |
+| G8 | `read` skips the alignment check | `guarded.rs` |
+| G9 | a cancelled read is `Io`, not `Aborted` | `guarded.rs` |
+| G10 | a disconnected device is `Io`, not `Aborted` | `guarded.rs` |
+| G11 | `ShortRead` fields swapped | `guarded.rs` |
+| G12 | `flush` never calls the device | `guarded.rs` |
+| V1 | `DigestAccumulator` does not count bytes | `verify.rs` |
+| V2 | the report prints the segment count as the mismatch count | `verify.rs` |
+| V3 | the report swaps the source and destination digests | `verify.rs` |
+| L2 | `reclaim_stale` removes a held lock | `lock.rs` |
+| L5 | a lock that cannot be read counts as free | `lock.rs` |
+| S1 | an empty Windows extent is accepted | `snapshot.rs` |
+| B3 | a plan with no Windows partition is `Unverified`, not `Failed` | `boot.rs` |
+| C2 | the resume gate treats a stale lock as held | `graft-cli/src/lib.rs` |
+| C5 | `run` accepts a blank `--confirm-serial` at the first check | `graft-cli/src/lib.rs` |
+| C7 | `report` exits 0 on a `FAIL` verdict | `graft-cli/src/lib.rs` |
+| C8 | `report` exits 0 on a `REFUSED` verdict | `graft-cli/src/lib.rs` |
+| C9 | `report` exits 0 on `ABORTED` or `INCOMPLETE` | `graft-cli/src/lib.rs` |
+| C10 | `report` exits 0 on an unknown verdict line | `graft-cli/src/lib.rs` |
+| C11 | `--source` is ignored | `graft-cli/src/lib.rs` |
+| C13 | `resume` exits 2 instead of 3 on a corrupt journal | `graft-cli/src/lib.rs` |
+| C14 | `resume` exits 0 on an unreadable recorded verdict | `graft-cli/src/lib.rs` |
+| C15 | `run` carries on when `environment.txt` cannot be written | `graft-cli/src/lib.rs` |
+| C16 | `run` exits 0 when the engine returns an error | `graft-cli/src/lib.rs` |
+
 ## Open
 
 | Id | Gap | Owner |
 |---|---|---|
 | LS3, LB1, LB2, LB5 | Windows only code: no live test for a release with another set id, a failing `bcdboot`, an empty boot manager, a store with no or two Windows loaders | WINF W13 |
+| E21 | the 25 survivors of the E20 LEAD sample | ENGINE E21 |
