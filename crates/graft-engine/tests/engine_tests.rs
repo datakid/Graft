@@ -1648,15 +1648,21 @@ fn windows_extent() -> (u64, u64) {
 
 fn snapshot_provider() -> MockSnapshotProvider {
     let (_, length) = windows_extent();
-    MockSnapshotProvider::new(length, 512, SNAPSHOT_FILL)
+    MockSnapshotProvider::new(length, 512, SNAPSHOT_FILL).with_volume(SECOND_EXTENT.1, SECOND_FILL)
+}
+
+const SECOND_EXTENT: (u64, u64) = (64 * 1024, 128 * 1024);
+const SECOND_FILL: u8 = 0x3C;
+
+fn two_extents() -> [(u64, u64); 2] {
+    [windows_extent(), SECOND_EXTENT]
 }
 
 fn open_source<'a>(
     provider: &'a mut MockSnapshotProvider,
     raw: &'a mut MockDevice,
 ) -> Result<SnapshotBackedSource<'a, MockSnapshotProvider, MockDevice>, GraftError> {
-    let (start, length) = windows_extent();
-    SnapshotBackedSource::open(provider, raw, start, length, Duration::from_secs(30))
+    SnapshotBackedSource::open(provider, raw, &two_extents(), Duration::from_secs(30))
 }
 
 fn refused(message: &str) -> GraftError {
@@ -1687,12 +1693,10 @@ fn m_snap_03_snapshot_timeout() {
     let (mut raw, _destination, _plan) = devices();
     let mut provider =
         snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(5)));
-    let (start, length) = windows_extent();
     let result = SnapshotBackedSource::open(
         &mut provider,
         &mut raw,
-        start,
-        length,
+        &two_extents(),
         Duration::from_secs(1),
     );
     assert_eq!(
@@ -1704,8 +1708,12 @@ fn m_snap_03_snapshot_timeout() {
 
     let mut within =
         snapshot_provider().with_fault(MockSnapshotFault::CreationDelay(Duration::from_secs(1)));
-    let opened =
-        SnapshotBackedSource::open(&mut within, &mut raw, start, length, Duration::from_secs(1));
+    let opened = SnapshotBackedSource::open(
+        &mut within,
+        &mut raw,
+        &two_extents(),
+        Duration::from_secs(1),
+    );
     assert!(opened.is_ok());
 }
 
@@ -1881,14 +1889,13 @@ fn u_snap_extent_outside_disk_refused_before_create() {
     let result = SnapshotBackedSource::open(
         &mut provider,
         &mut raw,
-        60 * 1024 * 1024,
-        10 * 1024 * 1024,
+        &[SECOND_EXTENT, (60 * 1024 * 1024, 10 * 1024 * 1024)],
         Duration::from_secs(30),
     );
     assert_eq!(
         result.err(),
         Some(refused(
-            "Windows extent 62914560+10485760 lies outside the source disk"
+            "volume extent 62914560+10485760 lies outside the source disk"
         ))
     );
     assert_eq!(provider.created_count(), 0);
@@ -1902,12 +1909,11 @@ fn u_snap_undersized_snapshot_device_released_and_refused() {
     let result = SnapshotBackedSource::open(
         &mut provider,
         &mut raw,
-        start,
-        length,
+        &[(start, length)],
         Duration::from_secs(30),
     );
     let message = format!(
-        "snapshot device holds {} bytes, Windows extent needs {length}",
+        "snapshot device holds {} bytes, volume extent {start}+{length} needs {length}",
         length - 512
     );
     assert_eq!(result.err(), Some(refused(&message)));
@@ -3446,12 +3452,11 @@ fn u_snap_extent_ending_exactly_at_the_disk_end_is_accepted() {
     let (mut raw, _destination, _plan) = devices();
     let (_, length) = windows_extent();
     let start = raw.info().capacity_bytes - length;
-    let mut provider = snapshot_provider();
+    let mut provider = MockSnapshotProvider::new(length, 512, SNAPSHOT_FILL);
     let source = SnapshotBackedSource::open(
         &mut provider,
         &mut raw,
-        start,
-        length,
+        &[(start, length)],
         Duration::from_secs(30),
     );
     assert!(source.is_ok());
@@ -3812,7 +3817,7 @@ impl graft_engine::snapshot::SnapshotProvider for CountingSnapshots {
         self.created += 1;
         Ok(graft_engine::snapshot::SnapshotSet {
             id: "set".to_string(),
-            device: MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512),
+            devices: vec![MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512)],
         })
     }
 
@@ -3829,8 +3834,7 @@ fn u_snapshot_empty_extent_is_refused_before_a_snapshot_exists() {
         SnapshotBackedSource::open(
             &mut provider,
             &mut raw,
-            1024 * 1024,
-            0,
+            &[(1024 * 1024, 0)],
             Duration::from_secs(1)
         ),
         Err(GraftError::Refused(_))
@@ -3890,7 +3894,7 @@ impl graft_engine::snapshot::SnapshotProvider for FailingRelease {
     > {
         Ok(graft_engine::snapshot::SnapshotSet {
             id: "set".to_string(),
-            device: MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512),
+            devices: vec![MockDevice::new("snapshot", "SRC0001", 1024 * 1024, 512)],
         })
     }
 
@@ -3909,8 +3913,7 @@ fn u_snapshot_failed_release_is_reported_once() {
     let result = SnapshotBackedSource::open(
         &mut provider,
         &mut raw,
-        0,
-        1024 * 1024,
+        &[(0, 1024 * 1024)],
         Duration::from_secs(1),
     )
     .and_then(|source| source.release());
@@ -3929,4 +3932,146 @@ fn u_verify_digest_buffer_is_blake3() {
         graft_engine::verify::digest_buffer(b"abc"),
         blake3::hash(b"abc").to_hex().to_string()
     );
+}
+
+fn second_reference(offset: u64, length: usize) -> Vec<u8> {
+    let mut reference = MockDevice::new("reference", "REF0003", SECOND_EXTENT.1, 512);
+    reference.fill(SECOND_FILL);
+    let mut buffer = vec![0u8; length];
+    reference.read_at(offset, &mut buffer).unwrap();
+    buffer
+}
+
+fn open_refusal(provider: &mut MockSnapshotProvider, extents: &[(u64, u64)]) -> Option<GraftError> {
+    let (mut raw, _destination, _plan) = devices();
+    let result =
+        SnapshotBackedSource::open(provider, &mut raw, extents, Duration::from_secs(30)).err();
+    assert_eq!(raw.stats().1, 0);
+    result
+}
+
+#[test]
+fn m_snap_01_one_set_covers_every_extent() {
+    let (start, length) = windows_extent();
+    assert_ne!(second_reference(0, 512), expected_raw(SECOND_EXTENT.0, 512));
+    assert_ne!(second_reference(0, 512), expected_snapshot(0, 512));
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut first = vec![0u8; 512];
+    let mut second = vec![0u8; 512];
+    let mut second_tail = vec![0u8; 512];
+    {
+        let mut source = open_source(&mut provider, &mut raw).unwrap();
+        source.read_at(start + length - 512, &mut first).unwrap();
+        source.read_at(SECOND_EXTENT.0, &mut second).unwrap();
+        source
+            .read_at(SECOND_EXTENT.0 + SECOND_EXTENT.1 - 512, &mut second_tail)
+            .unwrap();
+    }
+    assert_eq!(first, expected_snapshot(length - 512, 512));
+    assert_eq!(second, second_reference(0, 512));
+    assert_eq!(second_tail, second_reference(SECOND_EXTENT.1 - 512, 512));
+    assert_eq!(raw.stats().1, 0);
+    assert_eq!(provider.created_count(), 1);
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+}
+
+#[test]
+fn u_snap_read_across_both_extents_is_split_at_every_edge() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        MockSnapshotProvider::new(1024, 512, SNAPSHOT_FILL).with_volume(1024, SECOND_FILL);
+    let mut buffer = vec![0u8; 3072 + 1024];
+    {
+        let mut source = SnapshotBackedSource::open(
+            &mut provider,
+            &mut raw,
+            &[(8192, 1024), (10240, 1024)],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        source.read_at(7680, &mut buffer).unwrap();
+    }
+    assert_eq!(buffer[..512], expected_raw(7680, 512)[..]);
+    assert_eq!(buffer[512..1536], expected_snapshot(0, 1024)[..]);
+    assert_eq!(buffer[1536..2560], expected_raw(9216, 1024)[..]);
+    assert_eq!(buffer[2560..3584], second_reference(0, 1024)[..]);
+    assert_eq!(buffer[3584..], expected_raw(11264, 512)[..]);
+    assert_eq!(raw.stats().1, 3);
+}
+
+#[test]
+fn u_snap_adjacent_extents_are_not_overlapping() {
+    let (mut raw, _destination, _plan) = devices();
+    let mut provider =
+        MockSnapshotProvider::new(1024, 512, SNAPSHOT_FILL).with_volume(1024, SECOND_FILL);
+    let mut buffer = vec![0u8; 2048];
+    {
+        let mut source = SnapshotBackedSource::open(
+            &mut provider,
+            &mut raw,
+            &[(9216, 1024), (8192, 1024)],
+            Duration::from_secs(30),
+        )
+        .unwrap();
+        source.read_at(8192, &mut buffer).unwrap();
+    }
+    assert_eq!(buffer[..1024], second_reference(0, 1024)[..]);
+    assert_eq!(buffer[1024..], expected_snapshot(0, 1024)[..]);
+    assert_eq!(raw.stats().1, 0);
+}
+
+#[test]
+fn u_snap_bad_extent_lists_are_refused_before_a_snapshot() {
+    let cases: [(&[(u64, u64)], &str); 4] = [
+        (&[], "no volume extent to snapshot"),
+        (
+            &[(8192, 1024), (65536, 0)],
+            "volume extent 65536+0 lies outside the source disk",
+        ),
+        (
+            &[(9216, 1024), (8192, 1536)],
+            "volume extents 8192+1536 and 9216+1024 overlap",
+        ),
+        (
+            &[(8192, 1024), (8192, 1024)],
+            "volume extents 8192+1024 and 8192+1024 overlap",
+        ),
+    ];
+    for (extents, message) in cases {
+        let mut provider = snapshot_provider();
+        assert_eq!(open_refusal(&mut provider, extents), Some(refused(message)));
+        assert_eq!(provider.created_count(), 0, "{message}");
+    }
+}
+
+#[test]
+fn u_snap_device_count_mismatch_releases_the_set() {
+    let fewer: &[(u64, u64)] = &[(8192, 1024)];
+    let more: &[(u64, u64)] = &[(8192, 1024), (16384, 1024), (32768, 1024)];
+    for extents in [fewer, more] {
+        let mut provider = snapshot_provider();
+        let message = format!(
+            "snapshot set holds 2 devices for {} volume extents",
+            extents.len()
+        );
+        assert_eq!(
+            open_refusal(&mut provider, extents),
+            Some(refused(&message))
+        );
+        assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
+    }
+}
+
+#[test]
+fn u_snap_undersized_second_device_releases_the_set() {
+    let mut provider =
+        MockSnapshotProvider::new(1024, 512, SNAPSHOT_FILL).with_volume(512, SECOND_FILL);
+    assert_eq!(
+        open_refusal(&mut provider, &[(8192, 1024), (16384, 1024)]),
+        Some(refused(
+            "snapshot device holds 512 bytes, volume extent 16384+1024 needs 1024"
+        ))
+    );
+    assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
 }

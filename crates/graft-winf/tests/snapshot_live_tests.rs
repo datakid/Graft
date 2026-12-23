@@ -41,6 +41,26 @@ fn first_sector(device: &mut WinDisk) -> Vec<u8> {
     bytes
 }
 
+fn one(set: SnapshotSet<WinDisk>) -> (String, WinDisk) {
+    let SnapshotSet { id, mut devices } = set;
+    assert_eq!(devices.len(), 1);
+    (id, devices.remove(0))
+}
+
+fn second_letter() -> String {
+    std::env::var("GRAFT_LIVE_VHD_SECOND_LETTER")
+        .expect("GRAFT_LIVE_VHD_SECOND_LETTER must name a second formatted VHD volume")
+}
+
+fn volume_name(root: &str) -> String {
+    let output = std::process::Command::new("mountvol")
+        .args([root, "/L"])
+        .output()
+        .expect("mountvol");
+    assert!(output.status.success(), "mountvol {root} /L failed");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
 struct Marker(String);
 
 impl Marker {
@@ -58,8 +78,8 @@ impl Drop for Marker {
 #[test]
 fn w_snap_01_a_snapshot_of_the_scratch_volume_reads_the_volumes_first_sector() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, mut device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let from_snapshot = first_sector(&mut device);
     let from_volume = volume_sector(from_snapshot.len());
     drop(device);
@@ -73,8 +93,8 @@ fn w_snap_02_the_snapshot_serves_the_old_text_and_the_volume_the_new_text() {
     let _serial = serialised();
     let marker = Marker::new("w_snap_02_marker.txt");
     std::fs::write(&marker.0, b"old text").expect("write the marker");
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let device_path = device.info().name.clone();
     std::fs::write(&marker.0, b"new text").expect("overwrite the marker");
     let old = std::fs::read_to_string(format!(r"{device_path}\w_snap_02_marker.txt"));
@@ -88,8 +108,8 @@ fn w_snap_02_the_snapshot_serves_the_old_text_and_the_volume_the_new_text() {
 #[test]
 fn w_snap_03_after_release_the_device_path_no_longer_opens() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let device_path = device.info().name.clone();
     let opens_while_held = std::fs::File::open(&device_path).is_ok();
     drop(device);
@@ -102,8 +122,8 @@ fn w_snap_03_after_release_the_device_path_no_longer_opens() {
 #[test]
 fn w_snap_03_dropping_the_provider_deletes_the_snapshot() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { device, .. } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (_, device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let device_path = device.info().name.clone();
     drop(device);
     drop(provider);
@@ -113,11 +133,11 @@ fn w_snap_03_dropping_the_provider_deletes_the_snapshot() {
 #[test]
 fn w_snap_04_two_snapshots_one_after_the_other_both_work() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
     let mut sectors = Vec::new();
     let mut paths = Vec::new();
     for _ in 0..2 {
-        let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+        let (id, mut device) = one(provider.create(TIMEOUT).expect("snapshot"));
         sectors.push(first_sector(&mut device));
         paths.push(device.info().name.clone());
         drop(device);
@@ -130,8 +150,8 @@ fn w_snap_04_two_snapshots_one_after_the_other_both_work() {
 #[test]
 fn w_snap_04_a_second_create_while_one_is_held_is_refused() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let second = provider.create(TIMEOUT);
     drop(device);
     provider.release(&id).expect("release");
@@ -145,7 +165,7 @@ fn w_snap_05_a_missing_drive_letter_refuses_naming_add_to_snapshot_set() {
         .rev()
         .find(|candidate| !Path::new(&format!(r"{candidate}:\")).exists())
         .expect("a free drive letter");
-    let mut provider = WinSnapshotProvider::new(&format!(r"{missing}:\")).expect("provider");
+    let mut provider = WinSnapshotProvider::new(&[format!(r"{missing}:\")]).expect("provider");
     let outcome = provider.create(TIMEOUT);
     match outcome {
         Err(SnapshotError::CreateFailed(message)) => {
@@ -158,7 +178,7 @@ fn w_snap_05_a_missing_drive_letter_refuses_naming_add_to_snapshot_set() {
 
 #[test]
 fn w_snap_05_a_path_that_is_not_a_drive_root_is_refused_naming_add_to_snapshot_set() {
-    let error = WinSnapshotProvider::new(r"S:\folder")
+    let error = WinSnapshotProvider::new(&[r"S:\folder"])
         .err()
         .expect("refused");
     assert_eq!(error.api(), "AddToSnapshotSet");
@@ -167,8 +187,8 @@ fn w_snap_05_a_path_that_is_not_a_drive_root_is_refused_naming_add_to_snapshot_s
 #[test]
 fn w_snap_08_a_release_with_another_set_id_is_refused_and_the_snapshot_stays_readable() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, mut device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let other = "{00000000-0000-0000-0000-000000000000}";
     let refused = provider.release(other);
     let from_snapshot = first_sector(&mut device);
@@ -190,8 +210,8 @@ fn w_snap_08_a_release_with_another_set_id_is_refused_and_the_snapshot_stays_rea
 fn w_snap_06_snapshot_of_the_system_volume() {
     let _serial = serialised();
     let system = format!(r"{}\", std::env::var("SystemDrive").expect("SystemDrive"));
-    let mut provider = WinSnapshotProvider::new(&system).expect("provider");
-    let SnapshotSet { id, mut device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[system]).expect("provider");
+    let (id, mut device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let sector = first_sector(&mut device);
     let path = device.info().name.clone();
     drop(device);
@@ -203,8 +223,8 @@ fn w_snap_06_snapshot_of_the_system_volume() {
 #[test]
 fn w_snap_07_snapshot_length_matches_the_volume() {
     let _serial = serialised();
-    let mut provider = WinSnapshotProvider::new(&root()).expect("provider");
-    let SnapshotSet { id, device } = provider.create(TIMEOUT).expect("snapshot");
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, device) = one(provider.create(TIMEOUT).expect("snapshot"));
     let from_shadow = device_length(&device.info().name);
     let from_volume = device_length(&format!(r"\\.\{}:", letter()));
     let reported = device.info().capacity_bytes;
@@ -213,4 +233,57 @@ fn w_snap_07_snapshot_length_matches_the_volume() {
     let from_volume = from_volume.expect("volume length");
     assert_eq!(from_shadow.expect("shadow device length"), from_volume);
     assert_eq!(reported, from_volume);
+}
+
+#[test]
+fn w_snap_09_one_set_serves_the_old_content_of_two_volumes_in_the_order_asked() {
+    let _serial = serialised();
+    let first = Marker::new("w_snap_09_first.txt");
+    let second = Marker(format!(r"{}:\w_snap_09_second.txt", second_letter()));
+    std::fs::write(&first.0, b"old first").expect("write the first marker");
+    std::fs::write(&second.0, b"old second").expect("write the second marker");
+    let second_name = volume_name(&format!(r"{}:\", second_letter()));
+    let mut provider = WinSnapshotProvider::new(&[root(), second_name]).expect("provider");
+    let SnapshotSet { id, devices } = provider.create(TIMEOUT).expect("snapshot");
+    let paths: Vec<String> = devices
+        .iter()
+        .map(|device| device.info().name.clone())
+        .collect();
+    std::fs::write(&first.0, b"new first").expect("overwrite the first marker");
+    std::fs::write(&second.0, b"new second").expect("overwrite the second marker");
+    let old_first =
+        std::fs::read_to_string(format!(r"{}\w_snap_09_first.txt", paths[0])).map_err(|e| e.kind());
+    let old_second = std::fs::read_to_string(format!(r"{}\w_snap_09_second.txt", paths[1]))
+        .map_err(|e| e.kind());
+    drop(devices);
+    provider.release(&id).expect("release");
+    assert_eq!(paths.len(), 2);
+    assert_eq!(old_first, Ok("old first".to_string()));
+    assert_eq!(old_second, Ok("old second".to_string()));
+    for path in &paths {
+        assert!(std::fs::File::open(path).is_err(), "{path} is still open");
+    }
+}
+
+#[test]
+fn w_snap_10_a_volume_that_cannot_be_added_fails_the_whole_set_and_holds_nothing() {
+    let _serial = serialised();
+    let missing = r"\\?\Volume{00000000-0000-0000-0000-000000000000}\".to_string();
+    let mut provider = WinSnapshotProvider::new(&[root(), missing]).expect("provider");
+    for _ in 0..2 {
+        match provider.create(TIMEOUT) {
+            Err(SnapshotError::CreateFailed(message)) => {
+                assert!(message.contains("AddToSnapshotSet"), "{message}")
+            }
+            Err(other) => panic!("unexpected refusal: {other}"),
+            Ok(_) => panic!("a set with a missing volume was created"),
+        }
+    }
+}
+
+#[test]
+fn w_snap_05_no_volume_is_refused_before_vss_is_touched() {
+    let empty: [&str; 0] = [];
+    let error = WinSnapshotProvider::new(&empty).err().expect("refused");
+    assert_eq!(error.api(), "AddToSnapshotSet");
 }
