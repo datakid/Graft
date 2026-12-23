@@ -224,6 +224,12 @@ fn u_vss_async_outcome_timeout_only_while_pending() {
 }
 
 #[test]
+fn u_vss_async_outcome_a_failed_status_past_the_deadline_is_failed_not_timed_out() {
+    let status = 0x8004_230Fu32 as i32;
+    assert_eq!(async_outcome(0, status, true), AsyncOutcome::Failed(status));
+}
+
+#[test]
 fn u_vss_guid_text_round_trips_and_uses_braced_upper_case() {
     let guid = VssGuid {
         data1: 0x1234_ABCD,

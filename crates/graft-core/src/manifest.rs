@@ -137,6 +137,18 @@ impl Manifest {
         Ok(manifest)
     }
 
+    pub fn parse_resumable(text: &str) -> Result<Manifest, GraftError> {
+        let complete = text.rfind('\n').map_or(0, |index| index + 1);
+        let mut manifest = Manifest::new();
+        for line in text[..complete].lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            manifest.record(SegmentRecord::decode(line)?);
+        }
+        Ok(manifest)
+    }
+
     pub fn render(&self) -> String {
         self.records.iter().map(|record| record.encode()).collect()
     }

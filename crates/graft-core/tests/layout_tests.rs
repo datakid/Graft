@@ -1224,3 +1224,161 @@ fn u_real_runner_layout_source_layout_plans_onto_three_sizes() {
         }
     }
 }
+
+fn sample_plan() -> LayoutPlan {
+    build_plan(&win11_source(), &disk(1, 1000, 512), &SEED).unwrap()
+}
+
+fn rejection(text: &str) -> String {
+    match LayoutPlan::parse_json(text) {
+        Err(graft_core::GraftError::PlanCorrupt(reason)) => reason,
+        other => panic!("expected PlanCorrupt, got {other:?}"),
+    }
+}
+
+const PLAN_NUMBERS: [&str; 8] = [
+    "sector_size",
+    "destination_sectors",
+    "source_last_used_lba",
+    "first_usable_lba",
+    "last_usable_lba",
+    "required_extent_bytes",
+    "trailing_free_bytes",
+    "total_copy_bytes",
+];
+
+const PARTITION_NUMBERS: [&str; 7] = [
+    "source_index",
+    "source_first_lba",
+    "source_last_lba",
+    "first_lba",
+    "last_lba",
+    "attributes",
+    "copy_bytes",
+];
+
+const PLAN_STRINGS: [&str; 6] = [
+    "disk_guid",
+    "kind",
+    "type_guid",
+    "unique_guid",
+    "name",
+    "action",
+];
+
+fn all_keys() -> impl Iterator<Item = &'static str> {
+    PLAN_NUMBERS
+        .into_iter()
+        .chain(PARTITION_NUMBERS)
+        .chain(PLAN_STRINGS)
+}
+
+fn with_value(json: &str, key: &str, value: &str) -> String {
+    let label = format!("\"{key}\":");
+    let start = json.find(&label).unwrap() + label.len();
+    let tail = &json[start..];
+    let end = if let Some(quoted) = tail.strip_prefix('"') {
+        quoted.find('"').unwrap() + 2
+    } else {
+        tail.find([',', '}', '\n']).unwrap()
+    };
+    format!("{}{value}{}", &json[..start], &tail[end..])
+}
+
+#[test]
+fn u_plan_json_round_trips_every_field() {
+    let mut plan = sample_plan();
+    plan.partitions[0].name = "a\"b\\c\nd\re\tf\u{1}g \u{e9}\u{4e2d} },{\\n".to_string();
+    plan.partitions[1].name = String::new();
+    for (partition, kind) in plan.partitions.iter_mut().zip([
+        PartitionKind::Esp,
+        PartitionKind::Msr,
+        PartitionKind::Windows,
+        PartitionKind::WinRe,
+    ]) {
+        partition.kind = kind;
+        partition.attributes = u64::MAX;
+    }
+    let json = plan.render_json();
+    assert_eq!(LayoutPlan::parse_json(&json), Ok(plan.clone()));
+    for kind in [
+        PartitionKind::Basic,
+        PartitionKind::LdmMeta,
+        PartitionKind::Other,
+    ] {
+        plan.partitions[0].kind = kind;
+        assert_eq!(
+            LayoutPlan::parse_json(&plan.render_json()),
+            Ok(plan.clone())
+        );
+    }
+    plan.partitions.clear();
+    assert_eq!(LayoutPlan::parse_json(&plan.render_json()), Ok(plan));
+}
+
+#[test]
+fn u_plan_json_carries_the_source_bounds() {
+    let plan = sample_plan();
+    let json = plan.render_json();
+    for partition in &plan.partitions {
+        assert!(json.contains(&format!(
+            "\"source_first_lba\":{},\"source_last_lba\":{},",
+            partition.source_first_lba, partition.source_last_lba
+        )));
+    }
+}
+
+#[test]
+fn u_plan_json_rejects_each_missing_field() {
+    let json = sample_plan().render_json();
+    for key in all_keys().chain(["partitions"]) {
+        let broken = json.replacen(&format!("\"{key}\":"), "\"gone\":", 1);
+        assert!(rejection(&broken).contains(&format!("`{key}`")), "{key}");
+    }
+}
+
+#[test]
+fn u_plan_json_rejects_each_malformed_field() {
+    let json = sample_plan().render_json();
+    let expected = |key: &str| format!("bad value for `{key}`");
+    for key in PLAN_NUMBERS.into_iter().chain(PARTITION_NUMBERS) {
+        for value in ["-1", "", "01", "1x", "\"1\"", "99999999999999999999"] {
+            let broken = with_value(&json, key, value);
+            assert_eq!(rejection(&broken), expected(key), "{key} {value}");
+        }
+    }
+    for key in PLAN_STRINGS {
+        for value in ["7", "\"\\q\"", "\"a\tb\"", "\"a\nb\"", "\"a\rb\""] {
+            let broken = with_value(&json, key, value);
+            assert_eq!(rejection(&broken), expected(key), "{key} {value}");
+        }
+    }
+    for key in ["disk_guid", "kind", "type_guid", "unique_guid", "action"] {
+        let broken = with_value(&json, key, "\"nope\"");
+        assert_eq!(rejection(&broken), expected(key), "{key}");
+    }
+    let guid = sample_plan().disk_guid.to_string();
+    let lower = json.replacen(&guid, &guid.to_lowercase(), 1);
+    assert_eq!(rejection(&lower), expected("disk_guid"));
+}
+
+#[test]
+fn u_plan_json_rejects_a_damaged_document() {
+    let plan = sample_plan();
+    let json = plan.render_json();
+    for cut in 0..json.len() {
+        assert!(LayoutPlan::parse_json(&json[..cut]).is_err(), "{cut}");
+    }
+    assert_eq!(rejection(&format!("{json} ")), "text after the end of plan");
+    let total = plan.total_copy_bytes();
+    let wrong = with_value(&json, "total_copy_bytes", &(total + 1).to_string());
+    assert_eq!(
+        rejection(&wrong),
+        "`total_copy_bytes` does not match the partitions"
+    );
+    let overflow = with_value(&json, "copy_bytes", &u64::MAX.to_string());
+    assert_eq!(
+        rejection(&overflow),
+        "`total_copy_bytes` does not match the partitions"
+    );
+}
