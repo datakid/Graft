@@ -12,7 +12,7 @@ use crate::volume::{
     enumerate_volume_paths, normalise_volume_path, open_device, read_encryption_only,
     read_volume_flags,
 };
-use graft_core::DiskFacts;
+use graft_core::{DiskFacts, VolumeFacts};
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_MORE_DATA};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -121,7 +121,7 @@ fn label_and_file_system(guid_path: &str) -> Result<(String, String), WinError> 
     ))
 }
 
-fn first_mount_point(guid_path: &str) -> Result<Option<String>, WinError> {
+pub(crate) fn mount_points(guid_path: &str) -> Result<Vec<String>, WinError> {
     let name = to_wide(&volume_root(guid_path));
     let mut capacity = PATH_NAMES_CHARS;
     for _ in 0..2 {
@@ -138,7 +138,7 @@ fn first_mount_point(guid_path: &str) -> Result<Option<String>, WinError> {
         if done != 0 {
             let names = parse_multi_sz(&buffer)
                 .map_err(|error| invalid("GetVolumePathNamesForVolumeNameW", error))?;
-            return Ok(names.into_iter().next());
+            return Ok(names);
         }
         let code = last_error();
         if code != ERROR_MORE_DATA || needed as usize <= capacity {
@@ -173,6 +173,52 @@ fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
     )
 }
 
+pub(crate) fn volume_layouts() -> Result<Vec<(String, Vec<VolumeExtent>)>, WinError> {
+    let mut layouts = Vec::new();
+    for path in enumerate_volume_paths()? {
+        if let Some(extents) = skip_volume_without_disk(volume_extents(&path))? {
+            layouts.push((path, extents));
+        }
+    }
+    Ok(layouts)
+}
+
+pub fn disk_mount_points(disk_index: u32) -> Result<Vec<String>, WinError> {
+    let mut roots = Vec::new();
+    for (path, extents) in volume_layouts()? {
+        if extents
+            .iter()
+            .any(|extent| extent.disk_number == disk_index)
+        {
+            roots.extend(mount_points(&path)?);
+        }
+    }
+    Ok(roots)
+}
+
+pub(crate) fn volumes_of_letter(letter: char) -> Result<Vec<(u32, VolumeFacts)>, WinError> {
+    let root = format!("{letter}:\\");
+    let extents = volume_extents(&format!(r"\\.\{letter}:"))?;
+    Ok(extents
+        .into_iter()
+        .map(|extent| {
+            let facts = VolumeFacts {
+                guid_path: String::new(),
+                mount_point: Some(root.clone()),
+                label: String::new(),
+                fs: String::new(),
+                encrypted: false,
+                page_file: false,
+                hibernation_file: false,
+                disk_index: extent.disk_number,
+                offset_bytes: extent.offset_bytes,
+                len_bytes: extent.len_bytes,
+            };
+            (extent.disk_number, facts)
+        })
+        .collect())
+}
+
 fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
     let Some(extents) = skip_volume_without_disk(volume_extents(guid_path))? else {
         return Ok(None);
@@ -186,7 +232,7 @@ fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
     let (label, fs) = information.unwrap_or_default();
     Ok(Some(VolumeRecord {
         guid_path: guid_path.to_string(),
-        mount_point: first_mount_point(guid_path)?,
+        mount_point: mount_points(guid_path)?.into_iter().next(),
         label,
         fs,
         encrypted: flags.encrypted,

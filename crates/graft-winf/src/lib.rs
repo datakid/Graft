@@ -5,6 +5,7 @@ pub mod assemble;
 pub mod bcd;
 #[cfg(windows)]
 pub mod boot;
+pub mod destination;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
@@ -17,6 +18,8 @@ mod ffi;
 #[cfg(windows)]
 pub mod handle;
 pub mod liveness;
+#[cfg(windows)]
+mod mount;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
@@ -42,7 +45,7 @@ pub use device::{device_length, open_destination, open_source, WinDisk, IO_CHUNK
 #[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
 #[cfg(windows)]
-pub use enumerate::enumerate_disk_facts;
+pub use enumerate::{disk_mount_points, enumerate_disk_facts};
 pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;

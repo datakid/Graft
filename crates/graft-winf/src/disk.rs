@@ -20,8 +20,8 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::System::Ioctl::{
     PropertyStandardQuery, StorageDeviceProperty, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX,
     IOCTL_DISK_GET_DRIVE_LAYOUT_EX, IOCTL_DISK_GET_LENGTH_INFO, IOCTL_DISK_GET_PARTITION_INFO_EX,
-    IOCTL_DISK_IS_WRITABLE, IOCTL_STORAGE_PREDICT_FAILURE, IOCTL_STORAGE_QUERY_PROPERTY,
-    STORAGE_PROPERTY_QUERY,
+    IOCTL_DISK_IS_WRITABLE, IOCTL_DISK_UPDATE_PROPERTIES, IOCTL_STORAGE_PREDICT_FAILURE,
+    IOCTL_STORAGE_QUERY_PROPERTY, STORAGE_PROPERTY_QUERY,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
@@ -136,6 +136,18 @@ pub(crate) fn parsed<T>(
 pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
     let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
     identity_from_handle(index, &handle)
+}
+
+pub(crate) fn update_disk_properties(index: u32) -> Result<(), WinError> {
+    let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
+    query::<()>(
+        &handle,
+        IOCTL_DISK_UPDATE_PROPERTIES,
+        None,
+        0,
+        "IOCTL_DISK_UPDATE_PROPERTIES",
+    )?;
+    Ok(())
 }
 
 pub(crate) fn read_gpt_ids(index: u32) -> Result<(Guid, DriveLayout), WinError> {
