@@ -137,6 +137,7 @@ jobs:
         shell: pwsh
         run: ./scripts/winf-live-setup.ps1
       - name: live tests
+        timeout-minutes: 20
         shell: bash
         run: bash scripts/ci-run.sh "winf live" cargo test -p graft-winf --locked --features live-vhd --no-fail-fast -- --test-threads=1
 

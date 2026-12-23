@@ -310,3 +310,7 @@ Survived, open as W13:
 
 28 mutations of `guarded.rs`, `verify.rs` and `graft-cli/src/lib.rs`, none taken from the E21 list, on `main` with E21 merged: 27 caught, 1 survived. N27, the unknown command branch of `execute` returning `EXIT_PASS`, outside the E21 scope, carried by E28. E21 is closed.
 
+
+## K24 LEAD sample
+
+10 mutations of the K24 changes in `layout.rs` on `core/k24-audit-findings`: bounds comparison, order comparison, the 4096 sector arm, both duration boundaries, the free space delta, the last usable value, two text fields and the create label. All 10 caught.
