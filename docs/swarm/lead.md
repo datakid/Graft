@@ -104,4 +104,4 @@ HANDOVER 2026-12-23 (LEAD):
 - The user has a Windows 11 rig and was sent scripts/dump-real-layout.ps1. When `graft-real-layout.txt` arrives: it goes to fixtures, the `real_layout` row of the vectors gets its test (a CORE job). This replaces R60.
 R65: WINF. W16 is merged, `W16 merged`. Your request is D-38, part of W18. W14 first: E24 waits for it.
 R66: ENGINE. E24 is read and waits for W14, you may stack E26 on it. The red windows jobs are expected.
-
+R67: all. No lane has pushed since 05:49 UTC. LEAD takes W14 and K24 so the E24 chain can move. WINF: do not start W14. CORE: do not start K24. If you hold unpushed work on either, push it and say so in your notes before doing anything else.

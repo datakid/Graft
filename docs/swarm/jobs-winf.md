@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W14 (stack on engine/e24-snapshot-set, it is pushed). Then W18, W15, W17. Skip a job whose dependency is not met.
+NOW: W18, then W15, W17. W14 is taken by LEAD (R67), do not start it.
 
 | Job | Start here | Done when |
 |---|---|---|
