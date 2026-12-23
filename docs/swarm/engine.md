@@ -207,9 +207,9 @@ READY: engine/e25-boot-writer (supersedes 7563172)
 DONE: E27 run and resume require --confirm-destroy "ERASE <destination serial>" (D-32), exact match, checked by the CLI and again by run before the first write; RunConfig gained confirm_destroy
 DONE: E27 FR-W-05: the backup GPT was written before the payloads; PartitionTable now writes the protective MBR, primary header and entries, Flush writes the backup entries and header after Copy
 DONE: E27 FR-W-07: run flushes the destination once more in Report, T-WRITE-07 asks for a flush at completion; m_write_01, 02, 05, 06, 07, 08 added, each fails under a hand mutation; 03 and 04 stay with E8
-NOTE: for LEAD, merge with ci.yml: the honesty step runs graft without the second confirmation and now exits 2. Line needed: OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001 --confirm-destroy "ERASE DST-SYNTH-001"). README usage needs the flag too
+NOTE: for LEAD, ci.yml honesty step is not testing what it says: after `set +e` only its last line sets the step result, so it passed on CI run 51453235026 with the run refused (exit 2, no INCOMPLETE). It needs --confirm-destroy "ERASE DST-SYNTH-001" on the run line and `set -e` again after STATUS=$?. README usage needs the flag too
 NOTE: for LEAD, until Flush the end of the destination still holds whatever backup GPT the disk had before the run; FR-W-05 has no step that clears it
 NOTE: E23: an interrupted Copy leaves only the primary table, compare that and let Flush write the backup. t_res_01 now expects writes in PartitionTable, Copy and Flush
 NOTE: a segment that runs past its partition into the next planned partition is inside the plan ranges, the guard checks the union of ranges, not the partition of the segment
 NOTE: cargo-mutants 27.1.0 over the E27 diff: 19 mutants, 16 caught, 1 timeout (parse loop, test hang), 2 unviable
-READY: engine/e27-write-confirm STACKED on engine/e25-boot-writer, merge with the ci.yml change
+READY: engine/e27-write-confirm STACKED on engine/e25-boot-writer
