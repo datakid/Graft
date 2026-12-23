@@ -137,10 +137,49 @@ impl From<PlanError> for GraftError {
     }
 }
 
+pub const DURATION_LONG_BYTES: u64 = 100 * 1024 * 1024 * 1024;
+pub const DURATION_VERY_LONG_BYTES: u64 = 500 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DurationClass {
+    Short,
+    Long,
+    VeryLong,
+}
+
+impl DurationClass {
+    pub fn of(copy_bytes: u64) -> DurationClass {
+        if copy_bytes < DURATION_LONG_BYTES {
+            DurationClass::Short
+        } else if copy_bytes < DURATION_VERY_LONG_BYTES {
+            DurationClass::Long
+        } else {
+            DurationClass::VeryLong
+        }
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DurationClass::Short => "short",
+            DurationClass::Long => "long",
+            DurationClass::VeryLong => "very long",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetAction {
     Copy,
     CreateEmpty,
+}
+
+impl TargetAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TargetAction::Copy => "copy",
+            TargetAction::CreateEmpty => "create",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +251,10 @@ impl LayoutPlan {
             .sum()
     }
 
+    pub fn duration_class(&self) -> DurationClass {
+        DurationClass::of(self.total_copy_bytes())
+    }
+
     pub fn render_text(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!("destination disk GUID  {}\n", self.disk_guid));
@@ -224,31 +267,63 @@ impl LayoutPlan {
             self.destination_sectors
         ));
         out.push_str(&format!(
+            "source last used LBA  {}\n",
+            self.source_last_used_lba
+        ));
+        out.push_str(&format!(
             "first usable LBA      {}\n",
             self.first_usable_lba
         ));
         out.push_str(&format!("last usable LBA       {}\n", self.last_usable_lba));
         out.push_str(&format!(
+            "required extent bytes {}\n",
+            self.required_extent_bytes
+        ));
+        out.push_str(&format!(
             "bytes to copy         {}\n",
             self.total_copy_bytes()
+        ));
+        out.push_str(&format!(
+            "duration class        {}\n",
+            self.duration_class().as_str()
         ));
         out.push_str(&format!(
             "trailing free bytes   {}\n",
             self.trailing_free_bytes
         ));
-        out.push('\n');
-        out.push_str("  idx  kind     type GUID                             first LBA     last LBA        bytes\n");
-        out.push_str("  ---------------------------------------------------------------------------------------\n");
         for partition in &self.partitions {
             out.push_str(&format!(
-                "  {:>3}  {:<7}  {}  {:>10}  {:>10}  {:>12}\n",
+                "\npartition {}  {}\n",
                 partition.source_index,
-                partition.kind.as_str(),
-                partition.type_guid,
-                partition.first_lba,
-                partition.last_lba,
+                partition.kind.as_str()
+            ));
+            out.push_str(&format!("  type GUID        {}\n", partition.type_guid));
+            out.push_str(&format!(
+                "  unique GUID      {}\n",
+                partition.new_unique_guid
+            ));
+            out.push_str(&format!(
+                "  name             \"{}\"\n",
+                escape(&partition.name)
+            ));
+            out.push_str(&format!("  attributes       {}\n", partition.attributes));
+            out.push_str(&format!(
+                "  action           {}\n",
+                partition.action.as_str()
+            ));
+            out.push_str(&format!(
+                "  source LBA       {} to {}\n",
+                partition.source_first_lba, partition.source_last_lba
+            ));
+            out.push_str(&format!(
+                "  destination LBA  {} to {}\n",
+                partition.first_lba, partition.last_lba
+            ));
+            out.push_str(&format!(
+                "  size bytes       {}\n",
                 partition.byte_len(self.sector_size)
             ));
+            out.push_str(&format!("  copy bytes       {}\n", partition.copy_bytes));
         }
         out
     }
@@ -270,10 +345,7 @@ impl LayoutPlan {
                     partition.last_lba,
                     partition.attributes,
                     escape(&partition.name),
-                    match partition.action {
-                        TargetAction::Copy => "copy",
-                        TargetAction::CreateEmpty => "create",
-                    },
+                    partition.action.as_str(),
                     partition.copy_bytes
                 )
             })
@@ -535,6 +607,30 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
             }
         }
         previous = Some(partition);
+    }
+    for pair in ordered.windows(2) {
+        if pair[1].index <= pair[0].index {
+            return Err(PlanError::PartitionsUnordered {
+                previous: pair[0].index,
+                current: pair[1].index,
+            });
+        }
+    }
+    let sector_size = source.disk.sector_size;
+    if !matches!(sector_size, 512 | 4096) {
+        return Ok(());
+    }
+    let reserved = gpt_reserved_sectors(sector_size);
+    let last_usable =
+        (source.disk.capacity_bytes / u64::from(sector_size)).saturating_sub(reserved);
+    for partition in &ordered {
+        if partition.first_lba < reserved || partition.last_lba > last_usable {
+            return Err(PlanError::OutOfBounds {
+                partition: partition.index,
+                last_lba: partition.last_lba,
+                last_usable,
+            });
+        }
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ use graft_core::layout::{
 };
 use graft_core::mbr::Mbr;
 use graft_core::policy::{evaluate, Code, Request};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SEED: [u8; 32] = [0x5Au8; 32];
 
@@ -177,6 +177,50 @@ fn t_plan_03_overlapping_partitions() {
             second: 2
         })
     );
+
+    let mut unordered = win11_source();
+    unordered.partitions[2].index = 3;
+    unordered.partitions[3].index = 2;
+    assert_eq!(
+        build_plan(&unordered, &destination, &SEED),
+        Err(PlanError::PartitionsUnordered {
+            previous: 3,
+            current: 2
+        })
+    );
+
+    let mut listed_backwards = win11_source();
+    listed_backwards.partitions.reverse();
+    assert!(validate_source(&listed_backwards).is_ok());
+
+    let last_usable = 512_000_000_000 / 512 - 34;
+    let mut to_the_end = win11_source();
+    to_the_end.partitions[3].last_lba = last_usable;
+    assert!(validate_source(&to_the_end).is_ok());
+    let mut past_the_end = win11_source();
+    past_the_end.partitions[3].last_lba = last_usable + 1;
+    let out_of_bounds = Err(PlanError::OutOfBounds {
+        partition: 3,
+        last_lba: last_usable + 1,
+        last_usable,
+    });
+    assert_eq!(validate_source(&past_the_end), out_of_bounds);
+    let mut inside_the_table = win11_source();
+    inside_the_table.partitions[0].first_lba = 33;
+    assert!(matches!(
+        validate_source(&inside_the_table),
+        Err(PlanError::OutOfBounds { partition: 0, .. })
+    ));
+    for bad in [unordered, past_the_end, inside_the_table] {
+        let request = Request {
+            source_index: 0,
+            destination_index: 1,
+            destination_serial_expected: destination.serial.clone(),
+            evidence_on_source_or_destination: false,
+            run_lock_held: false,
+        };
+        assert!(evaluate(&bad, &destination, &request, None).has(Code::R15));
+    }
 }
 
 #[test]
@@ -200,33 +244,92 @@ fn t_plan_04_gpt_reservations() {
 fn t_plan_05_text_and_json_agree() {
     let source = win11_source();
     let destination = disk(1, 1000, 512);
-    let plan = build_plan(&source, &destination, &SEED).unwrap();
+    let mut plan = build_plan(&source, &destination, &SEED).unwrap();
+    plan.partitions[0].name = "a \"quoted\"\nname".to_string();
+    plan.partitions[0].attributes = 0x8000_0000_0000_0001;
     let text = plan.render_text();
     let json = plan.render_json();
-    for partition in &plan.partitions {
-        assert!(text.contains(&partition.type_guid.to_string()));
-        assert!(text.contains(&partition.first_lba.to_string()));
-        assert!(json.contains(&partition.type_guid.to_string()));
-        assert!(json.contains(&partition.new_unique_guid.to_string()));
-        assert!(json.contains(&format!("\"first_lba\":{}", partition.first_lba)));
+    assert_eq!(LayoutPlan::parse_json(&json).unwrap(), plan);
+
+    let keys: BTreeSet<&str> = json
+        .split('"')
+        .collect::<Vec<_>>()
+        .windows(2)
+        .filter(|pair| pair[1].starts_with(':'))
+        .map(|pair| pair[0])
+        .collect();
+    let known = [
+        "disk_guid",
+        "sector_size",
+        "destination_sectors",
+        "source_last_used_lba",
+        "first_usable_lba",
+        "last_usable_lba",
+        "required_extent_bytes",
+        "trailing_free_bytes",
+        "total_copy_bytes",
+        "partitions",
+        "source_index",
+        "kind",
+        "type_guid",
+        "unique_guid",
+        "source_first_lba",
+        "source_last_lba",
+        "first_lba",
+        "last_lba",
+        "attributes",
+        "name",
+        "action",
+        "copy_bytes",
+    ];
+    assert_eq!(keys, known.into_iter().collect::<BTreeSet<_>>());
+
+    let blocks: Vec<&str> = text.split("\n\n").collect();
+    assert_eq!(blocks.len(), plan.partitions.len() + 1);
+    let header = [
+        format!("destination disk GUID  {}", plan.disk_guid),
+        format!("sector size           {} bytes", plan.sector_size),
+        format!("destination sectors   {}", plan.destination_sectors),
+        format!("source last used LBA  {}", plan.source_last_used_lba),
+        format!("first usable LBA      {}", plan.first_usable_lba),
+        format!("last usable LBA       {}", plan.last_usable_lba),
+        format!("required extent bytes {}", plan.required_extent_bytes),
+        format!("bytes to copy         {}", plan.total_copy_bytes()),
+        format!("trailing free bytes   {}", plan.trailing_free_bytes),
+    ];
+    for line in header {
+        assert!(blocks[0].lines().any(|found| found == line), "{line}");
     }
-    assert!(json.contains(&format!("\"disk_guid\":\"{}\"", plan.disk_guid)));
-    let text_rows = text
-        .lines()
-        .filter(|line| line.trim_start().starts_with(char::is_numeric))
-        .count();
-    assert_eq!(text_rows, plan.partitions.len());
-    let mut text_cursor = 0;
-    let mut json_cursor = 0;
-    for partition in &plan.partitions {
-        let in_text = text[text_cursor..]
-            .find(&partition.first_lba.to_string())
-            .expect("text order");
-        text_cursor += in_text + 1;
-        let in_json = json[json_cursor..]
-            .find(&format!("\"first_lba\":{}", partition.first_lba))
-            .expect("json order");
-        json_cursor += in_json + 1;
+    for (block, partition) in blocks[1..].iter().zip(&plan.partitions) {
+        let name = if partition.source_index == 0 {
+            r#"a \"quoted\"\nname"#.to_string()
+        } else {
+            partition.name.clone()
+        };
+        let lines = [
+            format!(
+                "partition {}  {}",
+                partition.source_index,
+                partition.kind.as_str()
+            ),
+            format!("  type GUID        {}", partition.type_guid),
+            format!("  unique GUID      {}", partition.new_unique_guid),
+            format!("  name             \"{name}\""),
+            format!("  attributes       {}", partition.attributes),
+            format!("  action           {}", partition.action.as_str()),
+            format!(
+                "  source LBA       {} to {}",
+                partition.source_first_lba, partition.source_last_lba
+            ),
+            format!(
+                "  destination LBA  {} to {}",
+                partition.first_lba, partition.last_lba
+            ),
+            format!("  copy bytes       {}", partition.copy_bytes),
+        ];
+        for line in lines {
+            assert!(block.lines().any(|found| found == line), "{line}");
+        }
     }
 }
 
@@ -320,6 +423,26 @@ fn t_plan_08_required_and_trailing() {
         plan.trailing_free_bytes,
         destination.capacity_bytes - (end + 1) * 512
     );
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let classes = [
+        (0, "short"),
+        (100 * GIB - 1, "short"),
+        (100 * GIB, "long"),
+        (500 * GIB - 1, "long"),
+        (500 * GIB, "very long"),
+    ];
+    let mut sized = plan.clone();
+    for partition in &mut sized.partitions {
+        partition.copy_bytes = 0;
+    }
+    for (bytes, class) in classes {
+        sized.partitions[0].copy_bytes = bytes;
+        assert_eq!(sized.duration_class().as_str(), class, "{bytes}");
+        assert!(sized
+            .render_text()
+            .lines()
+            .any(|line| line == format!("duration class        {class}")));
+    }
 }
 
 #[test]
