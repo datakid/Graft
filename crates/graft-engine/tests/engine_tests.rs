@@ -1169,6 +1169,10 @@ fn verdict_of(checks: Vec<(BootCheck, String)>) -> Verdict {
     .verdict()
 }
 
+fn verdict_through_run(mut writer: MockBootWriter) -> Verdict {
+    run_with_boot(Some(&mut writer), &config()).unwrap().verdict
+}
+
 #[test]
 fn m_boot_01_boot_entry() {
     let (_source, _destination, plan) = devices();
@@ -1185,6 +1189,12 @@ fn m_boot_01_boot_entry() {
     assert_eq!(read_back.windows_entry_count, 1);
     assert_eq!(read_back.device_disk_guid, plan.disk_guid);
     assert_eq!(read_back.device_partition_guid, windows_guid(&plan));
+    for writer in [
+        MockBootWriter::new(),
+        MockBootWriter::new().with_missing_fallback_loader(),
+    ] {
+        assert_eq!(verdict_through_run(writer), Verdict::Pass);
+    }
 }
 
 #[test]
@@ -1201,6 +1211,12 @@ fn m_boot_02_boot_loader_present() {
         "bootmgfw.efi absent from destination ESP".to_string()
     )));
     assert_eq!(verdict_of(checks), Verdict::Fail);
+    for writer in [
+        MockBootWriter::new().without_loader(),
+        MockBootWriter::new().with_different_fallback_loader(),
+    ] {
+        assert_eq!(verdict_through_run(writer), Verdict::Fail);
+    }
 }
 
 #[test]
@@ -1344,6 +1360,10 @@ fn m_boot_03_bcd_content() {
         assert!(checks[1].1.contains(reason), "{}", checks[1].1);
         assert_eq!(verdict_of(checks), Verdict::Fail);
     }
+    let elsewhere = MockBootWriter::new().with_entry_target(Guid::ZERO, Guid::ZERO);
+    for writer in [MockBootWriter::new().without_bcd_entry(), elsewhere] {
+        assert_eq!(verdict_through_run(writer), Verdict::Fail);
+    }
 }
 
 #[test]
@@ -1365,6 +1385,9 @@ fn m_boot_04_source_bcd_untouched() {
     );
     assert_eq!(checks[2].1, "source BCD digest changed");
     assert_eq!(verdict_of(checks), Verdict::Fail);
+    let mut changed = MockBootWriter::new();
+    changed.tamper_source_bcd();
+    assert_eq!(verdict_through_run(changed), Verdict::Fail);
 }
 
 #[test]
@@ -1393,6 +1416,15 @@ fn m_boot_05_unverifiable_means_not_pass() {
     let checks = boot_checks_from_read_back(&plan, missing.read_back());
     assert_eq!(check_kinds(&checks), vec![BootCheck::Failed]);
     assert_eq!(verdict_of(checks), Verdict::Fail);
+    for (store, verdict) in [
+        (MockBootStore::Unreadable, Verdict::Incomplete),
+        (MockBootStore::Missing, Verdict::Fail),
+    ] {
+        assert_eq!(
+            verdict_through_run(MockBootWriter::new().with_store(store)),
+            verdict
+        );
+    }
 }
 
 const FAT_SECTOR: usize = 512;
@@ -4303,7 +4335,7 @@ fn run_with_boot(
 }
 
 #[test]
-fn m_boot_06_run_with_a_matching_writer_passes() {
+fn u_boot_run_with_a_matching_writer_passes() {
     let mut boot = ScriptedBoot::new(None);
     let report = run_with_boot(Some(&mut boot), &config()).unwrap();
     assert_eq!(boot.calls, ["install", "fallback", "read_back"]);
@@ -4319,7 +4351,7 @@ fn m_boot_06_run_with_a_matching_writer_passes() {
 }
 
 #[test]
-fn m_boot_07_run_stops_at_the_failed_boot_step() {
+fn u_boot_run_stops_at_the_failed_step() {
     let errors = [
         (
             BootError::Install("no".to_string()),
@@ -4355,7 +4387,7 @@ fn m_boot_07_run_stops_at_the_failed_boot_step() {
 }
 
 #[test]
-fn m_boot_08_run_without_a_writer_is_incomplete() {
+fn u_boot_run_without_a_writer_is_incomplete() {
     let report = run_with_boot(None, &config()).unwrap();
     assert!(report
         .outcome
@@ -4366,35 +4398,7 @@ fn m_boot_08_run_without_a_writer_is_incomplete() {
 }
 
 #[test]
-fn m_boot_09_run_reports_the_mock_writer_faults() {
-    for (writer, verdict) in [
-        (
-            MockBootWriter::new().with_different_fallback_loader(),
-            Verdict::Fail,
-        ),
-        (
-            MockBootWriter::new().with_store(MockBootStore::Missing),
-            Verdict::Fail,
-        ),
-        (
-            MockBootWriter::new().with_store(MockBootStore::Unreadable),
-            Verdict::Incomplete,
-        ),
-        (MockBootWriter::new().without_loader(), Verdict::Fail),
-        (MockBootWriter::new().without_bcd_entry(), Verdict::Fail),
-        (
-            MockBootWriter::new().with_missing_fallback_loader(),
-            Verdict::Pass,
-        ),
-    ] {
-        let mut writer = writer;
-        let report = run_with_boot(Some(&mut writer), &config()).unwrap();
-        assert_eq!(report.verdict, verdict, "{writer:?}");
-    }
-}
-
-#[test]
-fn m_boot_10_no_boot_step_runs_before_the_boot_phase_is_journalled() {
+fn u_boot_run_calls_no_step_before_the_boot_phase_is_journalled() {
     let mut boot = ScriptedBoot::new(None);
     let mut settings = config();
     settings.failpoint = Some(graft_engine::runner::Failpoint {

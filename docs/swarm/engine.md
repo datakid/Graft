@@ -197,8 +197,10 @@ NOTE: for LEAD, README usage of report and verify takes the run directory, `<dir
 NOTE: cargo-mutants 27.1.0 over the E26 diff: 93 mutants, 92 caught, 0 missed, 1 unviable
 NOTE: E24 and E26 both append to this file, the later merge conflicts here: keep both blocks
 READY: engine/e26-run-ids
-DONE: E25 run takes Option<&mut dyn BootWriter> as its last argument; with a writer BootConfig calls install_boot_files, ensure_fallback_loader and read_back and takes the checks from them only; a failed step stops the sequence, Install and StoreMissing are Failed, StoreUnreadable is Unverified (read_back Install was Unverified before); m_boot_06..10
+DONE: E25 run takes Option<&mut dyn BootWriter> as its last argument; with a writer BootConfig calls install_boot_files, ensure_fallback_loader and read_back and takes the checks from them only; a failed step stops the sequence, Install and StoreMissing are Failed, StoreUnreadable is Unverified (read_back Install was Unverified before); m_boot_01..05 now also go through run, u_boot_run_* pin the call order
 NOTE: graft still passes no writer: run and selfcheck use mock devices and a mock writer would report a false PASS. WinBootWriter is called by graft only after E8 connects the Windows devices
 NOTE: for LEAD, D-30 puts no condition on the boot step, so the writer also runs after verification found mismatches (verdict is FAIL but the destination may be made bootable); say if BootConfig should skip it then
 NOTE: cargo-mutants 27.1.0 over the E25 diff: 14 mutants, 7 caught, 0 missed, 7 unviable
 READY: engine/e25-boot-writer STACKED on engine/e26-run-ids
+NOTE: CI run 51447279485 was red on traceability, the new tests had ids m_boot_06..10 that TEST-PLAN does not have; fixed
+READY: engine/e25-boot-writer (supersedes 7563172)
