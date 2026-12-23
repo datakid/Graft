@@ -846,3 +846,14 @@ fn u_fat_read_file_does_not_read_clusters_past_the_size() {
     image.truncate(cluster_offset(3));
     assert_eq!(read(&image, &file(2, 10), 10).unwrap().len(), 10);
 }
+
+#[test]
+fn u_fat_read_file_one_byte_over_the_limit() {
+    let image = chain_image(&[(5, END)]);
+    assert_eq!(
+        read(&image, &file(5, 101), 100),
+        Err(GraftError::Fat32Corrupt(
+            "file size 101 is over the limit 100".to_string()
+        ))
+    );
+}

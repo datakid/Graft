@@ -119,13 +119,17 @@ pub struct JournalEntry {
     pub detail: String,
 }
 
+fn one_line(detail: &str) -> String {
+    detail.replace(['\r', '\n'], " ")
+}
+
 impl JournalEntry {
     pub fn new(seq: u64, phase: Phase, event: Event, detail: impl Into<String>) -> JournalEntry {
         JournalEntry {
             seq,
             phase,
             event,
-            detail: detail.into(),
+            detail: one_line(&detail.into()),
         }
     }
 
@@ -135,7 +139,7 @@ impl JournalEntry {
             self.seq,
             self.phase.as_str(),
             self.event.as_str(),
-            self.detail
+            one_line(&self.detail)
         )
     }
 

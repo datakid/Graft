@@ -58,6 +58,86 @@ READY: core/k19-mutation-audit 8941b5a
 DONE: K20 graft_core::fat32::read_file, u_fat_read_file_* tests, 21 mutants on the new code all fail a named test, clippy pinned green, cargo check green on 1.77. No lib.rs re-export, find_path has none. Every refusal is Fat32Corrupt so no new GraftError variant. A chain longer than the size is accepted and its whole length is validated.
 DONE: K20 CI run 50988570864 on d934d54, every job green except vectors-gate, msrv and clippy stable included
 READY: core/k20-read-file 2226c11 STACKED core/k19-mutation-audit
+DONE: K21 D-27 in new and encode, F1 and refusal_codes_documented tests; size limit, both line break characters, both call sites and all to any each fail a named test, clippy pinned green
+READY: core/k21-small-items defa2cb
+DONE: K22 three commits. D-28 as SourceFacts::non_ntfs_mounted_volume; Manifest::parse_resumable; LayoutPlan::parse_json with source_first_lba and source_last_lba in render_json and a new GraftError::PlanCorrupt. Every new test group was run against mutations of the code it covers, clippy pinned green, cargo check green on 1.77
+READY: core/k22-resume-inputs c71c094 STACKED core/k21-small-items
+REQUEST: lead: K23 found two defects with no job I can see: FR-P-06 constant default seed in graft-cli, FR-P-03 unordered and past-the-disk source partitions accepted in graft-core, need owners. FR-W-05 is already in E27.
+DONE: K23 66 FR rows, 30 MET, 36 NOT MET
+READY: core/k23-fr-audit STACKED core/k22-resume-inputs, notes only
+
+## K23 requirement audit
+
+`graft` builds its disk facts from literals and runs the engine on two MockDevices. From graft-winf it calls only the process liveness and boot id used by the run lock (cli/platform.rs). So MET means the code that meets the requirement is executed by `graft` and a test proves it, never that it has run on a real disk. Paths are under crates/graft-*/src, line numbers as of core/k22-resume-inputs.
+
+| id | state | file:line, or why not | test |
+|---|---|---|---|
+| FR-D-01 | NOT MET | disk facts are literals in cli/lib.rs:198-260, winf::enumerate_disk_facts is never called | - |
+| FR-D-02 | NOT MET | disk facts are literals in cli/lib.rs:198-260, winf::enumerate_disk_facts is never called, no volume to disk mapping runs | - |
+| FR-D-03 | NOT MET | disk facts are literals in cli/lib.rs:198-260, winf::enumerate_disk_facts is never called, disk 0 is assumed to be the system disk (cli/lib.rs:298) | - |
+| FR-D-04 | NOT MET | cli/lib.rs:227-243 writes the partition kinds by hand, SourcePartition::classify is never called | - |
+| FR-D-05 | NOT MET | policy would refuse (R08 to R10) but nothing detects, every flag is a literal | - |
+| FR-D-06 | NOT MET | cli/lib.rs:223-225 hard codes UEFI, Secure Boot and elevation | - |
+| FR-D-07 | NOT MET | there is no detection call that could fail | - |
+| FR-P-01 | MET | core/layout.rs:542, called at cli/lib.rs:568 | t_plan_01_preserves_type_guid_attributes_and_name |
+| FR-P-02 | MET | core/layout.rs:568 | t_plan_02_insufficient_capacity |
+| FR-P-03 | NOT MET | core/layout.rs:516-540 checks overlap and empty only. PartitionsUnordered is never constructed and no source partition is checked against the source disk size | - |
+| FR-P-04 | MET | core/layout.rs:11-20 and 542 | t_plan_04_gpt_reservations |
+| FR-P-05 | NOT MET | core/layout.rs:215 text omits unique GUID, name, attributes, action and source bounds that JSON at 256 carries | - |
+| FR-P-06 | NOT MET | cli/lib.rs:145 seeds with 32 zero bytes without --seed, so every migration gets the same disk and partition GUIDs, and migrating a disk GRAFT made duplicates its source identity | - |
+| FR-P-07 | MET | core/layout.rs:591 | t_plan_07_out_of_bounds_one_sector_smaller |
+| FR-P-08 | NOT MET | bytes and trailing free are in render_text, there is no duration class, and `run` prints no plan before writing | - |
+| FR-C-01 | MET | core/policy.rs:281, called at cli/lib.rs:575 before engine::run | t_pol_24_everything_invalid_reports_all, u_cli_same_disk_refused |
+| FR-C-02 | NOT MET | cli/lib.rs:568-574 returns on a plan error before evaluate, so only that one reason is shown | - |
+| FR-C-03 | MET | core/policy.rs:291, engine/guarded.rs:98-105 | t_pol_02_same_disk, u_write_source_serial_equals_destination_refused |
+| FR-C-04 | MET | core/policy.rs:305-313 | t_pol_03_mounted_volume, t_pol_04_page_file, t_pol_05_hibernation_file, t_pol_06_system_flag |
+| FR-C-05 | MET | core/policy.rs:408, engine/runner.rs:626 | u_write_serial_change_refuses_run, t_pol_26_serial_changed_after_plan |
+| FR-C-06 | NOT MET | no flag overrides a refusal (t_pol_27), but cli/lib.rs:581 prints findings only on refusal, so `run` neither shows nor acknowledges a warning | - |
+| FR-C-07 | MET | docs/REFUSALS.md | t_pol_28_every_code_documented |
+| FR-S-01 | NOT MET | SnapshotBackedSource and WinSnapshotProvider are never constructed, cli/lib.rs:589-596 passes a MockDevice as the source | - |
+| FR-S-02 | NOT MET | SnapshotBackedSource and WinSnapshotProvider are never constructed, cli/lib.rs:589-596 passes a MockDevice as the source | - |
+| FR-S-03 | NOT MET | SnapshotBackedSource and WinSnapshotProvider are never constructed, cli/lib.rs:589-596 passes a MockDevice as the source | - |
+| FR-S-04 | NOT MET | SnapshotBackedSource and WinSnapshotProvider are never constructed, cli/lib.rs:589-596 passes a MockDevice as the source | - |
+| FR-S-05 | NOT MET | SnapshotBackedSource and WinSnapshotProvider are never constructed, cli/lib.rs:589-596 passes a MockDevice as the source | - |
+| FR-W-01 | MET | cli/lib.rs:558, engine/guarded.rs:37-55 and 95 | u_write_typed_confirmation_required, u_cli_run_without_serial_refuses |
+| FR-W-02 | NOT MET | one confirmation only | - |
+| FR-W-03 | NOT MET | AutoMountGuard is never used | - |
+| FR-W-04 | NOT MET | lock_and_dismount is never called, phase LockDestination at engine/runner.rs:678-682 only writes the destroyed marker | - |
+| FR-W-05 | NOT MET | engine/runner.rs:195-221 writes both backup GPT regions with the table, before the payloads copied at 708. u_write_write_order_documented orders the table writes only | - |
+| FR-W-06 | MET | engine/guarded.rs:94-126 | u_write_out_of_plan_rejected |
+| FR-W-07 | NOT MET | flushes exist at engine/runner.rs:232, 351 and 729 but no test asserts the engine calls them | - |
+| FR-W-08 | MET | engine/runner.rs:335 only reads the source, writes go through GuardedWriter to the destination | u_write_source_untouched |
+| FR-V-01 | MET | engine/runner.rs:340 | t_copy_01_source_digests_match_independent_hash |
+| FR-V-02 | MET | engine/runner.rs:355-384 after the flush at 729 | t_verify_02_corruption_after_write_is_caught |
+| FR-V-03 | MET | engine/runner.rs:375-381 | t_verify_03_mismatch_has_offset_and_digests |
+| FR-V-04 | MET | core/verdict.rs:168-175 | t_verify_03_mismatch_has_offset_and_digests |
+| FR-V-05 | MET | engine/runner.rs:246-272 | t_verify_04_table_crc_checked_on_destination |
+| FR-V-06 | MET | engine/runner.rs:386-428 | t_verify_05_table_equality_field_by_field |
+| FR-V-07 | MET | core/verdict.rs:97-99 | t_verify_06_no_downgrade_to_warning |
+| FR-B-01 | NOT MET | no BootWriter is called, engine/runner.rs:786 only reads the destination | - |
+| FR-B-02 | MET | engine/runner.rs:448-471 | u_boot_missing_boot_loader_is_not_claimed |
+| FR-B-03 | NOT MET | boot_checks_from_read_back is never called, engine/runner.rs:482-485 always records Unverified | - |
+| FR-B-04 | MET | nothing on the path writes the source or any boot store, holds only because no boot step runs | u_write_source_untouched |
+| FR-B-05 | MET | core/verdict.rs:116-122 | u_boot_unverifiable_boot_means_not_pass |
+| FR-R-01 | NOT MET | engine/runner.rs:68-89 persists at each boundary only with --evidence, which is optional (cli/lib.rs:606-615) | - |
+| FR-R-02 | NOT MET | engine/runner.rs:712-715 records after the whole copy and saves at 815 | - |
+| FR-R-03 | NOT MET | engine/runner.rs:973-984 compares serial, capacity and sector size, the model is neither recorded nor compared | - |
+| FR-R-04 | NOT MET | cli/lib.rs:541-544 prints that resume is permitted and copies nothing | - |
+| FR-R-05 | MET | engine/runner.rs:985-987, called at cli/lib.rs:541 | t_res_05_resume_rereads_and_refuses_corrupt_partition_table |
+| FR-R-06 | NOT MET | journal and table inconsistencies refuse, but resume never opens manifest.tsv | - |
+| FR-E-01 | NOT MET | cli/lib.rs:20 fixes the run id to cli-run, so runs overwrite each other, and without --evidence there is no directory | - |
+| FR-E-02 | MET | core/verdict.rs:50 | t_evid_02_verdict_tokens_are_exact |
+| FR-E-03 | MET | core/verdict.rs:96-136 | u_verdict_pass_requires_everything, u_verdict_both_proofs_are_needed |
+| FR-E-04 | MET | cli/lib.rs:642-656 | t_evid_04_environment_has_serial_model_capacity_sector |
+| FR-E-05 | MET | engine/evidence.rs:118-141 writes plan, outcome and counts only | t_evid_05_report_contains_no_user_file_names |
+| FR-E-06 | MET | cli/lib.rs:324-338 to R17, matched against the demo volumes | u_cli_refusal_r17_evidence_on_source_disk_exact_output |
+| FR-U-01 | NOT MET | cli/lib.rs:402 runs `verify` as `report`, it re-reads nothing | - |
+| FR-U-02 | MET | cli/lib.rs:558, core/policy.rs:408 | u_cli_run_with_wrong_serial_refuses, u_cli_run_without_serial_refuses |
+| FR-U-03 | MET | cli/lib.rs:22-26, listed in HELP | u_cli_exit_codes_are_stable |
+| FR-U-04 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
+| FR-U-05 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
+| FR-U-06 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
+| FR-U-07 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
 
 ## K19 mutation audit
 
