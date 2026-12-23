@@ -12,7 +12,7 @@ use crate::volume::{
     enumerate_volume_paths, normalise_volume_path, open_device, read_encryption_only,
     read_volume_flags,
 };
-use graft_core::DiskFacts;
+use graft_core::{DiskFacts, VolumeFacts};
 use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_MORE_DATA};
 use windows_sys::Win32::Storage::FileSystem::{
@@ -181,6 +181,42 @@ pub(crate) fn volume_layouts() -> Result<Vec<(String, Vec<VolumeExtent>)>, WinEr
         }
     }
     Ok(layouts)
+}
+
+pub fn disk_mount_points(disk_index: u32) -> Result<Vec<String>, WinError> {
+    let mut roots = Vec::new();
+    for (path, extents) in volume_layouts()? {
+        if extents
+            .iter()
+            .any(|extent| extent.disk_number == disk_index)
+        {
+            roots.extend(mount_points(&path)?);
+        }
+    }
+    Ok(roots)
+}
+
+pub(crate) fn volumes_of_letter(letter: char) -> Result<Vec<(u32, VolumeFacts)>, WinError> {
+    let root = format!("{letter}:\\");
+    let extents = volume_extents(&format!(r"\\.\{letter}:"))?;
+    Ok(extents
+        .into_iter()
+        .map(|extent| {
+            let facts = VolumeFacts {
+                guid_path: String::new(),
+                mount_point: Some(root.clone()),
+                label: String::new(),
+                fs: String::new(),
+                encrypted: false,
+                page_file: false,
+                hibernation_file: false,
+                disk_index: extent.disk_number,
+                offset_bytes: extent.offset_bytes,
+                len_bytes: extent.len_bytes,
+            };
+            (extent.disk_number, facts)
+        })
+        .collect())
 }
 
 fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {

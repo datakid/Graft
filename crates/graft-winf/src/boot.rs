@@ -4,7 +4,7 @@ use crate::bcd::{
 };
 use crate::destination::{planned_volumes, volume_at, PlannedVolumes};
 use crate::disk::{read_gpt_ids, update_disk_properties};
-use crate::enumerate::{enumerate_disk_facts, system_directory, volume_layouts};
+use crate::enumerate::{system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
 use crate::mount::{mount, DriveRoot};
 use crate::parse::gpt_partition_id_at;
@@ -172,15 +172,7 @@ impl WinBootWriter {
 
     fn device_guids(&self, letter: char) -> Result<(Guid, Guid), BootError> {
         let unreadable = |message: String| BootError::StoreUnreadable(message);
-        let facts = enumerate_disk_facts().map_err(|error| unreadable(error.to_string()))?;
-        let volumes: Vec<_> = facts
-            .iter()
-            .flat_map(|disk| {
-                disk.volumes
-                    .iter()
-                    .map(|volume| (disk.index, volume.clone()))
-            })
-            .collect();
+        let volumes = volumes_of_letter(letter).map_err(|error| unreadable(error.to_string()))?;
         let (disk_index, offset) =
             locate_letter(letter, &volumes).map_err(|error| unreadable(error.to_string()))?;
         let (disk_guid, layout) =

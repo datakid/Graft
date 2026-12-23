@@ -10,7 +10,7 @@ use graft_core::layout::{LayoutPlan, TargetAction, TargetPartition};
 use graft_engine::boot::{BootError, BootWriter};
 use graft_engine::device::BlockDevice;
 use graft_winf::{
-    enumerate_disk_facts, enumerate_disk_identities, open_destination_vhd, open_source,
+    disk_mount_points, enumerate_disk_identities, open_destination_vhd, open_source,
     AutoMountGuard, SourceStore, WinBootWriter,
 };
 use std::path::{Path, PathBuf};
@@ -86,8 +86,15 @@ impl Disk {
         let from = PathBuf::from(format!("{}Windows", system_root()));
         let to = PathBuf::from(format!(r"{letter}:\Windows"));
         copy_tree(&from.join("Boot"), &to.join("Boot"));
-        for relative in [r"System32\config\BCD-Template", r"System32\winload.efi"] {
-            copy_file(&from.join(relative), &to.join(relative));
+        for relative in [
+            r"System32\config\BCD-Template",
+            r"System32\winload.efi",
+            r"System32\bootstr.dll",
+            r"System32\en-US\bootstr.dll.mui",
+        ] {
+            if from.join(relative).exists() {
+                copy_file(&from.join(relative), &to.join(relative));
+            }
         }
         diskpart(
             &format!("{select}remove letter={letter}\nexit\n"),
@@ -140,15 +147,7 @@ impl Disk {
     }
 
     fn mount_points(&self) -> Vec<String> {
-        enumerate_disk_facts()
-            .expect("disk facts")
-            .into_iter()
-            .find(|disk| disk.index == self.index)
-            .expect("the test disk")
-            .volumes
-            .into_iter()
-            .filter_map(|volume| volume.mount_point)
-            .collect()
+        disk_mount_points(self.index).expect("mount points")
     }
 }
 
