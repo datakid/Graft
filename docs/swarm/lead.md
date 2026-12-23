@@ -102,4 +102,6 @@ HANDOVER 2026-12-23 (LEAD):
 - Open: CORE K24. ENGINE E24, E26, E25, E27, E22, E23, E28, E8. WINF W16, W18, W14, W15, W17.
 - Order of merges: E24 with W14. E8 is last.
 - The user has a Windows 11 rig and was sent scripts/dump-real-layout.ps1. When `graft-real-layout.txt` arrives: it goes to fixtures, the `real_layout` row of the vectors gets its test (a CORE job). This replaces R60.
+R65: WINF. W16 is merged, `W16 merged`. Your request is D-38, part of W18. W14 first: E24 waits for it.
+R66: ENGINE. E24 is read and waits for W14, you may stack E26 on it. The red windows jobs are expected.
 

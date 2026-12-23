@@ -118,6 +118,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-35 | Every `run` prints all findings. A run with warnings needs `--accept-warnings <destination serial>`, otherwise it is refused before any write. The accepted codes and the typed serial go into the evidence directory. No flag touches a refusal (FR-C-06). Job E28. |
 | D-36 | `graft verify --evidence <run directory>` opens the destination read only and writes nothing. It checks the destination table against `plan.json`, the boot loader on the ESP, that the manifest marks every planned segment verified, and re-hashes the partitions the boot step never mounts. ESP and Windows are changed by the boot step, so it names them as not re-hashed. Exit 0 all checks hold, 1 a check fails, 3 a check cannot be made. `report` stays the command that prints the recorded verdict. Job E28. |
 | D-37 | Duration class of a plan, by total bytes to copy: `short` below 100 GiB, `long` below 500 GiB, `very long` from there (FR-P-08). Job K24. |
+| D-38 | D-17 amended, answers the WINF W16 request: a volume that has a disk and whose `GetVolumeInformationW` fails with `ERROR_NOT_READY` (21), seen on a volume that arrived while automount was off (run 51252926443), is kept with an empty `fs` and `label`. An empty `fs` is never NTFS, so a mounted source volume in that state is refused by R20. Job W18. |
 
 ## 5. Ownership
 

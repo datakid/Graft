@@ -126,3 +126,7 @@ configuration internals. A build outside that range produces W09 and is not cert
 GRAFT is a migration tool. It is not a backup, not a recovery tool, not a partition manager and
 not a warranty. Take a full image of the source disk before running it, keep that image on a
 third device, and verify the image before you start.
+
+## Drive letters after a killed run
+
+The boot step gives the destination ESP and Windows volume temporary drive letters and removes them on every exit path. A process that is killed removes nothing, the letters stay until they are removed by hand or the destination disk is unplugged.
