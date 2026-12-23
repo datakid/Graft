@@ -5,15 +5,19 @@ mod boot_support;
 use boot_support::{serialised, system32, system_root, try_tool};
 use graft_core::facts::PartitionKind;
 use graft_core::gpt::GptTable;
-use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE};
+use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, WINRE_TYPE};
 use graft_core::layout::{LayoutPlan, TargetAction, TargetPartition};
 use graft_engine::boot::{BootError, BootWriter};
 use graft_engine::device::BlockDevice;
 use graft_winf::{
-    enumerate_disk_facts, enumerate_disk_identities, open_source, AutoMountGuard, SourceStore,
-    WinBootWriter,
+    enumerate_disk_facts, enumerate_disk_identities, open_destination_vhd, open_source,
+    AutoMountGuard, SourceStore, WinBootWriter,
 };
 use std::path::{Path, PathBuf};
+
+const DISK_BYTES: u64 = 2048 * 1024 * 1024;
+const SECTOR: u64 = 512;
+const ENTRY_SECTORS: u64 = 32;
 
 fn diskpart(script: &str, name: &str) {
     let path = std::env::temp_dir().join(format!("graft_dest_{}_{name}.txt", std::process::id()));
@@ -46,7 +50,7 @@ impl Disk {
         };
         diskpart(
             &format!(
-                "create vdisk file=\"{file}\" maximum=2048 type=expandable\nselect vdisk file=\"{file}\"\nattach vdisk\nconvert gpt\ncreate partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary\nformat fs=ntfs quick label=GRAFTWIN\nexit\n"
+                "create vdisk file=\"{file}\" maximum=2048 type=expandable\nselect vdisk file=\"{file}\"\nattach vdisk\nconvert gpt\ncreate partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary size=1500\nformat fs=ntfs quick label=GRAFTWIN\ncreate partition primary size=200\nformat fs=ntfs quick label=GRAFTRE\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac\nexit\n"
             ),
             &format!("{name}_create"),
         );
@@ -59,14 +63,24 @@ impl Disk {
         disk
     }
 
+    fn partition_number(&self, type_guid: Guid) -> usize {
+        let (_, table) = self.read_table();
+        table
+            .used_entries()
+            .iter()
+            .position(|(_, entry)| entry.type_guid == type_guid)
+            .expect("a partition of that type")
+            + 1
+    }
+
     fn copy_windows_boot_files(&self) {
         let letter = ('J'..='S')
             .find(|letter| !Path::new(&format!(r"{letter}:\")).exists())
             .expect("a free letter");
-        let file = self.vhd.display();
-        let select = format!("select vdisk file=\"{file}\"\nselect partition 2\n");
+        let number = self.partition_number(BASIC_DATA_TYPE);
+        let select = format!("select disk {}\nselect partition {number}\n", self.index);
         diskpart(
-            &format!("{select}assign letter={letter}\nexit\n"),
+            &format!("{select}remove all noerr\nassign letter={letter}\nexit\n"),
             &format!("{}_assign", self.name),
         );
         let from = PathBuf::from(format!("{}Windows", system_root()));
@@ -81,51 +95,48 @@ impl Disk {
         );
     }
 
-    fn plan(&self) -> LayoutPlan {
+    fn read_table(&self) -> (Vec<u8>, GptTable) {
         let mut source = open_source(self.index).expect("open the disk");
-        let mut header = [0u8; 512];
-        source.read_at(512, &mut header).expect("GPT header");
-        let mut entries = vec![0u8; 32 * 512];
-        source.read_at(1024, &mut entries).expect("GPT entries");
-        let table = GptTable::parse(&header, &entries).expect("GPT");
-        let partitions = table
-            .used_entries()
-            .into_iter()
-            .filter_map(|(index, entry)| {
-                let kind = if entry.type_guid == ESP_TYPE {
-                    PartitionKind::Esp
-                } else if entry.type_guid == BASIC_DATA_TYPE {
-                    PartitionKind::Windows
-                } else {
-                    return None;
-                };
-                Some(TargetPartition {
-                    source_index: index as u32,
-                    kind,
-                    type_guid: entry.type_guid,
-                    new_unique_guid: entry.unique_guid,
-                    source_first_lba: entry.first_lba,
-                    source_last_lba: entry.last_lba,
-                    first_lba: entry.first_lba,
-                    last_lba: entry.last_lba,
-                    attributes: entry.attributes,
-                    name: entry.name,
-                    action: TargetAction::Copy,
-                    copy_bytes: 0,
-                })
-            })
-            .collect();
-        LayoutPlan {
-            disk_guid: table.header.disk_guid,
-            sector_size: 512,
-            destination_sectors: 0,
-            source_last_used_lba: 0,
-            partitions,
-            required_extent_bytes: 0,
-            trailing_free_bytes: 0,
-            first_usable_lba: table.header.first_usable_lba,
-            last_usable_lba: table.header.last_usable_lba,
+        let mut start = vec![0u8; ((2 + ENTRY_SECTORS) * SECTOR) as usize];
+        source.read_at(0, &mut start).expect("read the GPT");
+        let (mbr, rest) = start.split_at(SECTOR as usize);
+        let (header, entries) = rest.split_at(SECTOR as usize);
+        let table = GptTable::parse(header, entries).expect("GPT");
+        (mbr.to_vec(), table)
+    }
+
+    fn write_table_with_new_partition_ids(&self) -> LayoutPlan {
+        let (mbr, mut table) = self.read_table();
+        for entry in &mut table.entries {
+            if entry.is_used() {
+                entry.unique_guid = Guid::from_bytes(entry.unique_guid.0.map(|byte| byte ^ 0x5A));
+            }
         }
+        diskpart(
+            &format!("select disk {}\nclean\nexit\n", self.index),
+            &format!("{}_clean", self.name),
+        );
+
+        let primary = table.clone();
+        let mut backup = table.clone();
+        backup.header.current_lba = table.header.backup_lba;
+        backup.header.backup_lba = 1;
+        backup.header.entries_lba = table.header.backup_lba - ENTRY_SECTORS;
+        let (primary_header, entries) = primary.encode(SECTOR as u32).expect("primary GPT");
+        let (backup_header, _) = backup.encode(SECTOR as u32).expect("backup GPT");
+
+        let mut disk = open_destination_vhd(self.index, DISK_BYTES).expect("open for writing");
+        for (lba, bytes) in [
+            (backup.header.entries_lba, &entries),
+            (backup.header.current_lba, &backup_header),
+            (table.header.entries_lba, &entries),
+            (1, &primary_header),
+            (0, &mbr),
+        ] {
+            disk.write_at(lba * SECTOR, bytes).expect("write the GPT");
+        }
+        disk.flush().expect("flush");
+        plan_of(&table)
     }
 
     fn mount_points(&self) -> Vec<String> {
@@ -161,6 +172,49 @@ impl Drop for Disk {
     }
 }
 
+fn plan_of(table: &GptTable) -> LayoutPlan {
+    let partitions = table
+        .used_entries()
+        .into_iter()
+        .map(|(index, entry)| {
+            let kind = if entry.type_guid == ESP_TYPE {
+                PartitionKind::Esp
+            } else if entry.type_guid == BASIC_DATA_TYPE {
+                PartitionKind::Windows
+            } else if entry.type_guid == WINRE_TYPE {
+                PartitionKind::WinRe
+            } else {
+                PartitionKind::Msr
+            };
+            TargetPartition {
+                source_index: index as u32,
+                kind,
+                type_guid: entry.type_guid,
+                new_unique_guid: entry.unique_guid,
+                source_first_lba: entry.first_lba,
+                source_last_lba: entry.last_lba,
+                first_lba: entry.first_lba,
+                last_lba: entry.last_lba,
+                attributes: entry.attributes,
+                name: entry.name,
+                action: TargetAction::Copy,
+                copy_bytes: 0,
+            }
+        })
+        .collect();
+    LayoutPlan {
+        disk_guid: table.header.disk_guid,
+        sector_size: SECTOR as u32,
+        destination_sectors: DISK_BYTES / SECTOR,
+        source_last_used_lba: 0,
+        partitions,
+        required_extent_bytes: 0,
+        trailing_free_bytes: 0,
+        first_usable_lba: table.header.first_usable_lba,
+        last_usable_lba: table.header.last_usable_lba,
+    }
+}
+
 fn disk_indexes() -> Vec<u32> {
     enumerate_disk_identities()
         .expect("enumerate disks")
@@ -188,14 +242,37 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+fn windows_partition(plan: &LayoutPlan) -> Guid {
+    plan.partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .expect("Windows partition")
+        .new_unique_guid
+}
+
+fn esp_file(disk: &Disk, relative: &str) -> PathBuf {
+    disk.mount_points()
+        .iter()
+        .map(|root| PathBuf::from(format!("{root}{relative}")))
+        .find(|path| path.exists())
+        .unwrap_or_else(|| panic!("{relative} on the ESP"))
+}
+
+fn refused_install(writer: &mut WinBootWriter, plan: &LayoutPlan) -> String {
+    let outcome = writer.install_boot_files(plan);
+    let Err(BootError::Install(message)) = outcome else {
+        panic!("{outcome:?}");
+    };
+    message
+}
+
 #[test]
 fn w_boot_12_an_install_on_the_destination_disk_reads_back_the_planned_guids() {
     let _serial = serialised();
-    let _automount = AutoMountGuard::disable().expect("disable automount");
     let disk = Disk::create("w_boot_12");
     disk.copy_windows_boot_files();
-    let plan = disk.plan();
-    assert_eq!(disk.mount_points(), Vec::<String>::new());
+    let _automount = AutoMountGuard::disable().expect("disable automount");
+    let plan = disk.write_table_with_new_partition_ids();
 
     let mut writer = WinBootWriter::for_destination(disk.index, SourceStore::System);
     writer
@@ -208,12 +285,7 @@ fn w_boot_12_an_install_on_the_destination_disk_reads_back_the_planned_guids() {
     let read_back = writer.read_back().expect("read_back");
     assert_eq!(read_back.windows_entry_count, 1);
     assert_eq!(read_back.device_disk_guid, plan.disk_guid);
-    let windows = plan
-        .partitions
-        .iter()
-        .find(|partition| partition.kind == PartitionKind::Windows)
-        .expect("Windows partition");
-    assert_eq!(read_back.device_partition_guid, windows.new_unique_guid);
+    assert_eq!(read_back.device_partition_guid, windows_partition(&plan));
     assert!(read_back.loader_present);
     assert!(read_back.source_bcd_digest_unchanged);
 
@@ -222,54 +294,63 @@ fn w_boot_12_an_install_on_the_destination_disk_reads_back_the_planned_guids() {
 }
 
 #[test]
-fn w_boot_13_no_letter_is_left_after_a_failed_step() {
+fn w_boot_13_no_letter_is_left_after_bcdboot_fails() {
     let _serial = serialised();
-    let _automount = AutoMountGuard::disable().expect("disable automount");
     let disk = Disk::create("w_boot_13");
-    let plan = disk.plan();
+    let _automount = AutoMountGuard::disable().expect("disable automount");
+    let plan = disk.write_table_with_new_partition_ids();
 
     let mut writer = WinBootWriter::for_destination(disk.index, SourceStore::System);
-    let outcome = writer.install_boot_files(&plan);
-    let Err(BootError::Install(message)) = outcome else {
-        panic!("{outcome:?}");
-    };
+    let message = refused_install(&mut writer, &plan);
     assert!(message.starts_with("bcdboot exited with "), "{message}");
-    assert_eq!(disk.mount_points(), Vec::<String>::new());
-
-    disk.copy_windows_boot_files();
-    writer
-        .install_boot_files(&plan)
-        .expect("install_boot_files");
-    let manager = disk
-        .mount_points()
-        .iter()
-        .map(|root| PathBuf::from(format!(r"{root}EFI\Microsoft\Boot\bootmgfw.efi")))
-        .find(|path| path.exists())
-        .expect("the boot manager on the ESP");
-    std::fs::remove_file(manager).expect("remove the boot manager");
-    let outcome = writer.ensure_fallback_loader(&plan);
-    assert!(matches!(outcome, Err(BootError::Install(_))), "{outcome:?}");
     assert_eq!(disk.mount_points(), Vec::<String>::new());
 }
 
 #[test]
 fn w_boot_14_a_plan_for_another_disk_is_refused_before_any_letter() {
     let _serial = serialised();
-    let _automount = AutoMountGuard::disable().expect("disable automount");
     let disk = Disk::create("w_boot_14");
-    let good = disk.plan();
+    let _automount = AutoMountGuard::disable().expect("disable automount");
+    let good = disk.write_table_with_new_partition_ids();
 
     let mut other_disk = good.clone();
     other_disk.disk_guid = Guid::from_bytes([7; 16]);
     let mut other_partition = good.clone();
-    other_partition.partitions[0].new_unique_guid = Guid::from_bytes([7; 16]);
+    for partition in &mut other_partition.partitions {
+        partition.new_unique_guid = Guid::from_bytes([7; 16]);
+    }
     for plan in [other_disk, other_partition] {
         let mut writer = WinBootWriter::for_destination(disk.index, SourceStore::System);
-        let outcome = writer.install_boot_files(&plan);
-        let Err(BootError::Install(message)) = outcome else {
-            panic!("{outcome:?}");
-        };
+        let message = refused_install(&mut writer, &plan);
         assert!(message.starts_with("disk "), "{message}");
         assert_eq!(disk.mount_points(), Vec::<String>::new());
     }
+}
+
+#[test]
+fn w_boot_15_no_letter_is_left_after_a_later_step_fails() {
+    let _serial = serialised();
+    let disk = Disk::create("w_boot_15");
+    disk.copy_windows_boot_files();
+    let _automount = AutoMountGuard::disable().expect("disable automount");
+    let plan = disk.write_table_with_new_partition_ids();
+    let mut writer = WinBootWriter::for_destination(disk.index, SourceStore::System);
+
+    writer
+        .install_boot_files(&plan)
+        .expect("install_boot_files");
+    std::fs::remove_file(esp_file(&disk, r"EFI\Microsoft\Boot\bootmgfw.efi"))
+        .expect("remove the boot manager");
+    let outcome = writer.ensure_fallback_loader(&plan);
+    assert!(matches!(outcome, Err(BootError::Install(_))), "{outcome:?}");
+    assert_eq!(disk.mount_points(), Vec::<String>::new());
+
+    writer.install_boot_files(&plan).expect("install again");
+    std::fs::remove_file(esp_file(&disk, r"EFI\Microsoft\Boot\BCD")).expect("remove the store");
+    let outcome = writer.read_back();
+    assert!(
+        matches!(outcome, Err(BootError::StoreMissing(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(disk.mount_points(), Vec::<String>::new());
 }
