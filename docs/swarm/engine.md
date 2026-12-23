@@ -190,3 +190,10 @@ NOTE: the plan-error exits of run and resume (2) have no test: build_plan gets f
 READY: engine/e21-survivors STACKED on engine/s1-review
 NOTE: CI run 51193712239 was red on the windows test jobs (three run tests put evidence in the temp dir, on C:, which the demo source owns, so R17 refuses first; now cfg(unix) like the lock tests) and on ownership (two merge bases, fixed by merging origin/main)
 READY: engine/e21-survivors (supersedes 77d3e4e)
+DONE: E26 each run writes to <evidence>/run-<yyyymmdd>T<hhmmss>Z-<pid>, with -2, -3 when the name is taken (Evidence::create_new); run and resume lock <evidence>/run.lock, resume finds it two levels above --journal; run takes the lock before it creates the run directory; an aborted run prints the run directory
+NOTE: a journal moved out of its evidence directory locks two levels above where it now lies
+NOTE: u_cli_exit_run_engine_error calls end_run with an error, the run directory name is no longer known in advance, so no test can plant a journal.tsv directory in it
+NOTE: for LEAD, README usage of report and verify takes the run directory, `<dir>` could read `<run dir>` as in graft --help
+NOTE: cargo-mutants 27.1.0 over the E26 diff: 93 mutants, 92 caught, 0 missed, 1 unviable
+NOTE: E24 and E26 both append to this file, the later merge conflicts here: keep both blocks
+READY: engine/e26-run-ids

@@ -3930,3 +3930,91 @@ fn u_verify_digest_buffer_is_blake3() {
         blake3::hash(b"abc").to_hex().to_string()
     );
 }
+
+fn fresh_evidence_root(tag: &str) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(format!("graft-run-id-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    directory
+}
+
+#[test]
+fn u_evid_run_id_is_utc_time_and_process_id() {
+    use graft_engine::evidence::run_id_at;
+    for (seconds, stamp) in [
+        (0, "19700101T000000Z"),
+        (951_782_399, "20000228T235959Z"),
+        (951_782_400, "20000229T000000Z"),
+        (1_798_761_599, "20261231T235959Z"),
+        (1_798_761_600, "20270101T000000Z"),
+        (4_107_542_399, "21000228T235959Z"),
+        (4_107_542_400, "21000301T000000Z"),
+        (3_723, "19700101T010203Z"),
+    ] {
+        assert_eq!(run_id_at(seconds, 4242), format!("run-{stamp}-4242"));
+    }
+}
+
+#[test]
+fn u_evid_run_id_follows_the_calendar_day_by_day() {
+    let (mut year, mut month, mut day) = (1970u64, 1u64, 1u64);
+    for days in 0..200_000u64 {
+        assert_eq!(
+            graft_engine::evidence::run_id_at(days * 86_400, 1),
+            format!("run-{year:04}{month:02}{day:02}T000000Z-1")
+        );
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let length = match month {
+            2 if leap => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        day += 1;
+        if day > length {
+            day = 1;
+            month += 1;
+        }
+        if month > 12 {
+            month = 1;
+            year += 1;
+        }
+    }
+}
+
+#[test]
+fn u_evid_run_directory_is_never_reused() {
+    let root = fresh_evidence_root("reuse").join("nested");
+    let first = graft_engine::evidence::Evidence::create_new(&root, "run-x").unwrap();
+    std::fs::write(first.path("journal.tsv"), "first").unwrap();
+    std::fs::write(root.join("run-x-2"), "a file holds this name").unwrap();
+    let second = graft_engine::evidence::Evidence::create_new(&root, "run-x").unwrap();
+    let third = graft_engine::evidence::Evidence::create_new(&root, "run-x").unwrap();
+    for (store, id) in [(&first, "run-x"), (&second, "run-x-3"), (&third, "run-x-4")] {
+        assert_eq!(store.run_id(), id);
+        assert_eq!(store.root(), root.join(id));
+        assert!(store.root().is_dir());
+    }
+    assert_eq!(
+        std::fs::read_to_string(first.path("journal.tsv")).unwrap(),
+        "first"
+    );
+    assert!(!second.path("journal.tsv").exists());
+    let _ = std::fs::remove_dir_all(fresh_evidence_root("reuse"));
+}
+
+#[test]
+fn u_evid_run_directory_errors_are_reported_not_retried() {
+    let root = fresh_evidence_root("errors");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("file"), "x").unwrap();
+    for error in [
+        graft_engine::evidence::Evidence::create_new(&root.join("file").join("under"), "run-x")
+            .unwrap_err(),
+        graft_engine::evidence::Evidence::create_new(&root, "missing/child").unwrap_err(),
+    ] {
+        let message = error.to_string();
+        assert!(message.contains("evidence dir: "), "{message}");
+        assert!(!message.contains("no free name"), "{message}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
