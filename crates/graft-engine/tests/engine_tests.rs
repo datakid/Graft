@@ -14,7 +14,7 @@ use graft_engine::mock::{
 use graft_engine::run;
 use graft_engine::runner::{
     check_boot_configuration, classify_resume, compare_table, environment_text,
-    read_partition_table, write_partition_table, RunConfig, RunReport,
+    read_partition_table, write_backup_table, write_primary_table, RunConfig, RunReport,
 };
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::verify::DigestAccumulator;
@@ -136,10 +136,20 @@ fn io_message(result: Result<RunReport, GraftError>) -> String {
     }
 }
 
+fn write_partition_table(
+    writer: &mut GuardedWriter,
+    device: &mut MockDevice,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
+    write_primary_table(writer, device, plan)?;
+    write_backup_table(writer, device, plan)
+}
+
 fn config() -> RunConfig {
     RunConfig {
         run_id: "test".to_string(),
         typed_serial: "DST0001".to_string(),
+        confirm_destroy: "ERASE DST0001".to_string(),
         chunk_bytes: 1024 * 1024,
         seed: SEED,
         evidence_dir: None,
@@ -2218,7 +2228,7 @@ fn t_res_01_journal_ordered_and_persisted_around_every_write() {
     }
     assert_eq!(
         phases_with_writes.into_iter().collect::<Vec<_>>(),
-        vec![Phase::PartitionTable, Phase::Copy]
+        vec![Phase::PartitionTable, Phase::Copy, Phase::Flush]
     );
     let first = last_entry(&probe.seen[0]);
     assert_eq!(
@@ -4412,4 +4422,232 @@ fn u_boot_run_calls_no_step_before_the_boot_phase_is_journalled() {
     let report = run_with_boot(Some(&mut boot), &settings).unwrap();
     assert_eq!(report.verdict, Verdict::Refused);
     assert!(boot.calls.is_empty());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Io {
+    Read(u64),
+    Write(u64, u64),
+    Flush,
+}
+
+struct Recorder {
+    inner: MockDevice,
+    log: Vec<Io>,
+    flushes_allowed: usize,
+}
+
+impl Recorder {
+    fn new(inner: MockDevice) -> Recorder {
+        Recorder {
+            inner,
+            log: Vec::new(),
+            flushes_allowed: usize::MAX,
+        }
+    }
+
+    fn writes(&self) -> Vec<(u64, u64)> {
+        self.log
+            .iter()
+            .filter_map(|io| match io {
+                Io::Write(offset, len) => Some((*offset, *len)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn position_of_write(&self, offset: u64) -> usize {
+        self.log
+            .iter()
+            .position(|io| matches!(io, Io::Write(at, _) if *at == offset))
+            .unwrap()
+    }
+}
+
+impl BlockDevice for Recorder {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.log.push(Io::Read(offset));
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.log.push(Io::Write(offset, data.len() as u64));
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        if self.log.iter().filter(|io| **io == Io::Flush).count() >= self.flushes_allowed {
+            return Err(DeviceError::Io("flush refused".to_string()));
+        }
+        self.log.push(Io::Flush);
+        self.inner.flush()
+    }
+}
+
+fn recorded_run(
+    plan: &LayoutPlan,
+    source: &mut Recorder,
+    destination: &mut Recorder,
+    settings: &RunConfig,
+) -> Result<RunReport, GraftError> {
+    run(plan, source, destination, settings, None, None, None)
+}
+
+fn recorded_devices() -> (Recorder, Recorder, LayoutPlan) {
+    let (source, destination, plan) = devices();
+    (Recorder::new(source), Recorder::new(destination), plan)
+}
+
+fn assert_refused_without_a_write(settings: &RunConfig) {
+    let (mut source, mut destination, plan) = recorded_devices();
+    let report = recorded_run(&plan, &mut source, &mut destination, settings).unwrap();
+    assert_eq!(report.verdict, Verdict::Refused, "{settings:?}");
+    assert_eq!(destination.writes(), vec![], "{settings:?}");
+    assert!(!report
+        .journal
+        .entries()
+        .iter()
+        .any(|entry| entry.event == graft_core::journal::Event::DestinationDestroyed));
+}
+
+#[test]
+fn m_write_01_typed_serial_gates_the_first_write() {
+    for typed in ["", "WRONG", "SRC0001"] {
+        let mut settings = config();
+        settings.typed_serial = typed.to_string();
+        assert_refused_without_a_write(&settings);
+    }
+    let (mut source, mut destination, plan) = recorded_devices();
+    recorded_run(&plan, &mut source, &mut destination, &config()).unwrap();
+    assert!(!destination.writes().is_empty());
+}
+
+#[test]
+fn m_write_02_second_confirmation_gates_the_first_write() {
+    for typed in [
+        "",
+        "DST0001",
+        "ERASE",
+        "ERASE SRC0001",
+        "erase DST0001",
+        "ERASE DST0001 ",
+        "ERASE  DST0001",
+    ] {
+        let mut settings = config();
+        settings.confirm_destroy = typed.to_string();
+        assert_refused_without_a_write(&settings);
+    }
+}
+
+#[test]
+fn m_write_05_primary_table_then_payloads_then_backup_table() {
+    let (mut source, mut destination, plan) = recorded_devices();
+    recorded_run(&plan, &mut source, &mut destination, &config()).unwrap();
+    let table: Vec<(u64, u64)> = graft_engine::runner::table_regions(&plan)
+        .unwrap()
+        .iter()
+        .map(|region| (region.offset, region.bytes.len() as u64))
+        .collect();
+    let writes = destination.writes();
+    let (head, rest) = writes.split_at(3);
+    let (payload, tail) = rest.split_at(rest.len() - 2);
+    assert_eq!(head, &table[..3]);
+    assert_eq!(tail, &table[3..]);
+    assert!(!payload.is_empty());
+    for (offset, len) in payload {
+        assert!(
+            plan.partitions.iter().any(|partition| {
+                let start = partition.first_lba * 512;
+                *offset >= start && offset + len <= start + partition.byte_len(512)
+            }),
+            "{offset} {len}"
+        );
+    }
+}
+
+#[test]
+fn m_write_06_no_write_leaves_the_plan_ranges() {
+    let inside = |plan: &LayoutPlan, writes: &[(u64, u64)]| {
+        writes.iter().all(|(offset, len)| {
+            plan.writable_ranges()
+                .iter()
+                .any(|(start, size)| offset >= start && offset + len <= start + size)
+        })
+    };
+    let (mut source, mut destination, plan) = recorded_devices();
+    recorded_run(&plan, &mut source, &mut destination, &config()).unwrap();
+    assert!(inside(&plan, &destination.writes()));
+
+    let (mut source, mut destination, mut plan) = recorded_devices();
+    let esp = plan
+        .partitions
+        .iter_mut()
+        .find(|partition| partition.kind == PartitionKind::Esp)
+        .unwrap();
+    esp.copy_bytes = esp.byte_len(512) + 512;
+    let mut settings = config();
+    settings.chunk_bytes = esp.copy_bytes;
+    let result = recorded_run(&plan, &mut source, &mut destination, &settings);
+    assert!(matches!(result, Err(GraftError::OutOfPlan { .. })));
+    assert!(inside(&plan, &destination.writes()));
+}
+
+#[test]
+fn m_write_07_flush_after_each_write_phase_before_verification_and_at_the_end() {
+    let (mut source, mut destination, plan) = recorded_devices();
+    recorded_run(&plan, &mut source, &mut destination, &config()).unwrap();
+    let regions = graft_engine::runner::table_regions(&plan).unwrap();
+    let writes = destination.writes();
+    let flush_between = |from: usize, to: usize| destination.log[from..to].contains(&Io::Flush);
+    let last_primary = destination.position_of_write(regions[2].offset);
+    let first_payload = destination.position_of_write(writes[3].0);
+    let last_payload = destination.position_of_write(writes[writes.len() - 3].0);
+    let first_backup = destination.position_of_write(regions[3].offset);
+    let last_backup = destination.position_of_write(regions[4].offset);
+    let first_verify = last_backup
+        + destination.log[last_backup..]
+            .iter()
+            .position(|io| matches!(io, Io::Read(_)))
+            .unwrap();
+    assert!(flush_between(last_primary, first_payload));
+    assert!(flush_between(last_payload, first_backup));
+    assert!(flush_between(last_backup, first_verify));
+    assert_eq!(destination.log.last(), Some(&Io::Flush));
+    let flushes = destination
+        .log
+        .iter()
+        .filter(|io| **io == Io::Flush)
+        .count();
+
+    let (mut source, mut destination, plan) = recorded_devices();
+    destination.flushes_allowed = flushes - 1;
+    let result = recorded_run(&plan, &mut source, &mut destination, &config());
+    assert!(matches!(result, Err(GraftError::Io(message)) if message.contains("flush refused")));
+}
+
+#[test]
+fn m_write_08_the_source_is_never_written() {
+    let (mut source, mut destination, plan) = recorded_devices();
+    recorded_run(&plan, &mut source, &mut destination, &config()).unwrap();
+    assert!(source.log.iter().all(|io| matches!(io, Io::Read(_))));
+
+    let (mut source, _, plan) = recorded_devices();
+    let mut same = Recorder::new(MockDevice::new(
+        "destination",
+        "SRC0001",
+        128 * 1024 * 1024,
+        512,
+    ));
+    let mut settings = config();
+    settings.typed_serial = "SRC0001".to_string();
+    settings.confirm_destroy = "ERASE SRC0001".to_string();
+    match recorded_run(&plan, &mut source, &mut same, &settings) {
+        Err(GraftError::Refused(reasons)) => assert!(reasons[0].starts_with("R01 ")),
+        other => panic!("expected R01, got {:?}", other.map(|report| report.verdict)),
+    }
+    assert_eq!(same.writes(), vec![]);
 }

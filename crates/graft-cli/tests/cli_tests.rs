@@ -170,6 +170,10 @@ fn demo_serial() -> String {
     graft_cli::destination_for(&parse(&args(&["resume"])).unwrap()).serial
 }
 
+fn erase_demo() -> String {
+    format!("ERASE {}", demo_serial())
+}
+
 fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
     let options = parse(&args(&["resume"])).unwrap();
     let plan = graft_cli::plan_for(&options).unwrap();
@@ -195,6 +199,7 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
     let config = RunConfig {
         run_id: "run-c".to_string(),
         typed_serial: demo_serial(),
+        confirm_destroy: erase_demo(),
         chunk_bytes: 1024 * 1024,
         seed: seed_from(&options.seed),
         evidence_dir: None,
@@ -439,6 +444,8 @@ fn u_cli_resume_command_on_blank_demo_destination_is_refused() {
         &state.journal_path,
         "--confirm-serial",
         &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
     ]))
     .unwrap();
     assert_eq!(execute(&options), EXIT_REFUSED);
@@ -615,6 +622,8 @@ fn run_options(directory: &std::path::Path) -> graft_cli::Options {
         "run",
         "--confirm-serial",
         &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
         "--evidence",
         directory.to_str().unwrap(),
     ]))
@@ -845,6 +854,8 @@ fn run_into(directory: &std::path::Path) -> Output {
         "run",
         "--confirm-serial",
         "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
         "--evidence",
         directory.to_str().unwrap(),
     ])
@@ -889,7 +900,13 @@ fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
 
 #[test]
 fn u_cli_exit_run_without_evidence_is_incomplete() {
-    let output = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
+    let output = graft(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
+    ]);
     assert_eq!(output.code, 3);
     assert!(output.stdout.contains("source_serial SRC-SYNTH-001\n"));
 }
@@ -1034,6 +1051,8 @@ fn resume_cli(journal: &std::path::Path) -> Output {
         journal.to_str().unwrap(),
         "--confirm-serial",
         "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
     ])
 }
 
@@ -1229,6 +1248,8 @@ fn u_cli_resume_is_refused_while_the_run_lock_is_held() {
             "journal.tsv",
             "--confirm-serial",
             "DST-SYNTH-001",
+            "--confirm-destroy",
+            "ERASE DST-SYNTH-001",
         ])
         .current_dir(path.parent().unwrap())
         .output()
@@ -1254,4 +1275,61 @@ fn u_cli_resume_lock_path_is_two_levels_above_the_journal() {
             Path::new(lock)
         );
     }
+}
+
+#[test]
+fn u_cli_run_requires_the_destroy_confirmation_before_it_creates_anything() {
+    let directory = exit_directory("destroy");
+    let evidence = directory.join("evidence");
+    for destroy in [None, Some("DST-SYNTH-001"), Some("ERASE SRC-SYNTH-001")] {
+        let mut arguments = vec![
+            "run",
+            "--confirm-serial",
+            "DST-SYNTH-001",
+            "--evidence",
+            evidence.to_str().unwrap(),
+        ];
+        if let Some(text) = destroy {
+            arguments.extend(["--confirm-destroy", text]);
+        }
+        let options = parse(&args(&arguments)).unwrap();
+        assert_eq!(execute(&options), EXIT_REFUSED, "{destroy:?}");
+        assert!(!evidence.exists(), "{destroy:?}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_destroy_confirmation_messages() {
+    let run = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
+    assert_eq!(run.code, 2);
+    assert_eq!(
+        run.stderr,
+        "refused: second confirmation is not `ERASE <destination serial>`\n"
+    );
+    let directory = exit_directory("destroyresume");
+    let path = nested_journal(&directory);
+    std::fs::write(&path, journal_up_to_copy().render()).unwrap();
+    let mut arguments = vec![
+        "resume",
+        "--journal",
+        path.to_str().unwrap(),
+        "--confirm-serial",
+        "DST-SYNTH-001",
+    ];
+    let missing = graft(&arguments);
+    assert_eq!(missing.code, 4);
+    assert_eq!(
+        missing.stderr,
+        "--confirm-destroy \"ERASE <serial>\" is required\n"
+    );
+    arguments.extend(["--confirm-destroy", "ERASE SRC-SYNTH-001"]);
+    let wrong = graft(&arguments);
+    assert_eq!(wrong.code, 2);
+    assert_eq!(
+        wrong.stderr,
+        "resume refused: second confirmation is not `ERASE <destination serial>`\n"
+    );
+    assert!(!directory.join("run.lock").exists());
+    let _ = std::fs::remove_dir_all(&directory);
 }
