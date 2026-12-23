@@ -190,3 +190,8 @@ NOTE: the plan-error exits of run and resume (2) have no test: build_plan gets f
 READY: engine/e21-survivors STACKED on engine/s1-review
 NOTE: CI run 51193712239 was red on the windows test jobs (three run tests put evidence in the temp dir, on C:, which the demo source owns, so R17 refuses first; now cfg(unix) like the lock tests) and on ownership (two merge bases, fixed by merging origin/main)
 READY: engine/e21-survivors (supersedes 77d3e4e)
+DONE: E24 SnapshotSet holds one device per extent and SnapshotBackedSource::open takes &[(start, len)] with devices in the order of the extents; reads are split at every extent edge; m_snap_01 added, m_snap_02 to 05 now run with two extents
+NOTE: empty, zero length, out of disk and overlapping extents are refused before create, so no set exists; a device count or size mismatch releases the set
+NOTE: winf: E24 changes SnapshotSet.device to devices: Vec<D>; graft-winf snapshot.rs and snapshot_live_tests.rs do not compile until W14. MockSnapshotProvider::with_volume adds a second mock volume
+NOTE: cargo-mutants 27.1.0 over snapshot.rs: 49 mutants, 36 caught, 0 missed, 5 timeouts (read_at loop, test hang), 8 unviable
+READY: engine/e24-snapshot-set STACKED on engine/e21-survivors, merge with W14: windows jobs that build graft-winf are red on this branch alone
