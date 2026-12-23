@@ -191,3 +191,4 @@ NOTE: W14 `WinSnapshotProvider::for_volumes(&[..])` takes drive roots and volume
 NOTE: W14 is stacked on engine/e24-snapshot-set, so the ownership job lists the engine files; merge with E24.
 REQUEST: lead: scripts/live-mutations.json LS2 names `let _ = self.delete();` in `Drop for Active`, the line is now `let _ = self.finish();`. Update old and new there.
 NOTE: user/real-layout adds fixtures/layouts/user-win11-layout.txt, the owner's Windows 11 system disk (build 26300, 1000204886016 bytes), for the `real_layout` row (CORE). The repo is public, so disk and partition GUIDs and the MBR signature are random and CRCs recomputed. On that layout graft-core plans ESP, MSR, C:, Recovery, data onto an equal or larger disk; build 26300 is above MAX_WINDOWS_BUILD 26100, so W09.
+READY: winf/w14-snapshot-set 6929ba8 run 51463388499, winf-live passes w_snap_09 to w_snap_11, red only vectors-gate and ownership (the stacked engine files)
