@@ -80,7 +80,7 @@ jobs:
         run: bash scripts/ci-run.sh "build ${{ matrix.os }} ${{ matrix.channel }}" cargo build --workspace --all-targets --locked
       - name: tests
         shell: bash
-        run: bash scripts/ci-run.sh "tests ${{ matrix.os }} ${{ matrix.channel }}" cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
+        run: bash scripts/ci-run.sh "tests ${{ matrix.os }} ${{ matrix.channel }}" cargo test --workspace --locked --no-fail-fast
 
   winf:
     name: winf (windows-2022, ${{ matrix.channel }})
@@ -169,9 +169,8 @@ jobs:
       - run: cargo test -p graft-core --locked --test suite_audit
 
   vectors-gate:
-    name: vectors-gate (expected red until G1 captures exist)
+    name: vectors-gate (every reference vector captured and locked)
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
