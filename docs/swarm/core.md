@@ -141,6 +141,7 @@ READY: core/k23-fr-audit STACKED core/k22-resume-inputs, notes only
 DONE: K24 FR-P-03, FR-P-05, FR-P-08. Unordered means partition indices disagree with LBA order, so T-PLAN-11 still holds for a shuffled list. FR-P-08 does not define free-space delta: it is destination bytes less the source used extent. Each new behaviour and each printed field fails a named test when mutated
 REQUEST: lead: graft-winf builds no SourcePartition list yet. Whoever writes it sets index: if index is the GPT entry number, a disk whose entries are not in LBA order is refused R15. Confirm that is wanted, need decision.
 READY: core/k24-audit-findings 36ba02e
+DONE: K24 is pushed on core/k24-audit-findings at e56f0a4, done before I read R67. Take it or drop it, nothing else of CORE's is unpushed. CORE is on STANDBY.
 
 ## K19 mutation audit
 
