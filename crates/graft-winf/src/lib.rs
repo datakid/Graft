@@ -5,6 +5,7 @@ pub mod assemble;
 pub mod bcd;
 #[cfg(windows)]
 pub mod boot;
+pub mod destination;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
@@ -17,6 +18,8 @@ mod ffi;
 #[cfg(windows)]
 pub mod handle;
 pub mod liveness;
+#[cfg(windows)]
+mod mount;
 pub mod parse;
 #[cfg(windows)]
 pub mod privilege;
@@ -25,6 +28,7 @@ pub mod probe;
 pub mod process;
 #[cfg(windows)]
 pub mod snapshot;
+pub mod source_bcd;
 #[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
@@ -41,7 +45,7 @@ pub use device::{device_length, open_destination, open_source, WinDisk, IO_CHUNK
 #[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
 #[cfg(windows)]
-pub use enumerate::enumerate_disk_facts;
+pub use enumerate::{disk_mount_points, enumerate_disk_facts};
 pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
@@ -51,6 +55,9 @@ pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 pub use process::{boot_id, process_is_alive, system_process_creation_time};
 #[cfg(windows)]
 pub use snapshot::WinSnapshotProvider;
+#[cfg(windows)]
+pub use source_bcd::read_system_store;
+pub use source_bcd::{canonical_bytes, SourceStore, StoreKey, StoreValue};
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,

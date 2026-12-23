@@ -2,10 +2,13 @@ use crate::bcd::{
     bcdboot_arguments, bcdedit_arguments, device_drive_letter, fallback_action, locate_letter,
     parse_enum_all, windows_loaders, FallbackAction,
 };
-use crate::disk::read_gpt_ids;
-use crate::enumerate::{enumerate_disk_facts, system_directory};
+use crate::destination::{planned_volumes, volume_at, PlannedVolumes};
+use crate::disk::{read_gpt_ids, update_disk_properties};
+use crate::enumerate::{system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
+use crate::mount::{mount, DriveRoot};
 use crate::parse::gpt_partition_id_at;
+use crate::source_bcd::SourceStore;
 use crate::vss_abi::snapshot_volume_root;
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
@@ -13,17 +16,35 @@ use graft_engine::boot::{BootError, BootReadBack, BootWriter};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::ERROR_INVALID_NAME;
 
 const BOOT_MANAGER: &str = r"EFI\Microsoft\Boot\bootmgfw.efi";
 const BOOT_STORE: &str = r"EFI\Microsoft\Boot\BCD";
 const FALLBACK_LOADER: &str = r"EFI\Boot\bootx64.efi";
 const OUTPUT_TAIL_BYTES: usize = 600;
+const VOLUME_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(60);
+const VOLUME_ARRIVAL_PAUSE: Duration = Duration::from_millis(500);
+
+struct Mounted {
+    esp: DriveRoot,
+    windows: DriveRoot,
+}
+
+enum Destination {
+    Roots {
+        esp: String,
+        windows: String,
+    },
+    Disk {
+        index: u32,
+        mounted: Option<Mounted>,
+    },
+}
 
 pub struct WinBootWriter {
-    esp_root: String,
-    windows_root: String,
-    source_bcd: PathBuf,
+    destination: Destination,
+    source: SourceStore,
     source_before: Option<Vec<u8>>,
 }
 
@@ -73,7 +94,7 @@ impl WinBootWriter {
     pub fn new(
         esp_root: &str,
         windows_root: &str,
-        source_bcd: &Path,
+        source: SourceStore,
     ) -> Result<WinBootWriter, WinError> {
         let invalid = |what: &str, value: &str| {
             WinError::new(
@@ -87,28 +108,71 @@ impl WinBootWriter {
         let windows_root = snapshot_volume_root(windows_root)
             .ok_or_else(|| invalid("Windows root", windows_root))?;
         Ok(WinBootWriter {
-            esp_root,
-            windows_root,
-            source_bcd: source_bcd.to_path_buf(),
+            destination: Destination::Roots {
+                esp: esp_root,
+                windows: windows_root,
+            },
+            source,
             source_before: None,
         })
     }
 
-    fn esp_file(&self, relative: &str) -> PathBuf {
-        PathBuf::from(format!("{}{}", self.esp_root, relative))
+    pub fn for_destination(disk_index: u32, source: SourceStore) -> WinBootWriter {
+        WinBootWriter {
+            destination: Destination::Disk {
+                index: disk_index,
+                mounted: None,
+            },
+            source,
+            source_before: None,
+        }
+    }
+
+    fn roots(&self) -> Result<(&str, &str), String> {
+        match &self.destination {
+            Destination::Roots { esp, windows } => Ok((esp, windows)),
+            Destination::Disk {
+                mounted: Some(mounted),
+                ..
+            } => Ok((mounted.esp.root(), mounted.windows.root())),
+            Destination::Disk { mounted: None, .. } => {
+                Err("the destination volumes are not mounted".to_string())
+            }
+        }
+    }
+
+    fn unmount(&mut self) {
+        if let Destination::Disk { mounted, .. } = &mut self.destination {
+            *mounted = None;
+        }
+    }
+
+    fn mount_destination(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.unmount();
+        let Destination::Disk { index, mounted } = &mut self.destination else {
+            return Ok(());
+        };
+        let index = *index;
+        let failed = |error: WinError| BootError::Install(error.to_string());
+        let planned = planned_volumes(plan).map_err(BootError::Install)?;
+        update_disk_properties(index).map_err(failed)?;
+        check_disk_is_planned(index, plan, &planned)?;
+        let (esp, windows) = wait_for_volumes(index, &planned)?;
+        *mounted = Some(Mounted {
+            esp: mount(&esp).map_err(failed)?,
+            windows: mount(&windows).map_err(failed)?,
+        });
+        Ok(())
+    }
+
+    fn esp_file(&self, relative: &str) -> Result<PathBuf, String> {
+        let (esp_root, _) = self.roots()?;
+        Ok(PathBuf::from(format!("{esp_root}{relative}")))
     }
 
     fn device_guids(&self, letter: char) -> Result<(Guid, Guid), BootError> {
         let unreadable = |message: String| BootError::StoreUnreadable(message);
-        let facts = enumerate_disk_facts().map_err(|error| unreadable(error.to_string()))?;
-        let volumes: Vec<_> = facts
-            .iter()
-            .flat_map(|disk| {
-                disk.volumes
-                    .iter()
-                    .map(|volume| (disk.index, volume.clone()))
-            })
-            .collect();
+        let volumes = volumes_of_letter(letter).map_err(|error| unreadable(error.to_string()))?;
         let (disk_index, offset) =
             locate_letter(letter, &volumes).map_err(|error| unreadable(error.to_string()))?;
         let (disk_guid, layout) =
@@ -122,12 +186,10 @@ impl WinBootWriter {
     }
 }
 
-impl BootWriter for WinBootWriter {
-    fn install_boot_files(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
-        let before = std::fs::read(&self.source_bcd).map_err(|error| {
-            BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
-        })?;
-        let arguments = bcdboot_arguments(&self.windows_root, &self.esp_root).ok_or_else(|| {
+impl WinBootWriter {
+    fn run_bcdboot(&self) -> Result<(), BootError> {
+        let (esp_root, windows_root) = self.roots().map_err(BootError::Install)?;
+        let arguments = bcdboot_arguments(windows_root, esp_root).ok_or_else(|| {
             BootError::Install("bcdboot arguments are not drive roots".to_string())
         })?;
         let output = run_tool("bcdboot.exe", &arguments).map_err(BootError::Install)?;
@@ -138,13 +200,12 @@ impl BootWriter for WinBootWriter {
                 output.tail()
             )));
         }
-        self.source_before = Some(before);
         Ok(())
     }
 
-    fn ensure_fallback_loader(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
-        let manager_path = self.esp_file(BOOT_MANAGER);
-        let fallback_path = self.esp_file(FALLBACK_LOADER);
+    fn repair_fallback_loader(&self) -> Result<(), BootError> {
+        let manager_path = self.esp_file(BOOT_MANAGER).map_err(BootError::Install)?;
+        let fallback_path = self.esp_file(FALLBACK_LOADER).map_err(BootError::Install)?;
         let manager = read_optional(&manager_path).map_err(BootError::Install)?;
         let fallback = read_optional(&fallback_path).map_err(BootError::Install)?;
         match fallback_action(manager.as_deref(), fallback.as_deref()) {
@@ -185,8 +246,10 @@ impl BootWriter for WinBootWriter {
         }
     }
 
-    fn read_back(&mut self) -> Result<BootReadBack, BootError> {
-        let manager_path = self.esp_file(BOOT_MANAGER);
+    fn read_destination(&self) -> Result<BootReadBack, BootError> {
+        let manager_path = self
+            .esp_file(BOOT_MANAGER)
+            .map_err(BootError::StoreUnreadable)?;
         let loader_present = match std::fs::metadata(&manager_path) {
             Ok(metadata) => metadata.len() > 0,
             Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -197,7 +260,9 @@ impl BootWriter for WinBootWriter {
                 )))
             }
         };
-        let store_path = self.esp_file(BOOT_STORE);
+        let store_path = self
+            .esp_file(BOOT_STORE)
+            .map_err(BootError::StoreUnreadable)?;
         match std::fs::File::open(&store_path) {
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -256,6 +321,85 @@ impl BootWriter for WinBootWriter {
     }
 }
 
+impl BootWriter for WinBootWriter {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let before = self.source_content()?;
+        let outcome = self
+            .mount_destination(plan)
+            .and_then(|()| self.run_bcdboot());
+        match outcome {
+            Ok(()) => self.source_before = Some(before),
+            Err(_) => self.unmount(),
+        }
+        outcome
+    }
+
+    fn ensure_fallback_loader(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
+        let outcome = self.repair_fallback_loader();
+        if outcome.is_err() {
+            self.unmount();
+        }
+        outcome
+    }
+
+    fn read_back(&mut self) -> Result<BootReadBack, BootError> {
+        let outcome = self.read_destination();
+        if outcome.is_err() {
+            self.unmount();
+        }
+        outcome
+    }
+}
+
+fn check_disk_is_planned(
+    index: u32,
+    plan: &LayoutPlan,
+    planned: &PlannedVolumes,
+) -> Result<(), BootError> {
+    let (disk_guid, layout) =
+        read_gpt_ids(index).map_err(|error| BootError::Install(error.to_string()))?;
+    if disk_guid != plan.disk_guid {
+        return Err(BootError::Install(format!(
+            "disk {index} has GUID {disk_guid}, the plan's destination is {}",
+            plan.disk_guid
+        )));
+    }
+    for volume in [planned.esp, planned.windows] {
+        if gpt_partition_id_at(&layout, volume.offset_bytes) != Some(volume.unique_guid) {
+            return Err(BootError::Install(format!(
+                "disk {index} has no planned partition {} at byte {}",
+                volume.unique_guid, volume.offset_bytes
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn wait_for_volumes(index: u32, planned: &PlannedVolumes) -> Result<(String, String), BootError> {
+    let start = Instant::now();
+    loop {
+        let found = volume_layouts()
+            .map_err(|error| error.to_string())
+            .and_then(|volumes| {
+                let esp = volume_at(&volumes, index, planned.esp.offset_bytes)?;
+                let windows = volume_at(&volumes, index, planned.windows.offset_bytes)?;
+                match (esp, windows) {
+                    (Some(esp), Some(windows)) => Ok((esp.to_string(), windows.to_string())),
+                    _ => Err(format!(
+                        "disk {index} has no volume yet for the ESP or the Windows partition"
+                    )),
+                }
+            });
+        match found {
+            Ok(volumes) => return Ok(volumes),
+            Err(message) if start.elapsed() >= VOLUME_ARRIVAL_TIMEOUT => {
+                return Err(BootError::Install(message))
+            }
+            Err(_) => std::thread::sleep(VOLUME_ARRIVAL_PAUSE),
+        }
+    }
+}
+
 impl WinBootWriter {
     fn source_unchanged(&self) -> Result<bool, BootError> {
         let Some(before) = &self.source_before else {
@@ -263,9 +407,13 @@ impl WinBootWriter {
                 "install_boot_files has not recorded the source BCD".to_string(),
             ));
         };
-        let after = std::fs::read(&self.source_bcd).map_err(|error| {
-            BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
-        })?;
+        let after = self.source_content()?;
         Ok(&after == before)
+    }
+
+    fn source_content(&self) -> Result<Vec<u8>, BootError> {
+        self.source
+            .content()
+            .map_err(|message| BootError::StoreUnreadable(format!("source BCD {message}")))
     }
 }

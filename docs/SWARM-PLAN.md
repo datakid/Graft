@@ -113,6 +113,12 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-30 | `run` takes `Option<&mut dyn BootWriter>`. With a writer, BootConfig calls `install_boot_files`, `ensure_fallback_loader` and `read_back`, and the boot checks come from the writer only. A failed step stops the sequence: `Install` and `StoreMissing` are `Failed`, `StoreUnreadable` is `Unverified`. Without a writer the current `check_boot_configuration` stays, so a mock run is never PASS. The Windows writer mounts the destination ESP and Windows volume under temporary drive letters itself and removes them on every path. Jobs E25, W16. |
 | D-31 | Every run gets its own run id, UTC time and process id, and never reuses a directory (FR-E-01). The run lock is `<evidence directory>/run.lock`, the same file for `run` and `resume`. Job E26. |
 | D-32 | The second confirmation of FR-W-02 is `--confirm-destroy "ERASE <destination serial>"`, required by `run` and `resume`. Anything else is refused before the first write. Job E27. |
+| D-33 | Without `--seed` the seed is 32 bytes from the operating system: `graft_winf::os_random` (`BCryptGenRandom` with the system preferred generator) on Windows, `/dev/urandom` elsewhere. A failed read refuses the run (FR-P-06). Jobs W18, E28. |
+| D-34 | `run` requires `--evidence`. Without it the run is refused, a journal that is not on disk is no journal (FR-R-01). Job E28. |
+| D-35 | Every `run` prints all findings. A run with warnings needs `--accept-warnings <destination serial>`, otherwise it is refused before any write. The accepted codes and the typed serial go into the evidence directory. No flag touches a refusal (FR-C-06). Job E28. |
+| D-36 | `graft verify --evidence <run directory>` opens the destination read only and writes nothing. It checks the destination table against `plan.json`, the boot loader on the ESP, that the manifest marks every planned segment verified, and re-hashes the partitions the boot step never mounts. ESP and Windows are changed by the boot step, so it names them as not re-hashed. Exit 0 all checks hold, 1 a check fails, 3 a check cannot be made. `report` stays the command that prints the recorded verdict. Job E28. |
+| D-37 | Duration class of a plan, by total bytes to copy: `short` below 100 GiB, `long` below 500 GiB, `very long` from there (FR-P-08). Job K24. |
+| D-38 | D-17 amended, answers the WINF W16 request: a volume that has a disk and whose `GetVolumeInformationW` fails with `ERROR_NOT_READY` (21), seen on a volume that arrived while automount was off (run 51252926443), is kept with an empty `fs` and `label`. An empty `fs` is never NTFS, so a mounted source volume in that state is refused by R20. Job W18. |
 
 ## 5. Ownership
 
@@ -188,7 +194,7 @@ Live tests need a VHD created by CI with `diskpart`. They sit behind feature `li
 
 | Topic | Decision |
 |---|---|
-| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Com`, `Win32_System_LibraryLoader`. Any `Win32_Networking*` feature fails `audit_13`. |
+| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Com`, `Win32_System_LibraryLoader`, `Win32_System_Registry`, `Win32_Security_Cryptography`. Any `Win32_Networking*` feature fails `audit_13`. |
 | Errors | every failing call returns `WinError` carrying API name and `GetLastError`. No defaults, no `unwrap`, no `expect` outside tests. |
 | Source safety | no function in the crate can open a physical disk with write access except `open_destination`, which takes the expected serial. |
 | Alignment | buffers allocated with `std::alloc::Layout` at 4096 alignment, lengths multiples of the sector size, checked before the syscall. |

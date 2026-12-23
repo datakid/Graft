@@ -116,6 +116,8 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent | 8 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
 | `graft-winf/src/device.rs` | Positioned reads, writes and flush on the physical handle, 1 of the 4 blocks is in a live test | Transfer length passed to the driver larger than the aligned scratch buffer, write through a source handle | 4 |
+| `graft-winf/src/source_bcd.rs` | Read only open, query and enumeration of the registry key of the running boot store, and its close | Buffer length passed to the registry larger than the buffer, a key or value skipped and the store wrongly reported unchanged, handle leak | 5 |
+| `graft-winf/src/mount.rs` | Drive letter lookup, assignment and removal for the destination volumes | A letter left on the destination, a letter removed that was not assigned here, a wrong volume mounted | 3 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 
