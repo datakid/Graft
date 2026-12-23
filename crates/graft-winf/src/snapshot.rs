@@ -431,11 +431,23 @@ impl Active {
         self.taken = false;
         self.components.delete_snapshots(self.set_id)
     }
+
+    fn finish(&mut self) -> Result<(), SnapshotError> {
+        if !self.taken {
+            return Ok(());
+        }
+        let complete = self
+            .components
+            .backup_complete()
+            .and_then(|operation| operation.wait(FINISH_STEP_TIMEOUT));
+        let deleted = self.delete();
+        complete.and(deleted)
+    }
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        let _ = self.delete();
+        let _ = self.finish();
     }
 }
 
@@ -587,13 +599,8 @@ impl SnapshotProvider for WinSnapshotProvider {
             self.active = Some(active);
             return Err(SnapshotError::ReleaseFailed(message));
         }
-        let complete = active
-            .components
-            .backup_complete()
-            .and_then(|operation| operation.wait(FINISH_STEP_TIMEOUT));
-        let deleted = active.delete();
-        complete
-            .and(deleted)
+        active
+            .finish()
             .map_err(|error| SnapshotError::ReleaseFailed(error.to_string()))
     }
 }
