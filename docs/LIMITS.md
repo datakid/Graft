@@ -93,6 +93,8 @@ matter that GRAFT does not influence and does not address.
 - A resume is refused if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 
+The boot step gives the destination ESP and Windows volume temporary drive letters and removes them on every exit path. A process that is killed removes nothing, the letters stay until they are removed by hand or the destination disk is unplugged.
+
 ## 11. Things GRAFT will never do
 
 - Write to the source disk.
@@ -120,8 +122,6 @@ supported either, and it must not be presented as supported.
 
 1.0 supports the Windows builds listed in the validated range. Windows updates change boot
 configuration internals. A build outside that range produces W09 and is not certified.
-
-The boot step gives the destination ESP and Windows volume temporary drive letters and removes them on every exit path. A process that is killed removes nothing, the letters stay until they are removed by hand or the destination disk is unplugged.
 
 ## 14. Final statement
 
