@@ -1,5 +1,9 @@
 #![cfg(all(windows, feature = "live-vhd"))]
 
+mod boot_support;
+
+use boot_support::{system32, tool, try_tool};
+
 use graft_engine::device::BlockDevice;
 use graft_engine::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
 use graft_winf::{device_length, WinDisk, WinSnapshotProvider};
@@ -286,4 +290,82 @@ fn w_snap_05_no_volume_is_refused_before_vss_is_touched() {
     let empty: [&str; 0] = [];
     let error = WinSnapshotProvider::new(&empty).err().expect("refused");
     assert_eq!(error.api(), "AddToSnapshotSet");
+}
+
+struct TemporaryVolume {
+    vhd: std::path::PathBuf,
+    name: String,
+}
+
+fn diskpart_script(lines: &[String]) -> (std::path::PathBuf, String) {
+    let path = std::env::temp_dir().join(format!("graft_set_{}.txt", std::process::id()));
+    std::fs::write(&path, format!("{}\nexit\n", lines.join("\n")))
+        .expect("write the diskpart script");
+    let argument = path.display().to_string();
+    (path, argument)
+}
+
+impl TemporaryVolume {
+    fn create() -> TemporaryVolume {
+        let vhd = std::env::temp_dir().join(format!("graft_set_{}.vhd", std::process::id()));
+        let _ = std::fs::remove_file(&vhd);
+        let mut volume = TemporaryVolume {
+            vhd,
+            name: String::new(),
+        };
+        let letter = ('J'..='P')
+            .find(|letter| !Path::new(&format!(r"{letter}:\")).exists())
+            .expect("a free drive letter");
+        let file = volume.vhd.display().to_string();
+        let (path, argument) = diskpart_script(&[
+            format!("create vdisk file=\"{file}\" maximum=128 type=expandable"),
+            format!("select vdisk file=\"{file}\""),
+            "attach vdisk".to_string(),
+            "create partition primary".to_string(),
+            "format fs=ntfs quick label=GRAFTSET".to_string(),
+            "remove all noerr".to_string(),
+            format!("assign letter={letter}"),
+        ]);
+        tool(&system32("diskpart.exe"), &["/s", &argument]);
+        let _ = std::fs::remove_file(&path);
+        let point = format!(r"{letter}:\");
+        volume.name = volume_name(&point);
+        tool(&system32("mountvol.exe"), &[&point, "/D"]);
+        volume
+    }
+}
+
+impl Drop for TemporaryVolume {
+    fn drop(&mut self) {
+        let file = self.vhd.display().to_string();
+        let (path, argument) = diskpart_script(&[
+            format!("select vdisk file=\"{file}\""),
+            "detach vdisk".to_string(),
+        ]);
+        let _ = try_tool(&system32("diskpart.exe"), &["/s", &argument]);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&self.vhd);
+    }
+}
+
+#[test]
+fn w_snap_11_a_dropped_two_volume_set_is_gone_and_its_disk_can_be_detached() {
+    let _serial = serialised();
+    for _ in 0..3 {
+        let temporary = TemporaryVolume::create();
+        let mut provider =
+            WinSnapshotProvider::new(&[root(), temporary.name.clone()]).expect("provider");
+        let SnapshotSet { devices, .. } = provider.create(TIMEOUT).expect("snapshot set");
+        let paths: Vec<String> = devices
+            .iter()
+            .map(|device| device.info().name.clone())
+            .collect();
+        drop(devices);
+        drop(provider);
+        let left = paths
+            .iter()
+            .filter(|path| std::fs::File::open(path).is_ok())
+            .count();
+        assert_eq!((paths.len(), left), (2, 0));
+    }
 }
