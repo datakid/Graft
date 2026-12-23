@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W16. Then W18, W14, W15, W17. Skip a job whose dependency is not met.
+NOW: W18, then W15, W17. W14 is taken by LEAD (R67), do not start it.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -37,7 +37,7 @@ NOW: W16. Then W18, W14, W15, W17. Skip a job whose dependency is not met.
 | W14 | SWARM-PLAN D-28, after ENGINE pushes E24. Stack on that branch. `WinSnapshotProvider` takes several volume roots, drive roots or volume GUID paths, adds all to one set and returns the devices in the same order. Release and drop delete the whole set. Live test with two VHD volumes: both serve their old content after both were changed. | `winf-live` green, LEAD merges E24 and W14 together |
 | W15 | Your two S1 requests. A pure function for transfer accounting that gives `ShortWrite` and `ShortRead`, used by `io.rs`, with tests (W-05). A live test that opens and closes disks, volume locks and a snapshot 50 times and checks `GetProcessHandleCount` does not grow (W-11). W-12 is accepted by construction. | tests green |
 | W16 | SWARM-PLAN D-30. `WinBootWriter::for_destination(disk_index, SourceStore)`: `install_boot_files` calls `IOCTL_DISK_UPDATE_PROPERTIES`, finds the volumes of the plan's ESP and Windows partitions by disk index and offset, gives them free drive letters and keeps them until drop. Every path removes the letters. It works with automount disabled. Measure first that an ESP volume accepts a letter, write a `REQUEST` if not. | live test on a VHD: install and `read_back` report the plan's GUIDs, no letter is left after drop or after an error |
-| W18 | `read_source_facts(index) -> SourceFacts`: every field from the running machine, any failed query is an error, never a default (FR-D-07). Pure parsing with `u_` tests on Linux. Also `os_random(&mut [u8]) -> Result<(), WinError>` per SWARM-PLAN D-33, with a test that two calls differ. | live test on the runner's system disk |
+| W18 | `read_source_facts(index) -> SourceFacts`: every field from the running machine, any failed query is an error, never a default (FR-D-07). Pure parsing with `u_` tests on Linux. Also `os_random(&mut [u8]) -> Result<(), WinError>` per SWARM-PLAN D-33, with a test that two calls differ. Also SWARM-PLAN D-38 in `enumerate.rs`, with a `u_assemble_` or `u_enum_` test. | live test on the runner's system disk |
 | W17 | After W14, W16 and `E25 merged`. One live test that calls `graft_engine::runner::run` from a source VHD (ESP, NTFS volume with enough of `\Windows` for `bcdboot`) to a destination VHD with `WinDisk`, the snapshot source, `AutoMountGuard`, volume locks and the boot writer. Nobody has yet shown that Windows lets the engine write the copy after the new table is on the disk. Report what blocks as a `BLOCKED` line with the error code. | verdict PASS on the VHD |
 
 ## STANDBY
