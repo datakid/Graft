@@ -177,6 +177,44 @@ fn t_plan_03_overlapping_partitions() {
             second: 2
         })
     );
+    for (index, previous, current) in [(0, 1, 0), (1, 1, 1)] {
+        let mut source = win11_source();
+        source.partitions[2].index = index;
+        assert_eq!(
+            build_plan(&source, &destination, &SEED),
+            Err(PlanError::PartitionsUnordered { previous, current })
+        );
+    }
+    let mut source = win11_source();
+    let sectors = source.disk.capacity_bytes / 512;
+    let last = source.partitions.len() - 1;
+    source.partitions[last].last_lba = sectors - 1;
+    assert!(validate_source(&source).is_ok());
+    source.partitions[last].last_lba = sectors;
+    assert_eq!(
+        build_plan(&source, &destination, &SEED),
+        Err(PlanError::OutOfBounds {
+            partition: source.partitions[last].index,
+            last_lba: sectors,
+            last_usable: sectors - 1
+        })
+    );
+    let mut source = win11_source();
+    source.disk = disk(0, 4096, 4096);
+    let sectors = source.disk.capacity_bytes / 4096;
+    source.partitions[last].last_lba = sectors;
+    assert!(matches!(
+        validate_source(&source),
+        Err(PlanError::OutOfBounds { .. })
+    ));
+    for partition in [1, 2] {
+        let mut broken = win11_source();
+        broken.partitions[partition].last_lba = u64::MAX;
+        assert!(matches!(
+            validate_source(&broken),
+            Err(PlanError::OutOfBounds { .. })
+        ));
+    }
 }
 
 #[test]
@@ -198,6 +236,7 @@ fn t_plan_04_gpt_reservations() {
 
 #[test]
 fn t_plan_05_text_and_json_agree() {
+    assert_every_json_value_is_in_the_text();
     let source = win11_source();
     let destination = disk(1, 1000, 512);
     let plan = build_plan(&source, &destination, &SEED).unwrap();
@@ -315,6 +354,18 @@ fn t_plan_08_required_and_trailing() {
     );
     assert!(plan.trailing_free_bytes > 0);
     assert_eq!(plan.source_last_used_lba, source.last_used_lba());
+    assert_eq!(
+        plan.free_space_delta_bytes(),
+        destination.capacity_bytes / 512 * 512 - plan.required_extent_bytes
+    );
+    let text = plan.render_text();
+    for line in [
+        format!("bytes to copy         {}\n", plan.total_copy_bytes()),
+        "duration class        long\n".to_string(),
+        format!("free space delta      {}\n", plan.free_space_delta_bytes()),
+    ] {
+        assert!(text.contains(&line), "{line}");
+    }
     let end = plan.partitions.last().unwrap().last_lba;
     assert_eq!(
         plan.trailing_free_bytes,
@@ -1381,4 +1432,85 @@ fn u_plan_json_rejects_a_damaged_document() {
         rejection(&overflow),
         "`total_copy_bytes` does not match the partitions"
     );
+}
+
+fn json_pairs(json: &str) -> Vec<(&str, &str)> {
+    json.split([',', '{', '}', '[', '\n'])
+        .filter_map(|piece| piece.trim().strip_prefix('"')?.split_once("\":"))
+        .filter(|(key, _)| *key != "partitions")
+        .map(|(key, value)| (key, value.trim_matches('"')))
+        .collect()
+}
+
+fn assert_every_json_value_is_in_the_text() {
+    let mut plan = build_plan(&win11_source(), &disk(1, 1000, 512), &SEED).unwrap();
+    plan.sector_size = 4096;
+    plan.destination_sectors = 9_100_001;
+    plan.source_last_used_lba = 9_100_002;
+    plan.first_usable_lba = 9_100_003;
+    plan.last_usable_lba = 9_100_004;
+    plan.required_extent_bytes = 9_100_005;
+    plan.trailing_free_bytes = 9_100_006;
+    for (number, partition) in (1u64..).zip(plan.partitions.iter_mut()) {
+        let base = 9_200_000 + number * 100;
+        partition.source_index = base as u32 + 1;
+        partition.source_first_lba = base + 2;
+        partition.source_last_lba = base + 3;
+        partition.first_lba = base + 4;
+        partition.last_lba = base + 5;
+        partition.attributes = base + 6;
+        partition.copy_bytes = base + 7;
+        partition.name = format!("label {number} \"quoted\"");
+    }
+    plan.partitions[0].name = "two\nlines".to_string();
+    let json = plan.render_json();
+    let text = plan.render_text();
+    let (head, tail) = json.split_once("\"partitions\"").unwrap();
+    let head_text = text.split("  idx  ").next().unwrap();
+    let pairs = json_pairs(head);
+    assert_eq!(pairs.len(), 9);
+    for (key, value) in pairs {
+        assert!(head_text.contains(value), "{key} {value}");
+    }
+    let starts: Vec<usize> = plan
+        .partitions
+        .iter()
+        .map(|partition| {
+            text.find(&format!("\n  {}  ", partition.source_index))
+                .unwrap()
+        })
+        .chain([text.len()])
+        .collect();
+    let objects: Vec<&str> = tail.lines().filter(|line| line.contains('{')).collect();
+    assert_eq!(objects.len(), plan.partitions.len());
+    for (index, object) in objects.iter().enumerate() {
+        let block = &text[starts[index]..starts[index + 1]];
+        let name = object.split_once("\"name\":\"").unwrap().1;
+        let name = name.split_once("\",\"action\"").unwrap().0;
+        for (key, value) in json_pairs(object) {
+            let value = if key == "name" { name } else { value };
+            assert!(block.contains(value), "{index} {key} {value}");
+        }
+        assert_eq!(json_pairs(object).len(), 12);
+    }
+}
+
+#[test]
+fn u_plan_duration_class_boundaries() {
+    let mut plan = build_plan(&win11_source(), &disk(1, 1000, 512), &SEED).unwrap();
+    plan.partitions.truncate(1);
+    for (bytes, class) in [
+        (0, "short"),
+        ((100u64 << 30) - 1, "short"),
+        (100 << 30, "long"),
+        ((500 << 30) - 1, "long"),
+        (500 << 30, "very long"),
+        (u64::MAX, "very long"),
+    ] {
+        plan.partitions[0].copy_bytes = bytes;
+        assert_eq!(plan.duration_class().as_str(), class, "{bytes}");
+        assert!(plan
+            .render_text()
+            .contains(&format!("duration class        {class}\n")));
+    }
 }

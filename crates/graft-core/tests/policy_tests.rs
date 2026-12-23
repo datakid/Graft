@@ -1490,3 +1490,18 @@ fn u_pol_mounted_refusal_reports_the_volume_filesystem() {
     assert_eq!(only_code(&decision), Code::R20);
     assert_eq!(decision.findings[0].detail, "partition 3 reports FAT32");
 }
+
+#[test]
+fn u_pol_unordered_or_oversized_source_table_refuses() {
+    let destination = base_disk(1, 512);
+    let mut unordered = base_source();
+    unordered.partitions[2].index = 0;
+    let mut oversized = base_source();
+    let last = oversized.partitions.len() - 1;
+    oversized.partitions[last].last_lba = oversized.disk.capacity_bytes / 512;
+    for source in [unordered, oversized] {
+        let decision = decision_for(&source, &destination);
+        assert!(decision.codes().contains(&Code::R15));
+        assert!(!decision.allowed);
+    }
+}
