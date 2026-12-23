@@ -182,3 +182,7 @@ REQUEST: lead: W12 enables windows-sys Win32_System_Registry, not in the SWARM-P
 READY: winf/w12-system-store 2a56520
 NOTE: W12 V3 closed by u_vss_async_outcome_a_failed_status_past_the_deadline_is_failed_not_timed_out, the mutant fails it. origin/main merged, run 51174608868 green on e68e5ed except vectors-gate. The Win32_System_Registry REQUEST above still stands.
 READY: winf/w12-system-store e68e5ed supersedes the earlier sha
+DONE: W16
+NOTE: W16 run 51256293438 green on d839298 except vectors-gate, winf-live passes w_boot_12 to w_boot_15. Measured: with automount off the ESP takes a drive letter. The writer refuses a disk whose GUID or partitions differ from the plan before it mounts anything. It reuses a letter a volume already has and leaves it, a killed process leaves its letters. Read-back maps the loader letter by volume extents, not enumerate_disk_facts. disk_mount_points is new and public. 15 mutants of destination.rs, all caught, mount.rs and the writer paths have no mutation run.
+REQUEST: lead: enumerate_disk_facts fails with error 21 (GetVolumeInformationW) on a volume that arrived while automount was off, seen on windows-2022 in run 51252926443. probe, plan and resume would refuse such a disk (E23, E8, W17). Decide whether a not ready volume is kept without label and file system.
+READY: winf/w16-boot-destination d839298
