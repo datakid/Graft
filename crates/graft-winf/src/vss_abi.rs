@@ -238,7 +238,11 @@ pub fn async_outcome(
     }
 }
 
-pub fn snapshot_volume_root(text: &str) -> Option<String> {
+const VOLUME_GUID_PREFIX: &str = "\\\\?\\Volume{";
+const VOLUME_GUID_SUFFIX: &str = "}\\";
+const GUID_GROUPS: [usize; 5] = [8, 4, 4, 4, 12];
+
+fn drive_root(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\' {
         Some(format!("{}:\\", (bytes[0] as char).to_ascii_uppercase()))
@@ -247,11 +251,34 @@ pub fn snapshot_volume_root(text: &str) -> Option<String> {
     }
 }
 
+fn is_volume_guid_path(text: &str) -> bool {
+    text.strip_prefix(VOLUME_GUID_PREFIX)
+        .and_then(|rest| rest.strip_suffix(VOLUME_GUID_SUFFIX))
+        .is_some_and(|guid| {
+            let groups: Vec<&str> = guid.split('-').collect();
+            groups.len() == GUID_GROUPS.len()
+                && groups.iter().zip(GUID_GROUPS).all(|(group, length)| {
+                    group.len() == length && group.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+        })
+}
+
+pub fn snapshot_volume_root(text: &str) -> Option<String> {
+    if is_volume_guid_path(text) {
+        Some(text.to_string())
+    } else {
+        drive_root(text)
+    }
+}
+
 pub fn hresult_text(hresult: Hresult) -> String {
     format!("0x{:08X}", hresult as u32)
 }
 
 pub fn volume_device_path(root: &str) -> Option<String> {
-    let root = snapshot_volume_root(root)?;
+    if is_volume_guid_path(root) {
+        return root.strip_suffix('\\').map(str::to_string);
+    }
+    let root = drive_root(root)?;
     Some(format!("\\\\.\\{}:", &root[..1]))
 }

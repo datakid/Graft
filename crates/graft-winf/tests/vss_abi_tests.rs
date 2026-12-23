@@ -287,6 +287,44 @@ fn u_vss_volume_root_refuses_everything_else() {
     }
 }
 
+const GUID_PATH: &str = "\\\\?\\Volume{0f1e2d3c-4b5a-6978-8796-a5B4C3D2E1F0}\\";
+
+#[test]
+fn u_vss_volume_root_keeps_a_volume_guid_path_as_it_is() {
+    assert_eq!(snapshot_volume_root(GUID_PATH), Some(GUID_PATH.to_string()));
+}
+
+#[test]
+fn u_vss_volume_root_refuses_a_malformed_volume_guid_path() {
+    for text in [
+        GUID_PATH.trim_end_matches('\\').to_string(),
+        format!("{GUID_PATH}\\"),
+        format!("{GUID_PATH}x"),
+        GUID_PATH.replace("?", "."),
+        GUID_PATH.replace("Volume", "Disk"),
+        GUID_PATH.replace("0f1e2d3c", "0f1e2d3"),
+        GUID_PATH.replace("0f1e2d3c", "0f1e2d3cc"),
+        GUID_PATH.replace("0f1e2d3c", "0f1e2d3g"),
+        GUID_PATH.replace("-4b5a-", "-"),
+        GUID_PATH.replace("-4b5a-", "-4b5a-4b5a-"),
+        GUID_PATH.replace("{", ""),
+        GUID_PATH.replace("}", ""),
+        GUID_PATH.replace("}", "-0000}"),
+        GUID_PATH.replace("-a5B4C3D2E1F0", ""),
+    ] {
+        assert_eq!(snapshot_volume_root(&text), None, "{text}");
+        assert_eq!(volume_device_path(&text), None, "{text}");
+    }
+}
+
+#[test]
+fn u_vss_volume_device_path_of_a_volume_guid_path_drops_the_last_backslash() {
+    assert_eq!(
+        volume_device_path(GUID_PATH),
+        Some(GUID_PATH[..GUID_PATH.len() - 1].to_string())
+    );
+}
+
 #[test]
 fn u_vss_hresult_text_is_eight_upper_case_hex_digits() {
     assert_eq!(hresult_text(0x8004_230Fu32 as i32), "0x8004230F");

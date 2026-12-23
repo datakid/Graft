@@ -442,25 +442,38 @@ impl Drop for Active {
 pub struct WinSnapshotProvider {
     active: Option<Active>,
     library: VssLibrary,
-    volume: String,
+    volumes: Vec<String>,
     _apartment: ComApartment,
 }
 
 impl WinSnapshotProvider {
     pub fn new(volume: &str) -> Result<WinSnapshotProvider, WinError> {
-        let root = snapshot_volume_root(volume).ok_or_else(|| {
-            WinError::new(
-                "AddToSnapshotSet",
-                ERROR_INVALID_NAME,
-                format!("{volume} is not a drive root such as S:\\"),
-            )
-        })?;
+        WinSnapshotProvider::for_volumes(&[volume])
+    }
+
+    pub fn for_volumes<S: AsRef<str>>(volumes: &[S]) -> Result<WinSnapshotProvider, WinError> {
+        let refused =
+            |context: String| WinError::new("AddToSnapshotSet", ERROR_INVALID_NAME, context);
+        if volumes.is_empty() {
+            return Err(refused("no volume to snapshot".to_string()));
+        }
+        let roots = volumes
+            .iter()
+            .map(|volume| {
+                let volume = volume.as_ref();
+                snapshot_volume_root(volume).ok_or_else(|| {
+                    refused(format!(
+                        "{volume} is not a drive root such as S:\\ or a volume GUID path"
+                    ))
+                })
+            })
+            .collect::<Result<Vec<String>, WinError>>()?;
         let apartment = ComApartment::enter()?;
         let library = VssLibrary::load()?;
         Ok(WinSnapshotProvider {
             active: None,
             library,
-            volume: root,
+            volumes: roots,
             _apartment: apartment,
         })
     }
@@ -497,14 +510,18 @@ impl WinSnapshotProvider {
         outcome
     }
 
-    fn build(&mut self, timeout: Duration) -> Result<String, SnapshotError> {
+    fn build(&mut self, timeout: Duration) -> Result<Vec<String>, SnapshotError> {
         let components = Components::create(&self.library)?;
         components.initialize()?;
         components.set_context()?;
         components.set_backup_state()?;
         components.gather_writer_metadata()?.wait(timeout)?;
         let set_id = components.start_snapshot_set()?;
-        let snapshot_id = components.add_to_snapshot_set(&self.volume)?;
+        let snapshot_ids = self
+            .volumes
+            .iter()
+            .map(|volume| components.add_to_snapshot_set(volume))
+            .collect::<Result<Vec<VssGuid>, SnapshotError>>()?;
         let mut active = Active {
             components,
             set_id,
@@ -514,11 +531,24 @@ impl WinSnapshotProvider {
         active.taken = true;
         active.components.do_snapshot_set()?.wait(timeout)?;
         WinSnapshotProvider::check_writers(&active.components, timeout)?;
-        let device = active
-            .components
-            .snapshot_device(&self.library, snapshot_id)?;
+        let devices = snapshot_ids
+            .into_iter()
+            .map(|id| active.components.snapshot_device(&self.library, id))
+            .collect::<Result<Vec<String>, SnapshotError>>()?;
         self.active = Some(active);
-        Ok(device)
+        Ok(devices)
+    }
+
+    fn open_devices(&self, device_paths: &[String]) -> Result<Vec<WinDisk>, SnapshotError> {
+        self.volumes
+            .iter()
+            .zip(device_paths)
+            .map(|(volume, device_path)| {
+                let volume_device = volume_device_path(volume)
+                    .ok_or_else(|| create_failed("the volume root has no device path"))?;
+                WinDisk::open_snapshot(device_path, &volume_device).map_err(create_failed)
+            })
+            .collect()
     }
 }
 
@@ -529,18 +559,16 @@ impl SnapshotProvider for WinSnapshotProvider {
         if self.active.is_some() {
             return Err(create_failed("a snapshot of this provider is still held"));
         }
-        let device_path = self.build(timeout)?;
+        let device_paths = self.build(timeout)?;
         let id = match &self.active {
             Some(active) => active.set_id.to_braced(),
             None => return Err(create_failed("snapshot set was not recorded")),
         };
-        let volume_device = volume_device_path(&self.volume)
-            .ok_or_else(|| create_failed("the volume root is not a drive root"))?;
-        match WinDisk::open_snapshot(&device_path, &volume_device) {
-            Ok(device) => Ok(SnapshotSet { id, device }),
+        match self.open_devices(&device_paths) {
+            Ok(devices) => Ok(SnapshotSet { id, devices }),
             Err(error) => {
                 self.active = None;
-                Err(create_failed(error))
+                Err(error)
             }
         }
     }
