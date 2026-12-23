@@ -73,6 +73,7 @@ pub enum GraftError {
     SectorSizeUnsupported(u32),
     JournalCorrupt(String),
     ManifestCorrupt(String),
+    PlanCorrupt(String),
     Fat32Corrupt(String),
     InvalidName,
     DestinationChanged {
@@ -122,6 +123,7 @@ impl std::fmt::Display for GraftError {
             GraftError::SectorSizeUnsupported(s) => write!(f, "unsupported sector size {s}"),
             GraftError::JournalCorrupt(d) => write!(f, "journal corrupt: {d}"),
             GraftError::ManifestCorrupt(d) => write!(f, "manifest corrupt: {d}"),
+            GraftError::PlanCorrupt(d) => write!(f, "plan corrupt: {d}"),
             GraftError::Fat32Corrupt(d) => write!(f, "fat32 corrupt: {d}"),
             GraftError::InvalidName => write!(f, "gpt entry name is not valid UTF-16"),
             GraftError::DestinationChanged { expected, found } => write!(f, "destination changed: expected serial {expected}, found {found}"),

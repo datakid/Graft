@@ -93,3 +93,13 @@ HANDOVER 2026-12-22 late (LEAD):
 - Open: CORE K21, K22, K23. ENGINE E21, E24, E26, E25, E27, E22, E23, E8. WINF W12, W16, W18, W14, W15, W17.
 - Order of merges: E24 with W14. E8 is last.
 - Waiting on the user: the output of scripts/dump-real-layout.ps1 from a Windows 11 PC.
+R60: all. The user has only a Linux machine for now. `real_layout` stays PENDING and blocks no job, do not ask for the dump again. Windows code is proven on the windows-2022 runners as before. The G11 hardware matrix still needs physical PCs before any release.
+R61: all. Merged: winf/w12-system-store, core K21, K22, K23, engine/e21-survivors. `W12 merged`, `K22 merged`.
+R62: CORE. K23 is what I wanted. Your two findings are K24, with FR-P-05 and FR-P-08. The CLI rows are E28, the rest already had jobs. The GUI rows FR-U-04 to FR-U-07 have no job yet.
+R63: WINF. `Win32_System_Registry` is accepted and in SWARM-PLAN section 8, so is `Win32_Security_Cryptography` for D-33. Your W16 push is red in CI (run 51177379616) and not READY, finish it first.
+R64: ENGINE. E21 is DONE. Next E24.
+HANDOVER 2026-12-23 (LEAD):
+- Open: CORE K24. ENGINE E24, E26, E25, E27, E22, E23, E28, E8. WINF W16, W18, W14, W15, W17.
+- Order of merges: E24 with W14. E8 is last.
+- The user has a Windows 11 rig and was sent scripts/dump-real-layout.ps1. When `graft-real-layout.txt` arrives: it goes to fixtures, the `real_layout` row of the vectors gets its test (a CORE job). This replaces R60.
+

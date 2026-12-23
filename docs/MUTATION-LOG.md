@@ -305,3 +305,8 @@ Survived, open as W13:
 | E21 | the 25 survivors of the E20 LEAD sample | ENGINE E21 |
 | K21 F1 | size limit boundary of `fat32::read_file` | CORE K21 |
 | W11 V3 | failed VSS status after the deadline | WINF W12 |
+
+## E21 LEAD sample
+
+28 mutations of `guarded.rs`, `verify.rs` and `graft-cli/src/lib.rs`, none taken from the E21 list, on `main` with E21 merged: 27 caught, 1 survived. N27, the unknown command branch of `execute` returning `EXIT_PASS`, outside the E21 scope, carried by E28. E21 is closed.
+
