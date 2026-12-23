@@ -151,7 +151,16 @@ fn config() -> RunConfig {
 #[test]
 fn t_copy_01_source_digests_match_independent_hash() {
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.outcome.mismatches.len(), 0, "unexpected mismatches");
     assert!(report.outcome.segments_total > 0);
     let windows = plan
@@ -199,7 +208,15 @@ fn t_copy_03_unaligned_chunk_rejected() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.chunk_bytes = 513;
-    let result = run(&plan, &mut source, &mut destination, &settings, None, None);
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    );
     let message = io_message(result);
     assert!(message.contains("unaligned access"), "got {message}");
 }
@@ -212,7 +229,15 @@ fn t_copy_04_short_write_detected() {
     source.fill(0x22);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let result = run(&plan, &mut source, &mut destination, &config(), None, None);
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    );
     let message = io_message(result);
     assert!(message.contains("short write"), "got {message}");
 }
@@ -225,7 +250,15 @@ fn t_copy_05_write_failure_aborts() {
     source.fill(0x33);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let result = run(&plan, &mut source, &mut destination, &config(), None, None);
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    );
     let message = io_message(result);
     assert!(message.contains("mock write failure"), "got {message}");
 }
@@ -241,6 +274,7 @@ fn t_copy_06_cancel_before_start() {
         &mut destination,
         &config(),
         Some(&token),
+        None,
         None,
     )
     .unwrap();
@@ -298,7 +332,16 @@ fn t_verify_01_single_bit_corruption_detected() {
         .with_fault(MockFault::BitFlipAt(flipped));
     let mut source = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
     source.fill(0x41);
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Fail);
     assert_eq!(report.outcome.mismatches.len(), 1);
     let mismatch = &report.outcome.mismatches[0];
@@ -313,7 +356,16 @@ fn t_verify_02_corruption_after_write_is_caught() {
     source.fill(0x55);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Fail);
     assert!(!report.outcome.mismatches.is_empty());
     let first = &report.outcome.mismatches[0];
@@ -328,7 +380,16 @@ fn t_verify_03_mismatch_has_offset_and_digests() {
     source.fill(0x66);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Fail);
     let first = report.outcome.mismatches.first().unwrap();
     assert_eq!(first.source_digest.len(), 64);
@@ -398,7 +459,16 @@ fn t_verify_06_no_downgrade_to_warning() {
     source.fill(0x77);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict.exit_code(), 1);
     assert!(!report.verdict.is_success());
 }
@@ -411,7 +481,15 @@ fn t_verify_07_read_error_is_not_success() {
     source.fill(0x11);
     let facts = source_facts();
     let plan = build_plan(&facts, &destination_disk(), &SEED).unwrap();
-    let result = run(&plan, &mut source, &mut destination, &config(), None, None);
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    );
     let message = io_message(result);
     assert!(message.contains("mock read error"), "got {message}");
 }
@@ -421,7 +499,16 @@ fn u_write_typed_confirmation_required() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = String::new();
-    let report = run(&plan, &mut source, &mut destination, &settings, None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Refused);
     assert_eq!(destination.stats().0, 0);
 }
@@ -431,7 +518,16 @@ fn u_write_wrong_serial_rejected() {
     let (mut source, mut destination, plan) = devices();
     let mut settings = config();
     settings.typed_serial = "WRONG".to_string();
-    let report = run(&plan, &mut source, &mut destination, &settings, None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Refused);
     assert_eq!(destination.stats().0, 0);
 }
@@ -440,7 +536,16 @@ fn u_write_wrong_serial_rejected() {
 fn u_write_serial_change_refuses_run() {
     let (mut source, mut destination, plan) = devices();
     destination.set_serial("SWAPPED");
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Refused);
     assert_eq!(destination.stats().0, 0);
 }
@@ -524,7 +629,16 @@ fn u_write_source_untouched() {
     source
         .read_at(windows.source_first_lba * 512, &mut before)
         .unwrap();
-    run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(
         source.stats().0,
         before_writes,
@@ -628,7 +742,16 @@ fn u_boot_missing_boot_loader_is_not_claimed() {
 #[test]
 fn u_boot_unverifiable_boot_means_not_pass() {
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
     assert_ne!(report.verdict, Verdict::Pass);
     assert_eq!(report.verdict.exit_code(), 3);
@@ -648,6 +771,7 @@ fn t_evid_01_evidence_files_written() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     for name in [
@@ -700,6 +824,7 @@ fn t_evid_03_required_files_constant_matches_writer() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     for name in graft_engine::evidence::REQUIRED_FILES {
@@ -715,7 +840,16 @@ fn t_evid_03_required_files_constant_matches_writer() {
 fn u_res_journal_records_every_phase() {
     use graft_core::journal::Event;
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     let sequence: Vec<(&str, Event)> = report
         .journal
         .entries()
@@ -752,7 +886,16 @@ fn u_res_destroyed_event_present() {
     use graft_core::journal::{Event, Phase};
     use graft_engine::runner::Boundary;
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert!(report.journal.state().unwrap().destroyed);
     let entries = report.journal.entries();
     let marker = entries
@@ -785,7 +928,16 @@ fn u_res_destroyed_event_present() {
 #[test]
 fn u_res_resume_requires_resumable_phase() {
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     let mut journal = graft_core::journal::Journal::new();
     for phase in graft_core::journal::Phase::ORDERED
         .iter()
@@ -831,7 +983,16 @@ fn u_res_resume_allowed_from_copy() {
 #[test]
 fn u_res_resume_after_completion_refused() {
     let (mut source, mut destination, plan) = devices();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     let mut journal = graft_core::journal::Journal::new();
     for phase in graft_core::journal::Phase::ORDERED {
         journal.append(phase, graft_core::journal::Event::Enter, "");
@@ -859,6 +1020,7 @@ fn u_res_manifest_marks_verified_segments() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     assert!(report.outcome.segments_total > 0);
@@ -1382,7 +1544,16 @@ fn u_esp_run_copies_real_fat32_esp_and_reports_loader_present() {
     source
         .write_at(esp_extent(&plan), &fat32_esp_image(b"BOOTMGFWEFI"))
         .unwrap();
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     let kinds = check_kinds(&report.outcome.boot_checks);
     assert!(kinds.contains(&BootCheck::BootLoaderPresent));
     assert!(kinds.contains(&BootCheck::Unverified));
@@ -1442,6 +1613,7 @@ fn t_evid_04_environment_has_serial_model_capacity_sector() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     graft_engine::runner::write_full_environment(
@@ -1485,6 +1657,7 @@ fn t_evid_05_report_contains_no_user_file_names() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     graft_engine::runner::write_full_environment(
@@ -1573,6 +1746,7 @@ fn t_evid_07_unwritable_evidence_refuses_before_any_destination_write() {
         &config(),
         None,
         Some(&store),
+        None,
     );
     match result {
         Err(GraftError::Io(message)) => {
@@ -1607,6 +1781,7 @@ fn t_evid_08_concurrent_runs_keep_separate_bundles() {
                 &settings,
                 None,
                 Some(&store),
+                None,
             )
             .unwrap();
             (name, report.journal.render(), report.verdict)
@@ -1717,7 +1892,16 @@ fn m_snap_04_snapshot_release_on_every_path() {
     {
         let mut source = open_source(&mut provider, &mut raw).unwrap();
         let mut destination = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512);
-        let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+        let report = run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         assert_ne!(report.verdict, Verdict::Pass);
         source.release().unwrap();
     }
@@ -1735,7 +1919,15 @@ fn m_snap_04_snapshot_release_on_every_path() {
         let mut source = open_source(&mut provider, &mut raw).unwrap();
         let mut failing = MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512)
             .with_fault(MockFault::FailAllWritesAfter(3 * 1024 * 1024));
-        let result = run(&plan, &mut source, &mut failing, &config(), None, None);
+        let result = run(
+            &plan,
+            &mut source,
+            &mut failing,
+            &config(),
+            None,
+            None,
+            None,
+        );
         assert!(result.is_err());
     }
     assert_eq!((provider.live_count(), provider.release_calls()), (0, 1));
@@ -1752,6 +1944,7 @@ fn m_snap_04_snapshot_release_on_every_path() {
             &mut destination,
             &config(),
             Some(&token),
+            None,
             None,
         )
         .unwrap();
@@ -1963,6 +2156,7 @@ fn t_res_01_journal_ordered_and_persisted_around_every_write() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     assert!(probe.seen.len() > 2);
@@ -2029,6 +2223,7 @@ fn interrupted_at(
         &settings,
         None,
         Some(&store),
+        None,
     )
     .map(|report| report.verdict)
     .unwrap_err();
@@ -2415,6 +2610,7 @@ fn u_evid_atomic_no_temp_files_remain_after_a_run() {
         &config(),
         None,
         Some(&store),
+        None,
     )
     .unwrap();
     let mut names: Vec<String> = files_under(&directory)
@@ -2468,6 +2664,7 @@ fn u_evid_atomic_reader_never_sees_an_unparsable_journal_during_a_run() {
             &config(),
             None,
             Some(&store),
+            None,
         )
         .unwrap();
     }
@@ -2547,7 +2744,16 @@ fn u_plan_4096_backup_tables_land_where_sgdisk_puts_them() {
     let (mut source, mut destination, plan) = plan_with_sector_size(4096, 8);
     assert_eq!(plan.destination_sectors, 32768);
     assert_eq!(plan.sector_size, 4096);
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
     assert_backup_tables(&mut destination, &plan, 32763, 32767);
     let mut first_sector = vec![0u8; 4096];
@@ -2560,7 +2766,16 @@ fn u_plan_4096_backup_tables_land_where_sgdisk_puts_them() {
 fn u_plan_512_backup_tables_land_where_sgdisk_puts_them() {
     let (mut source, mut destination, plan) = plan_with_sector_size(512, 1);
     assert_eq!(plan.destination_sectors, 262144);
-    let report = run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     assert_eq!(report.verdict, Verdict::Incomplete);
     assert_backup_tables(&mut destination, &plan, 262111, 262143);
 }
@@ -2632,6 +2847,7 @@ fn matrix_cell(
         &settings,
         None,
         Some(&store),
+        None,
     );
     let text = std::fs::read_to_string(store.root().join("journal.tsv")).unwrap();
     let journal = graft_core::journal::Journal::parse(&text).unwrap();
@@ -2928,6 +3144,7 @@ fn table_run<D: BlockDevice>(
         &settings,
         None,
         Some(&store),
+        None,
     );
     let verdict_file = std::fs::read_to_string(store.root().join("verdict.txt")).ok();
     let journal_file = std::fs::read_to_string(store.root().join("journal.tsv")).ok();
@@ -3024,7 +3241,16 @@ fn u_verify_valid_but_different_primary_table_is_fail() {
     let mut destination = TableTamperDevice {
         inner: MockDevice::new("destination", "DST0001", 128 * 1024 * 1024, 512),
     };
-    run(&plan, &mut source, &mut destination, &config(), None, None).unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
     let parsed = graft_engine::runner::read_partition_table(&mut destination, 512).unwrap();
     parsed
         .verify_backup_relationship(plan.destination_sectors)
@@ -4017,4 +4243,169 @@ fn u_evid_run_directory_errors_are_reported_not_retried() {
         assert!(!message.contains("no free name"), "{message}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+struct ScriptedBoot {
+    inner: MockBootWriter,
+    failure: Option<(&'static str, BootError)>,
+    calls: Vec<&'static str>,
+}
+
+impl ScriptedBoot {
+    fn new(failure: Option<(&'static str, BootError)>) -> ScriptedBoot {
+        ScriptedBoot {
+            inner: MockBootWriter::new(),
+            failure,
+            calls: Vec::new(),
+        }
+    }
+
+    fn step(&mut self, name: &'static str) -> Result<(), BootError> {
+        self.calls.push(name);
+        match &self.failure {
+            Some((step, error)) if *step == name => Err(error.clone()),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl BootWriter for ScriptedBoot {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.step("install")?;
+        self.inner.install_boot_files(plan)
+    }
+
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.step("fallback")?;
+        self.inner.ensure_fallback_loader(plan)
+    }
+
+    fn read_back(&mut self) -> Result<graft_engine::boot::BootReadBack, BootError> {
+        self.step("read_back")?;
+        self.inner.read_back()
+    }
+}
+
+fn run_with_boot(
+    boot: Option<&mut dyn BootWriter>,
+    settings: &RunConfig,
+) -> Result<graft_engine::runner::RunReport, GraftError> {
+    let (mut source, mut destination, plan) = devices();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        settings,
+        None,
+        None,
+        boot,
+    )
+}
+
+#[test]
+fn m_boot_06_run_with_a_matching_writer_passes() {
+    let mut boot = ScriptedBoot::new(None);
+    let report = run_with_boot(Some(&mut boot), &config()).unwrap();
+    assert_eq!(boot.calls, ["install", "fallback", "read_back"]);
+    assert_eq!(
+        check_kinds(&report.outcome.boot_checks),
+        vec![
+            BootCheck::BootLoaderPresent,
+            BootCheck::BcdReferencesDestination
+        ]
+    );
+    assert_eq!(report.verdict, Verdict::Pass);
+    assert!(report.journal.state().unwrap().complete);
+}
+
+#[test]
+fn m_boot_07_run_stops_at_the_failed_boot_step() {
+    let errors = [
+        (
+            BootError::Install("no".to_string()),
+            BootCheck::Failed,
+            Verdict::Fail,
+        ),
+        (
+            BootError::StoreMissing("no".to_string()),
+            BootCheck::Failed,
+            Verdict::Fail,
+        ),
+        (
+            BootError::StoreUnreadable("no".to_string()),
+            BootCheck::Unverified,
+            Verdict::Incomplete,
+        ),
+    ];
+    let steps = ["install", "fallback", "read_back"];
+    for (position, step) in steps.iter().enumerate() {
+        for (error, check, verdict) in &errors {
+            let mut boot = ScriptedBoot::new(Some((step, error.clone())));
+            let report = run_with_boot(Some(&mut boot), &config()).unwrap();
+            assert_eq!(boot.calls, steps[..=position], "{step} {error}");
+            assert_eq!(
+                report.outcome.boot_checks,
+                vec![(*check, error.to_string())],
+                "{step} {error}"
+            );
+            assert_eq!(report.verdict, *verdict, "{step} {error}");
+            assert!(!report.journal.state().unwrap().complete);
+        }
+    }
+}
+
+#[test]
+fn m_boot_08_run_without_a_writer_is_incomplete() {
+    let report = run_with_boot(None, &config()).unwrap();
+    assert!(report
+        .outcome
+        .boot_checks
+        .iter()
+        .any(|(check, _)| *check == BootCheck::Unverified));
+    assert_eq!(report.verdict, Verdict::Incomplete);
+}
+
+#[test]
+fn m_boot_09_run_reports_the_mock_writer_faults() {
+    for (writer, verdict) in [
+        (
+            MockBootWriter::new().with_different_fallback_loader(),
+            Verdict::Fail,
+        ),
+        (
+            MockBootWriter::new().with_store(MockBootStore::Missing),
+            Verdict::Fail,
+        ),
+        (
+            MockBootWriter::new().with_store(MockBootStore::Unreadable),
+            Verdict::Incomplete,
+        ),
+        (MockBootWriter::new().without_loader(), Verdict::Fail),
+        (MockBootWriter::new().without_bcd_entry(), Verdict::Fail),
+        (
+            MockBootWriter::new().with_missing_fallback_loader(),
+            Verdict::Pass,
+        ),
+    ] {
+        let mut writer = writer;
+        let report = run_with_boot(Some(&mut writer), &config()).unwrap();
+        assert_eq!(report.verdict, verdict, "{writer:?}");
+    }
+}
+
+#[test]
+fn m_boot_10_no_boot_step_runs_before_the_boot_phase_is_journalled() {
+    let mut boot = ScriptedBoot::new(None);
+    let mut settings = config();
+    settings.failpoint = Some(graft_engine::runner::Failpoint {
+        phase: graft_core::journal::Phase::BootConfig,
+        boundary: graft_engine::runner::Boundary::Enter,
+    });
+    assert!(run_with_boot(Some(&mut boot), &settings).is_err());
+    assert!(boot.calls.is_empty());
+    let mut settings = config();
+    settings.typed_serial = "not-the-destination".to_string();
+    let report = run_with_boot(Some(&mut boot), &settings).unwrap();
+    assert_eq!(report.verdict, Verdict::Refused);
+    assert!(boot.calls.is_empty());
 }

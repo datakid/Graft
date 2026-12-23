@@ -1,3 +1,4 @@
+use crate::boot::{boot_checks_from_writer, BootWriter};
 use crate::device::{BlockDevice, CancelToken};
 use crate::evidence::Evidence;
 use crate::guarded::GuardedWriter;
@@ -603,6 +604,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     config: &RunConfig,
     cancel: Option<&CancelToken>,
     evidence: Option<&Evidence>,
+    boot: Option<&mut dyn BootWriter>,
 ) -> Result<RunReport, GraftError> {
     let mut journal = Journal::new();
     let mut manifest = Manifest::new();
@@ -783,19 +785,23 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
-            match check_boot_configuration(destination, plan) {
-                Ok(checks) => {
-                    for check in checks {
-                        outcome.boot_checks.push(check);
+            match boot {
+                Some(boot) => {
+                    outcome.boot_checks = boot_checks_from_writer(boot, plan);
+                    stage.close("boot writer checks collected")?;
+                }
+                None => match check_boot_configuration(destination, plan) {
+                    Ok(checks) => {
+                        outcome.boot_checks = checks;
+                        stage.close("boot checks collected")?;
                     }
-                    stage.close("boot checks collected")?;
-                }
-                Err(error) => {
-                    outcome
-                        .boot_checks
-                        .push((BootCheck::Unverified, error.to_string()));
-                    stage.close("boot checks unverified")?;
-                }
+                    Err(error) => {
+                        outcome
+                            .boot_checks
+                            .push((BootCheck::Unverified, error.to_string()));
+                        stage.close("boot checks unverified")?;
+                    }
+                },
             }
         }
 

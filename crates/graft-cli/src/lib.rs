@@ -656,6 +656,7 @@ fn execute_run(options: &Options) -> i32 {
         &config,
         Some(&cancel),
         store.as_ref(),
+        None,
     );
     end_run(
         outcome,
@@ -766,6 +767,7 @@ pub fn selfcheck() -> String {
             &mut mock_source,
             &mut mock_destination,
             &config,
+            None,
             None,
             None,
         ) {

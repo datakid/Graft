@@ -207,7 +207,8 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         &mut destination,
         &config,
         None,
-        Some(&store)
+        Some(&store),
+        None
     )
     .is_err());
     Interrupted {
