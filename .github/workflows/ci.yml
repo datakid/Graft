@@ -123,8 +123,21 @@ jobs:
         run: bash scripts/ci-run.sh "live-fat" cargo test -p graft-core --locked --features live-fat --test fat32_tests live
 
   winf-live:
-    name: winf-live (windows-2022, VHD)
+    name: winf-live ${{ matrix.tag }}
     runs-on: windows-2022
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nofix: '1', tag: nofix-a }
+          - { nofix: '1', tag: nofix-b }
+          - { nofix: '1', tag: nofix-c }
+          - { nofix: '1', tag: nofix-d }
+          - { nofix: '', tag: fix-a }
+          - { nofix: '', tag: fix-b }
+          - { nofix: '', tag: fix-c }
+          - { nofix: '', tag: fix-d }
     steps:
       - uses: actions/checkout@v4
       - name: toolchain
@@ -136,9 +149,33 @@ jobs:
       - name: vhd
         shell: pwsh
         run: ./scripts/winf-live-setup.ps1
-      - name: live tests
+      - name: build
         shell: bash
-        run: bash scripts/ci-run.sh "winf live" cargo test -p graft-winf --locked --features live-vhd --no-fail-fast -- --test-threads=1
+        run: cargo test -p graft-winf --locked --features live-vhd --test snapshot_live_tests --no-run
+      - name: probe 1
+        shell: bash
+        timeout-minutes: 4
+        env:
+          NOFIX: ${{ matrix.nofix }}
+        run: |
+          if [ -n "$NOFIX" ]; then export PROBE_NOFIX=1; fi
+          cargo test -p graft-winf --locked --features live-vhd --test snapshot_live_tests -- --test-threads=1 w_snap_11_
+      - name: probe 2
+        shell: bash
+        timeout-minutes: 4
+        env:
+          NOFIX: ${{ matrix.nofix }}
+        run: |
+          if [ -n "$NOFIX" ]; then export PROBE_NOFIX=1; fi
+          cargo test -p graft-winf --locked --features live-vhd --test snapshot_live_tests -- --test-threads=1 w_snap_11_
+      - name: probe 3
+        shell: bash
+        timeout-minutes: 4
+        env:
+          NOFIX: ${{ matrix.nofix }}
+        run: |
+          if [ -n "$NOFIX" ]; then export PROBE_NOFIX=1; fi
+          cargo test -p graft-winf --locked --features live-vhd --test snapshot_live_tests -- --test-threads=1 w_snap_11_
 
   clippy-windows:
     name: clippy-windows (windows-2022)

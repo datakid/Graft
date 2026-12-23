@@ -436,6 +436,9 @@ impl Active {
         if !self.taken {
             return Ok(());
         }
+        if std::env::var_os("PROBE_NOFIX").is_some() {
+            return self.delete();
+        }
         let complete = self
             .components
             .backup_complete()
