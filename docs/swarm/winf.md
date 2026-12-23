@@ -176,3 +176,9 @@ REQUEST: lead: no test for 2 ShortWrite and W-05 (needs the transfer accounting 
 DONE: S1
 STACKED: winf/s1-contract-table on winf/w11-snapshot-tests
 READY: winf/s1-contract-table f10dcfe notes only, S1
+DONE: W12
+NOTE: W12 (D-26) run 51172846330 green on 2a56520 except vectors-gate, winf-live passes w_boot_07 and w_boot_11. New source_bcd.rs, SourceStore replaces the path in WinBootWriter::new, boot test harness moved to tests/boot_support for both live files. 17 mutants of canonical_bytes, all caught. The registry reader has no mutation run, and no live test can show a changed system store because nothing may write to it. live-mutations.json lines unchanged.
+REQUEST: lead: W12 enables windows-sys Win32_System_Registry, not in the SWARM-PLAN section 8 list, add it to the list or reject. ENGINE E8 part 2 passes SourceStore::System.
+READY: winf/w12-system-store 2a56520
+NOTE: W12 V3 closed by u_vss_async_outcome_a_failed_status_past_the_deadline_is_failed_not_timed_out, the mutant fails it. origin/main merged, run 51174608868 green on e68e5ed except vectors-gate. The Win32_System_Registry REQUEST above still stands.
+READY: winf/w12-system-store e68e5ed supersedes the earlier sha

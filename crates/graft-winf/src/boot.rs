@@ -6,6 +6,7 @@ use crate::disk::read_gpt_ids;
 use crate::enumerate::{enumerate_disk_facts, system_directory};
 use crate::error::WinError;
 use crate::parse::gpt_partition_id_at;
+use crate::source_bcd::SourceStore;
 use crate::vss_abi::snapshot_volume_root;
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
@@ -23,7 +24,7 @@ const OUTPUT_TAIL_BYTES: usize = 600;
 pub struct WinBootWriter {
     esp_root: String,
     windows_root: String,
-    source_bcd: PathBuf,
+    source: SourceStore,
     source_before: Option<Vec<u8>>,
 }
 
@@ -73,7 +74,7 @@ impl WinBootWriter {
     pub fn new(
         esp_root: &str,
         windows_root: &str,
-        source_bcd: &Path,
+        source: SourceStore,
     ) -> Result<WinBootWriter, WinError> {
         let invalid = |what: &str, value: &str| {
             WinError::new(
@@ -89,7 +90,7 @@ impl WinBootWriter {
         Ok(WinBootWriter {
             esp_root,
             windows_root,
-            source_bcd: source_bcd.to_path_buf(),
+            source,
             source_before: None,
         })
     }
@@ -124,9 +125,7 @@ impl WinBootWriter {
 
 impl BootWriter for WinBootWriter {
     fn install_boot_files(&mut self, _plan: &LayoutPlan) -> Result<(), BootError> {
-        let before = std::fs::read(&self.source_bcd).map_err(|error| {
-            BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
-        })?;
+        let before = self.source_content()?;
         let arguments = bcdboot_arguments(&self.windows_root, &self.esp_root).ok_or_else(|| {
             BootError::Install("bcdboot arguments are not drive roots".to_string())
         })?;
@@ -263,9 +262,13 @@ impl WinBootWriter {
                 "install_boot_files has not recorded the source BCD".to_string(),
             ));
         };
-        let after = std::fs::read(&self.source_bcd).map_err(|error| {
-            BootError::StoreUnreadable(format!("source BCD {}: {error}", self.source_bcd.display()))
-        })?;
+        let after = self.source_content()?;
         Ok(&after == before)
+    }
+
+    fn source_content(&self) -> Result<Vec<u8>, BootError> {
+        self.source
+            .content()
+            .map_err(|message| BootError::StoreUnreadable(format!("source BCD {message}")))
     }
 }
