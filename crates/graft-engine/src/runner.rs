@@ -226,6 +226,17 @@ pub fn table_regions(plan: &LayoutPlan) -> Result<Vec<TableRegion>, GraftError> 
 
 const PRIMARY_REGIONS: usize = 3;
 
+pub fn clear_backup_table<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    device: &mut D,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
+    for region in table_regions(plan)?.into_iter().skip(PRIMARY_REGIONS) {
+        writer.write(device, region.offset, &vec![0u8; region.bytes.len()])?;
+    }
+    writer.flush(device)
+}
+
 pub fn write_primary_table<D: BlockDevice>(
     writer: &mut GuardedWriter,
     device: &mut D,
@@ -712,7 +723,9 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
-            match write_primary_table(&mut writer, destination, plan) {
+            let written = clear_backup_table(&mut writer, destination, plan)
+                .and_then(|()| write_primary_table(&mut writer, destination, plan));
+            match written {
                 Ok(()) => {
                     stage.close(format!("{} bytes written", writer.bytes_written()))?;
                 }
@@ -816,6 +829,16 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
         {
             let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
             match boot {
+                Some(_) if !outcome.mismatches.is_empty() => {
+                    outcome.boot_checks.push((
+                        BootCheck::Unverified,
+                        format!(
+                            "boot files not written: verification found {} mismatches",
+                            outcome.mismatches.len()
+                        ),
+                    ));
+                    stage.close("boot writer skipped after mismatches")?;
+                }
                 Some(boot) => {
                     outcome.boot_checks = boot_checks_from_writer(boot, plan);
                     stage.close("boot writer checks collected")?;
