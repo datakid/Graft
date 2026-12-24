@@ -559,3 +559,21 @@ pub fn bus_is_storage_spaces(raw: u32) -> bool {
 pub fn smart_report_unsupported(code: u32) -> bool {
     code == ERROR_INVALID_FUNCTION || code == ERROR_NOT_SUPPORTED
 }
+
+pub const NTFS_DATA_TOTAL_CLUSTERS: usize = 16;
+pub const NTFS_DATA_BYTES_PER_CLUSTER: usize = 44;
+
+pub fn parse_ntfs_data_end(buffer: &[u8]) -> Result<u64, ParseError> {
+    let clusters = non_negative(
+        i64_at(buffer, NTFS_DATA_TOTAL_CLUSTERS, "ntfs cluster count")?,
+        "ntfs cluster count",
+    )?;
+    let cluster = u32_at(buffer, NTFS_DATA_BYTES_PER_CLUSTER, "ntfs cluster size")?;
+    clusters
+        .checked_mul(u64::from(cluster))
+        .filter(|end| *end > 0)
+        .ok_or(ParseError::Invalid {
+            what: "ntfs data length",
+            value: clusters,
+        })
+}

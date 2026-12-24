@@ -1,6 +1,7 @@
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::handle::Handle;
+use crate::parse::parse_ntfs_data_end;
 use crate::parse::sector_is_bitlocker;
 use crate::probe::{
     any_present, check_probe, root_file_path, HIBERNATION_FILE_NAMES, PAGE_FILE_NAMES,
@@ -17,7 +18,7 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Ioctl::{
-    FSCTL_DISMOUNT_VOLUME, FSCTL_LOCK_VOLUME, FSCTL_UNLOCK_VOLUME,
+    FSCTL_DISMOUNT_VOLUME, FSCTL_GET_NTFS_VOLUME_DATA, FSCTL_LOCK_VOLUME, FSCTL_UNLOCK_VOLUME,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
@@ -107,6 +108,24 @@ fn ioctl<I, O>(
         return Err(WinError::new("DeviceIoControl", last_error(), context));
     }
     Ok(())
+}
+
+pub(crate) fn ntfs_data_end(handle: &Handle) -> Result<u64, WinError> {
+    let mut data = [0u8; 128];
+    ioctl::<(), [u8; 128]>(
+        handle,
+        FSCTL_GET_NTFS_VOLUME_DATA,
+        None,
+        Some(&mut data),
+        "FSCTL_GET_NTFS_VOLUME_DATA",
+    )?;
+    parse_ntfs_data_end(&data).map_err(|error| {
+        WinError::new(
+            "DeviceIoControl",
+            ERROR_INVALID_DATA,
+            format!("FSCTL_GET_NTFS_VOLUME_DATA: {error}"),
+        )
+    })
 }
 
 fn ioctl_none(handle: &Handle, code: u32, context: &'static str) -> Result<(), WinError> {

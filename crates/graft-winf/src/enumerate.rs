@@ -157,7 +157,7 @@ pub(crate) fn mount_points(guid_path: &str) -> Result<Vec<String>, WinError> {
     ))
 }
 
-fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
+pub(crate) fn volume_extents(guid_path: &str) -> Result<Vec<VolumeExtent>, WinError> {
     let device = normalise_volume_path(guid_path)?;
     let handle = open_device(&device, 0)?;
     let raw = query::<()>(

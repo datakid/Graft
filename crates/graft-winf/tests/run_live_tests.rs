@@ -279,7 +279,7 @@ fn journal(report: &RunReport) -> String {
         .join("; ")
 }
 
-fn copy_and_check(destination_partitions: &str, name: &str) {
+fn copy_and_read_back(destination_partitions: &str, name: &str) -> Vec<u8> {
     let (source, letter) = source_disk();
     let destination = Vhd::create(name, destination_partitions);
     let _automount = AutoMountGuard::disable().expect("disable automount");
@@ -373,21 +373,22 @@ fn copy_and_check(destination_partitions: &str, name: &str) {
     let _ = std::process::Command::new(system32("mountvol.exe"))
         .args([format!("{copied}:"), "/D".to_string()])
         .status();
-    assert_eq!(found.len(), PAYLOAD_BYTES);
-    assert!(found == payload(), "the copied payload differs");
+    found
 }
 
 #[test]
 fn w_run_01_a_run_onto_an_empty_destination_ends_in_pass() {
     let _serial = serialised();
-    copy_and_check("", "w_run_01");
+    let found = copy_and_read_back("", "w_run_01");
+    assert!(found == payload(), "the copied payload differs");
 }
 
 #[test]
 fn w_run_02_a_run_onto_a_used_destination_ends_in_pass() {
     let _serial = serialised();
-    copy_and_check(
+    let found = copy_and_read_back(
         "create partition primary\nformat fs=ntfs quick label=GRAFTOLD\n",
         "w_run_02",
     );
+    assert!(found == payload(), "the copied payload differs");
 }
