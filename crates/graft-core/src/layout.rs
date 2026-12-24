@@ -594,18 +594,24 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
     if source.partitions.is_empty() {
         return Err(PlanError::SourceEmpty);
     }
-    let source_sectors = matches!(source.disk.sector_size, 512 | 4096)
-        .then(|| source.disk.capacity_bytes / u64::from(source.disk.sector_size));
     let mut ordered = source.partitions.clone();
     ordered.sort_by_key(|partition| partition.first_lba);
+    let sector_size = source.disk.sector_size;
+    let bounds = matches!(sector_size, 512 | 4096).then(|| {
+        let reserved = gpt_reserved_sectors(sector_size);
+        let sectors = source.disk.capacity_bytes / u64::from(sector_size);
+        (reserved, sectors.saturating_sub(reserved))
+    });
     let mut previous: Option<&SourcePartition> = None;
     for partition in &ordered {
-        if let Some(sectors) = source_sectors.filter(|&sectors| partition.last_lba >= sectors) {
-            return Err(PlanError::OutOfBounds {
-                partition: partition.index,
-                last_lba: partition.last_lba,
-                last_usable: sectors.saturating_sub(1),
-            });
+        if let Some((reserved, last_usable)) = bounds {
+            if partition.first_lba < reserved || partition.last_lba > last_usable {
+                return Err(PlanError::OutOfBounds {
+                    partition: partition.index,
+                    last_lba: partition.last_lba,
+                    last_usable,
+                });
+            }
         }
         if partition.sector_len() == 0 {
             return Err(PlanError::EmptyPartition {

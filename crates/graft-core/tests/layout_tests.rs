@@ -188,17 +188,19 @@ fn t_plan_03_overlapping_partitions() {
     let mut source = win11_source();
     let sectors = source.disk.capacity_bytes / 512;
     let last = source.partitions.len() - 1;
-    source.partitions[last].last_lba = sectors - 1;
+    source.partitions[last].last_lba = sectors - 34;
     assert!(validate_source(&source).is_ok());
-    source.partitions[last].last_lba = sectors;
-    assert_eq!(
-        build_plan(&source, &destination, &SEED),
-        Err(PlanError::OutOfBounds {
-            partition: source.partitions[last].index,
-            last_lba: sectors,
-            last_usable: sectors - 1
-        })
-    );
+    for past in [sectors - 33, sectors] {
+        source.partitions[last].last_lba = past;
+        assert_eq!(
+            build_plan(&source, &destination, &SEED),
+            Err(PlanError::OutOfBounds {
+                partition: source.partitions[last].index,
+                last_lba: past,
+                last_usable: sectors - 34
+            })
+        );
+    }
     let mut source = win11_source();
     source.disk = disk(0, 4096, 4096);
     let sectors = source.disk.capacity_bytes / 4096;
@@ -1512,5 +1514,160 @@ fn u_plan_duration_class_boundaries() {
         assert!(plan
             .render_text()
             .contains(&format!("duration class        {class}\n")));
+    }
+}
+
+const OWNER_SECTORS: u64 = 1_953_525_168;
+
+fn owner_source() -> SourceFacts {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/layouts/user-win11-layout.txt"),
+    )
+    .unwrap();
+    let digits: String = text
+        .lines()
+        .skip_while(|line| *line != "head_lba0_to_33")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .collect();
+    let head: Vec<u8> = (0..digits.len() / 2)
+        .map(|index| u8::from_str_radix(&digits[index * 2..index * 2 + 2], 16).unwrap())
+        .collect();
+    let table = graft_core::gpt::GptTable::parse(&head[512..1024], &head[1024..]).unwrap();
+    let partitions = table
+        .used_entries()
+        .iter()
+        .enumerate()
+        .map(|(position, (_, entry))| {
+            let mut partition = SourcePartition {
+                index: position as u32 + 1,
+                kind: SourcePartition::classify(&entry.type_guid),
+                type_guid: entry.type_guid,
+                unique_guid: entry.unique_guid,
+                first_lba: entry.first_lba,
+                last_lba: entry.last_lba,
+                attributes: entry.attributes,
+                name: entry.name.clone(),
+                fs: "NTFS".to_string(),
+                used_bytes: 0,
+            };
+            partition.reclassify_as_windows(3);
+            partition
+        })
+        .collect();
+    SourceFacts {
+        disk: real_disk(0, OWNER_SECTORS * 512),
+        windows_build: 26100,
+        firmware: Firmware::Uefi,
+        secure_boot: true,
+        elevated: true,
+        partitions,
+        multi_disk: false,
+        windows_partition_index: 3,
+        virtual_machine: false,
+    }
+}
+
+#[test]
+fn u_owner_layout_has_one_windows_and_one_data_partition() {
+    let source = owner_source();
+    let kinds: Vec<PartitionKind> = source.partitions.iter().map(|p| p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            PartitionKind::Esp,
+            PartitionKind::Msr,
+            PartitionKind::Windows,
+            PartitionKind::WinRe,
+            PartitionKind::Basic,
+        ]
+    );
+    assert_eq!(graft_core::layout::validate_source(&source), Ok(()));
+}
+
+#[test]
+fn u_owner_layout_plans_every_partition_unchanged_onto_two_sizes() {
+    let source = owner_source();
+    for sectors in [OWNER_SECTORS, OWNER_SECTORS * 4] {
+        let plan = build_plan(&source, &real_disk(1, sectors * 512), &[0x31u8; 32]).unwrap();
+        assert_eq!(plan.partitions.len(), 5);
+        for (planned, original) in plan.partitions.iter().zip(&source.partitions) {
+            assert_eq!(
+                (
+                    planned.kind,
+                    planned.type_guid,
+                    planned.sector_len(),
+                    planned.attributes,
+                    planned.name.as_str(),
+                ),
+                (
+                    original.kind,
+                    original.type_guid,
+                    original.sector_len(),
+                    original.attributes,
+                    original.name.as_str(),
+                )
+            );
+        }
+        let data = &plan.partitions[4];
+        assert_eq!(data.action, graft_core::layout::TargetAction::Copy);
+        assert_eq!(data.copy_bytes, data.sector_len() * 512);
+        let decision = graft_core::policy::evaluate(
+            &source,
+            &real_disk(1, sectors * 512),
+            &graft_core::policy::Request {
+                source_index: 0,
+                destination_index: 1,
+                destination_serial_expected: "REAL1".to_string(),
+                evidence_on_source_or_destination: false,
+                run_lock_held: false,
+            },
+            Some(&plan),
+        );
+        assert!(decision
+            .findings
+            .iter()
+            .all(|finding| finding.code != graft_core::policy::Code::R15));
+    }
+}
+
+#[test]
+fn u_owner_layout_refuses_a_destination_below_the_used_extent() {
+    let source = owner_source();
+    let short = real_disk(1, source.last_used_lba() * 512);
+    assert!(matches!(
+        build_plan(&source, &short, &[0x31u8; 32]),
+        Err(PlanError::InsufficientCapacity { .. })
+    ));
+}
+
+#[test]
+fn u_plan_source_partitions_stay_outside_both_gpt_reserves() {
+    for (sector_size, reserved) in [(512u32, 34u64), (4096, 6)] {
+        let total = 1u64 << 20;
+        let bounds = |first: u64, last: u64| {
+            let mut source = owner_source();
+            source.disk.sector_size = sector_size;
+            source.disk.capacity_bytes = total * u64::from(sector_size);
+            source.partitions.truncate(1);
+            source.partitions[0].first_lba = first;
+            source.partitions[0].last_lba = last;
+            graft_core::layout::validate_source(&source)
+        };
+        assert_eq!(bounds(reserved, total - reserved), Ok(()));
+        for (first, last) in [
+            (reserved - 1, total - reserved),
+            (reserved, total - reserved + 1),
+        ] {
+            assert_eq!(
+                bounds(first, last),
+                Err(PlanError::OutOfBounds {
+                    partition: 1,
+                    last_lba: last,
+                    last_usable: total - reserved,
+                })
+            );
+        }
     }
 }
