@@ -14,11 +14,12 @@ use crate::volume::{
 };
 use graft_core::{DiskFacts, VolumeFacts};
 use std::ptr;
-use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_MORE_DATA};
+use windows_sys::Win32::Foundation::{ERROR_INVALID_DATA, ERROR_MORE_DATA, ERROR_SUCCESS};
 use windows_sys::Win32::Storage::FileSystem::{
     GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNamesForVolumeNameW,
-    IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
+    QueryDosDeviceW, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS,
 };
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
 
 const DIRECTORY_CHARS: usize = 1024;
@@ -26,6 +27,8 @@ const VOLUME_NAME_CHARS: usize = 64;
 const VOLUME_TEXT_CHARS: usize = 261;
 const PATH_NAMES_CHARS: usize = 1024;
 const EXTENTS_CAPACITY: usize = 65536;
+const SETUP_KEY: &str = r"SYSTEM\Setup";
+const SYSTEM_PARTITION_VALUE: &str = "SystemPartition";
 
 fn invalid(api: &'static str, error: ParseError) -> WinError {
     WinError::new(api, ERROR_INVALID_DATA, error.to_string())
@@ -217,6 +220,62 @@ pub(crate) fn volumes_of_letter(letter: char) -> Result<Vec<(u32, VolumeFacts)>,
             (extent.disk_number, facts)
         })
         .collect())
+}
+
+pub(crate) fn windows_volume_extents() -> Result<Vec<VolumeExtent>, WinError> {
+    volume_extents(&volume_of_directory(&windows_directory()?)?)
+}
+
+fn device_name(guid_path: &str) -> Result<String, WinError> {
+    let name = guid_path.trim_start_matches(r"\\?\").trim_end_matches('\\');
+    let wide = to_wide(name);
+    let mut buffer = [0u16; DIRECTORY_CHARS];
+    let returned =
+        unsafe { QueryDosDeviceW(wide.as_ptr(), buffer.as_mut_ptr(), DIRECTORY_CHARS as u32) };
+    if returned == 0 {
+        return Err(WinError::new("QueryDosDeviceW", last_error(), guid_path));
+    }
+    wide_until_nul(&buffer, "device name").map_err(|error| invalid("QueryDosDeviceW", error))
+}
+
+fn system_partition_device() -> Result<String, WinError> {
+    let key = to_wide(SETUP_KEY);
+    let value = to_wide(SYSTEM_PARTITION_VALUE);
+    let mut buffer = [0u16; DIRECTORY_CHARS];
+    let mut size = (DIRECTORY_CHARS * 2) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return Err(WinError::new(
+            "RegGetValueW",
+            status,
+            format!(r"HKLM\{SETUP_KEY}\{SYSTEM_PARTITION_VALUE}"),
+        ));
+    }
+    wide_until_nul(&buffer, "system partition").map_err(|error| invalid("RegGetValueW", error))
+}
+
+pub(crate) fn system_volume_extents() -> Result<Vec<VolumeExtent>, WinError> {
+    let wanted = system_partition_device()?;
+    for path in enumerate_volume_paths()? {
+        if device_name(&path)?.eq_ignore_ascii_case(&wanted) {
+            return volume_extents(&path);
+        }
+    }
+    Err(WinError::new(
+        "QueryDosDeviceW",
+        ERROR_INVALID_DATA,
+        format!("no volume is the system partition {wanted}"),
+    ))
 }
 
 fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {

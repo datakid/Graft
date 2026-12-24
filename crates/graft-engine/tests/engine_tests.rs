@@ -4465,6 +4465,13 @@ impl Recorder {
             .position(|io| matches!(io, Io::Write(at, _) if *at == offset))
             .unwrap()
     }
+
+    fn last_position_of_write(&self, offset: u64) -> usize {
+        self.log
+            .iter()
+            .rposition(|io| matches!(io, Io::Write(at, _) if *at == offset))
+            .unwrap()
+    }
 }
 
 impl BlockDevice for Recorder {
@@ -4556,8 +4563,10 @@ fn m_write_05_primary_table_then_payloads_then_backup_table() {
         .map(|region| (region.offset, region.bytes.len() as u64))
         .collect();
     let writes = destination.writes();
-    let (head, rest) = writes.split_at(3);
+    let (cleared, after) = writes.split_at(2);
+    let (head, rest) = after.split_at(3);
     let (payload, tail) = rest.split_at(rest.len() - 2);
+    assert_eq!(cleared, &table[3..]);
     assert_eq!(head, &table[..3]);
     assert_eq!(tail, &table[3..]);
     assert!(!payload.is_empty());
@@ -4606,16 +4615,19 @@ fn m_write_07_flush_after_each_write_phase_before_verification_and_at_the_end() 
     let regions = graft_engine::runner::table_regions(&plan).unwrap();
     let writes = destination.writes();
     let flush_between = |from: usize, to: usize| destination.log[from..to].contains(&Io::Flush);
+    let cleared = destination.position_of_write(regions[4].offset);
+    let first_primary = destination.position_of_write(regions[0].offset);
     let last_primary = destination.position_of_write(regions[2].offset);
-    let first_payload = destination.position_of_write(writes[3].0);
+    let first_payload = destination.position_of_write(writes[5].0);
     let last_payload = destination.position_of_write(writes[writes.len() - 3].0);
-    let first_backup = destination.position_of_write(regions[3].offset);
-    let last_backup = destination.position_of_write(regions[4].offset);
+    let first_backup = destination.last_position_of_write(regions[3].offset);
+    let last_backup = destination.last_position_of_write(regions[4].offset);
     let first_verify = last_backup
         + destination.log[last_backup..]
             .iter()
             .position(|io| matches!(io, Io::Read(_)))
             .unwrap();
+    assert!(flush_between(cleared, first_primary));
     assert!(flush_between(last_primary, first_payload));
     assert!(flush_between(last_payload, first_backup));
     assert!(flush_between(last_backup, first_verify));
@@ -4928,7 +4940,7 @@ fn t_res_02_a_failed_manifest_append_stops_the_copy_one_segment_ahead() {
             manifest_of(&store.path("manifest.kept")),
             clean[..completed]
         );
-        let payload_writes = destination.writes().len() - 3;
+        let payload_writes = destination.writes().len() - 5;
         assert_eq!(payload_writes, completed + 1);
         assert!(store.read("verdict.txt").unwrap().starts_with("ABORTED\n"));
         let _ = std::fs::remove_dir_all(&directory);
@@ -4983,4 +4995,93 @@ fn u_res_02_a_stop_at_the_end_of_copy_keeps_every_segment() {
     .is_err());
     assert_eq!(manifest_of(&store.path("manifest.tsv")), clean);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_boot_run_leaves_the_writer_alone_after_a_mismatch() {
+    let (_, _, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    for point in [windows.first_lba * 512 + 2048, 128 * 1024 * 1024 - 512] {
+        let (mut source, destination, plan) = devices();
+        let mut destination =
+            destination.with_fault(graft_engine::mock::MockFault::BitFlipAt(point));
+        let mut boot = ScriptedBoot::new(None);
+        let report = run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            None,
+            Some(&mut boot),
+        )
+        .unwrap();
+        assert!(boot.calls.is_empty(), "{point} {:?}", boot.calls);
+        assert_eq!(
+            report.outcome.boot_checks,
+            vec![(
+                BootCheck::Unverified,
+                format!(
+                    "boot files not written: verification found {} mismatches",
+                    report.outcome.mismatches.len()
+                )
+            )]
+        );
+        assert!(!report.outcome.mismatches.is_empty());
+        assert_eq!(report.verdict, Verdict::Fail);
+    }
+}
+
+#[test]
+fn u_write_no_old_backup_table_survives_a_stop_in_copy() {
+    for (sector, mib) in [(512u32, 1), (4096, 8)] {
+        let (source, mut destination, plan) = plan_with_sector_size(sector, mib);
+        let mut old = plan.clone();
+        old.disk_guid = Guid::derive(&SEED, 99);
+        let backup = graft_engine::runner::table_regions(&old)
+            .unwrap()
+            .split_off(3);
+        for region in &backup {
+            destination.write_at(region.offset, &region.bytes).unwrap();
+        }
+        let last = (plan.destination_sectors - 1) * u64::from(sector);
+        let mut header = vec![0u8; sector as usize];
+        destination.read_at(last, &mut header).unwrap();
+        assert!(graft_core::gpt::GptHeader::parse(&header).is_ok());
+
+        let windows = plan
+            .partitions
+            .iter()
+            .find(|partition| partition.kind == PartitionKind::Windows)
+            .unwrap();
+        let mut source = source.with_fault(graft_engine::mock::MockFault::ReadErrorAt(
+            windows.source_first_lba * u64::from(sector),
+        ));
+        let message = io_message(run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            None,
+            None,
+        ));
+        assert!(message.contains("source read"), "{message}");
+
+        for region in &backup {
+            let mut found = vec![0xAAu8; region.bytes.len()];
+            destination.read_at(region.offset, &mut found).unwrap();
+            assert!(
+                found.iter().all(|byte| *byte == 0),
+                "{sector} {}",
+                region.name
+            );
+        }
+        let primary = read_partition_table(&mut destination, sector).unwrap();
+        assert_eq!(primary.header.disk_guid, plan.disk_guid);
+    }
 }

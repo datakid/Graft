@@ -1,3 +1,4 @@
+use crate::assemble::encrypted_unless_proven_otherwise;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::handle::Handle;
@@ -405,7 +406,7 @@ pub(crate) fn read_encryption_only(path: &str) -> Result<VolumeFlags, WinError> 
     Ok(VolumeFlags {
         page_file: false,
         hibernation_file: false,
-        encrypted: first_sector_is_encrypted(&device_path)?,
+        encrypted: encrypted_unless_proven_otherwise(first_sector_is_encrypted(&device_path))?,
     })
 }
 

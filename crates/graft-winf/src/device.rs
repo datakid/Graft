@@ -9,8 +9,10 @@ use crate::error::check_vhd;
 use crate::error::{check_serial, OpenError, WinError};
 use crate::ffi::last_error;
 use crate::handle::Handle;
+use crate::transfer::{transfer_in_chunks, Direction};
 use crate::volume::{ntfs_data_end, open_device};
 use graft_engine::device::{BlockDevice, DeviceError, DeviceInfo};
+use std::num::NonZeroUsize;
 use std::ptr;
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_DATA, ERROR_NOT_ENOUGH_MEMORY, GENERIC_READ, GENERIC_WRITE,
@@ -19,6 +21,11 @@ use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteF
 use windows_sys::Win32::System::IO::{OVERLAPPED, OVERLAPPED_0, OVERLAPPED_0_0};
 
 pub const IO_CHUNK_BYTES: usize = 1 << 20;
+
+const CHUNK: NonZeroUsize = match NonZeroUsize::new(IO_CHUNK_BYTES) {
+    Some(bytes) => bytes,
+    None => panic!("the transfer chunk is empty"),
+};
 
 struct Tail {
     from: u64,
@@ -241,20 +248,13 @@ impl BlockDevice for WinDisk {
         let wanted = buffer.len() as u64;
         self.check_alignment(offset, wanted)?;
         self.check_bounds(offset, wanted)?;
-        let mut done = 0usize;
-        while done < buffer.len() {
-            let chunk = (buffer.len() - done).min(IO_CHUNK_BYTES);
-            let got = self.read_chunk(offset + done as u64, chunk)?;
-            if got != chunk {
-                return Err(DeviceError::ShortRead {
-                    wanted,
-                    got: (done + got) as u64,
-                });
+        transfer_in_chunks(Direction::Read, buffer.len(), CHUNK, |done, len| {
+            let got = self.read_chunk(offset + done as u64, len)?;
+            if got == len {
+                buffer[done..done + len].copy_from_slice(&self.scratch.as_slice()[..len]);
             }
-            buffer[done..done + chunk].copy_from_slice(&self.scratch.as_slice()[..chunk]);
-            done += chunk;
-        }
-        Ok(())
+            Ok(got)
+        })
     }
 
     fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
@@ -264,20 +264,10 @@ impl BlockDevice for WinDisk {
         let wanted = data.len() as u64;
         self.check_alignment(offset, wanted)?;
         self.check_bounds(offset, wanted)?;
-        let mut done = 0usize;
-        while done < data.len() {
-            let chunk = (data.len() - done).min(IO_CHUNK_BYTES);
-            self.scratch.as_mut_slice()[..chunk].copy_from_slice(&data[done..done + chunk]);
-            let wrote = self.write_chunk(offset + done as u64, chunk)?;
-            if wrote != chunk {
-                return Err(DeviceError::ShortWrite {
-                    wanted,
-                    wrote: (done + wrote) as u64,
-                });
-            }
-            done += chunk;
-        }
-        Ok(())
+        transfer_in_chunks(Direction::Write, data.len(), CHUNK, |done, len| {
+            self.scratch.as_mut_slice()[..len].copy_from_slice(&data[done..done + len]);
+            Ok(self.write_chunk(offset + done as u64, len)?)
+        })
     }
 
     fn flush(&mut self) -> Result<(), DeviceError> {
