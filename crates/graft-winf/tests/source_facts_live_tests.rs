@@ -65,6 +65,14 @@ fn w_facts_01_the_system_disk_agrees_with_what_windows_reports() {
 
     let windows = facts.windows_partition().expect("windows partition");
     assert_eq!(windows.kind, PartitionKind::Windows);
+    assert_eq!(
+        facts
+            .partitions
+            .iter()
+            .filter(|p| p.kind == PartitionKind::Windows)
+            .count(),
+        1
+    );
     assert_eq!(windows.fs, "NTFS");
     assert_eq!(
         windows.first_lba * u64::from(facts.disk.sector_size),

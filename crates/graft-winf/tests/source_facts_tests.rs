@@ -122,18 +122,26 @@ fn u_facts_14_a_partition_that_is_empty_or_off_a_sector_boundary_is_an_error() {
 #[test]
 fn u_facts_15_only_a_basic_data_partition_becomes_windows() {
     let cases = [
-        (ESP_TYPE, PartitionKind::Esp),
-        (MSR_TYPE, PartitionKind::Msr),
-        (WINRE_TYPE, PartitionKind::WinRe),
-        (LDM_METADATA_TYPE, PartitionKind::LdmMeta),
-        (LDM_DATA_TYPE, PartitionKind::Other),
-        (Guid::from_bytes([9; 16]), PartitionKind::Other),
+        (ESP_TYPE, PartitionKind::Esp, PartitionKind::Esp),
+        (MSR_TYPE, PartitionKind::Msr, PartitionKind::Msr),
+        (WINRE_TYPE, PartitionKind::WinRe, PartitionKind::WinRe),
+        (
+            LDM_METADATA_TYPE,
+            PartitionKind::LdmMeta,
+            PartitionKind::LdmMeta,
+        ),
+        (LDM_DATA_TYPE, PartitionKind::Other, PartitionKind::Other),
+        (
+            BASIC_DATA_TYPE,
+            PartitionKind::Basic,
+            PartitionKind::Windows,
+        ),
     ];
-    for (type_guid, kind) in cases {
-        for holds_windows in [false, true] {
-            let entry = partition(type_guid, MIB, MIB);
-            assert_eq!(partition_kind(&entry, holds_windows), kind);
-        }
+    for (type_guid, alone, with_windows) in cases {
+        assert_eq!(partition_kind(&type_guid), alone);
+        let entry = [partition(type_guid, MIB, MIB)];
+        let (facts, _) = source_partitions(&entry, 512, &[], MIB).expect("facts");
+        assert_eq!(facts[0].kind, with_windows);
     }
 }
 

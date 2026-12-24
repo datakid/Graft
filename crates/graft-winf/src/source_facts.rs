@@ -1,6 +1,6 @@
 use crate::parse::{GptPartition, ParseError, LDM_METADATA_TYPE};
 use graft_core::facts::{Firmware, PartitionKind, SourcePartition};
-use graft_core::guid::{BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
+use graft_core::guid::Guid;
 
 pub const FIRMWARE_TYPE_BIOS: i32 = 1;
 pub const FIRMWARE_TYPE_UEFI: i32 = 2;
@@ -73,22 +73,11 @@ pub fn spans_disks(source_disk: u32, system_disks: &[u32], windows_disks: &[u32]
         .any(|&disk| disk != source_disk)
 }
 
-pub fn partition_kind(partition: &GptPartition, holds_windows: bool) -> PartitionKind {
-    let type_guid = partition.type_guid;
-    if type_guid == ESP_TYPE {
-        PartitionKind::Esp
-    } else if type_guid == MSR_TYPE {
-        PartitionKind::Msr
-    } else if type_guid == WINRE_TYPE {
-        PartitionKind::WinRe
-    } else if type_guid == LDM_METADATA_TYPE {
+pub fn partition_kind(type_guid: &Guid) -> PartitionKind {
+    if *type_guid == LDM_METADATA_TYPE {
         PartitionKind::LdmMeta
-    } else if type_guid != BASIC_DATA_TYPE {
-        PartitionKind::Other
-    } else if holds_windows {
-        PartitionKind::Windows
     } else {
-        PartitionKind::Basic
+        SourcePartition::classify(type_guid)
     }
 }
 
@@ -126,7 +115,7 @@ pub fn source_partitions(
             .find(|volume| volume.offset_bytes == partition.offset_bytes);
         facts.push(SourcePartition {
             index,
-            kind: partition_kind(partition, holds_windows),
+            kind: partition_kind(&partition.type_guid),
             type_guid: partition.type_guid,
             unique_guid: partition.unique_guid,
             first_lba: partition.offset_bytes / sector,
@@ -139,6 +128,9 @@ pub fn source_partitions(
     }
     let windows_index = windows_index
         .ok_or_else(|| invalid("no partition at the windows volume", windows_offset))?;
+    for partition in &mut facts {
+        partition.reclassify_as_windows(windows_index);
+    }
     Ok((facts, windows_index))
 }
 
