@@ -6,8 +6,7 @@ foreach ($directory in $directories) {
     git clone --quiet --no-hardlinks . $directory
     if ($LASTEXITCODE -ne 0) { throw "clone into $directory failed" }
     Push-Location $directory
-    cargo build --release --locked -p graft-cli
-    if ($LASTEXITCODE -ne 0) { throw "release build in $directory failed" }
+    ./scripts/build-release.ps1
     Pop-Location
     $binaries += Join-Path $directory "target\release\graft.exe"
 }
