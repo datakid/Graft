@@ -200,3 +200,9 @@ READY: winf/w18-source-facts c586fd2
 DONE: W15
 NOTE: W-05: `transfer::transfer_in_chunks` holds the read and write loop of `WinDisk`, u_transfer_01 to 06, 7 mutants all caught. W-11: w_leak_02 to 04 run disks, volume locks and snapshots 50 times after 5 warm up rounds and allow 25 handles of noise, w_leak_01 shows that 50 unclosed handles are counted. w_leak_04 adds about 155 s to winf-live. One `SAFETY.md` row for the test file.
 READY: winf/w15-accounting-handles 7bc73f7 run 51609414736 all green
+DONE: W17
+NOTE: W17 w_run_01 and w_run_02 in run_live_tests.rs: `run` from a source VHD to a destination VHD ends PASS, empty destination and used destination, and a 16 MiB file read from the copy matches. Run 51671473422 all green on e498daf. Order used: `AutoMountGuard`, snapshot source, `lock_and_dismount` on every destination volume, `open_destination_vhd`, `run` with `WinBootWriter::for_destination(SourceStore::System)`. Windows let the engine write the copy after the new table, the locks held through the boot writer blocked nothing.
+NOTE: bug found and fixed (run 51665971209): a VSS device serves the NTFS clusters only, its last 4096 bytes of the partition are not readable, so the last Copy segment was a short read. `WinDisk` now reads from `TotalClusters * BytesPerCluster` to the volume end from the physical disk (the backup boot sector, outside the file system), w_snap_12.
+NOTE: not shown by W17: the copy was never booted, the source was not the running Windows disk, one snapshotted volume, destination the same size.
+REQUEST: lead: E8 will hit this: a VHD reports an empty serial, `GuardedWriter::arm` refuses an empty typed serial, so `graft run` between two VHDs cannot be confirmed. The test wraps the destination and supplies a serial. Decide what a disk without a serial means for E8 and its live step.
+READY: winf/w17-live-run e498daf run 51671473422 all green
