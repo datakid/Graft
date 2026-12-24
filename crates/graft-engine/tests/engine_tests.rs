@@ -4905,7 +4905,7 @@ fn u_res_02_each_segment_is_on_disk_before_the_next_read() {
 }
 
 #[test]
-fn u_res_02_a_failed_manifest_append_stops_the_copy_one_segment_ahead() {
+fn t_res_02_a_failed_manifest_append_stops_the_copy_one_segment_ahead() {
     let (clean, _) = clean_copy_records("res02cleanappend");
     for completed in [0, 1, 3] {
         let directory = evidence_directory("res02append");

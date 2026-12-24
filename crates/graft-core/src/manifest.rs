@@ -1,4 +1,5 @@
 use crate::error::GraftError;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentRecord {
@@ -73,12 +74,14 @@ impl SegmentRecord {
 #[derive(Debug, Clone, Default)]
 pub struct Manifest {
     records: Vec<SegmentRecord>,
+    positions: BTreeMap<(u32, u64), usize>,
 }
 
 impl Manifest {
     pub fn new() -> Manifest {
         Manifest {
             records: Vec::new(),
+            positions: BTreeMap::new(),
         }
     }
 
@@ -87,38 +90,36 @@ impl Manifest {
     }
 
     pub fn record(&mut self, record: SegmentRecord) {
-        if let Some(existing) = self.records.iter_mut().find(|candidate| {
-            candidate.partition == record.partition && candidate.offset == record.offset
-        }) {
-            *existing = record;
-        } else {
-            self.records.push(record);
+        match self.positions.get(&(record.partition, record.offset)) {
+            Some(&position) => self.records[position] = record,
+            None => {
+                self.positions
+                    .insert((record.partition, record.offset), self.records.len());
+                self.records.push(record);
+            }
         }
     }
 
     pub fn mark_verified(&mut self, partition: u32, offset: u64) {
-        if let Some(existing) = self
-            .records
-            .iter_mut()
-            .find(|candidate| candidate.partition == partition && candidate.offset == offset)
-        {
-            existing.verified = true;
+        if let Some(&position) = self.positions.get(&(partition, offset)) {
+            self.records[position].verified = true;
         }
     }
 
+    fn find(&self, partition: u32, offset: u64) -> Option<&SegmentRecord> {
+        self.positions
+            .get(&(partition, offset))
+            .map(|&position| &self.records[position])
+    }
+
     pub fn is_complete(&self, partition: u32, offset: u64, len: u64) -> bool {
-        self.records.iter().any(|record| {
-            record.partition == partition
-                && record.offset == offset
-                && record.len == len
-                && record.verified
-        })
+        self.find(partition, offset)
+            .is_some_and(|record| record.len == len && record.verified)
     }
 
     pub fn recorded_but_unverified(&self, partition: u32, offset: u64) -> bool {
-        self.records.iter().any(|record| {
-            record.partition == partition && record.offset == offset && !record.verified
-        })
+        self.find(partition, offset)
+            .is_some_and(|record| !record.verified)
     }
 
     pub fn parse(text: &str) -> Result<Manifest, GraftError> {
@@ -132,7 +133,12 @@ impl Manifest {
             if line.trim().is_empty() {
                 continue;
             }
-            manifest.records.push(SegmentRecord::decode(line)?);
+            let record = SegmentRecord::decode(line)?;
+            manifest
+                .positions
+                .entry((record.partition, record.offset))
+                .or_insert(manifest.records.len());
+            manifest.records.push(record);
         }
         Ok(manifest)
     }

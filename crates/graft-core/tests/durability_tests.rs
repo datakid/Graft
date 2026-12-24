@@ -615,7 +615,7 @@ impl FailingSink {
 }
 
 #[test]
-fn t_res_02_manifest_durability() {
+fn u_res_manifest_a_failing_sink_keeps_whole_records() {
     let total = 12u64;
     for fail_after in 0..=total as usize {
         let mut sink = FailingSink {
@@ -1112,4 +1112,40 @@ fn u_res_resumable_manifest_keeps_the_later_record() {
         [segment(1, 0, true), segment(2, 0, false)]
     );
     assert_eq!(Manifest::parse(&text).unwrap().records().len(), 3);
+}
+
+#[test]
+fn u_res_manifest_a_repeated_segment_keeps_the_last_line_in_place() {
+    let line = |offset: u64, len: u64, verified: bool| {
+        SegmentRecord {
+            partition: 1,
+            offset,
+            len,
+            digest: digest_bytes(&[7u8; 4]),
+            verified,
+        }
+        .encode()
+    };
+    let text = format!(
+        "{}{}{}",
+        line(0, 4096, true),
+        line(4096, 4096, false),
+        line(0, 512, false)
+    );
+    let mut strict = Manifest::parse(&text).unwrap();
+    strict.record(SegmentRecord::decode(line(4096, 1024, true).trim_end()).unwrap());
+    assert_eq!(strict.records().len(), 3);
+    assert!(strict.is_complete(1, 4096, 1024));
+    let mut manifest = Manifest::parse_resumable(&text).unwrap();
+    assert_eq!(
+        manifest.render(),
+        format!("{}{}", line(0, 512, false), line(4096, 4096, false))
+    );
+    assert!(manifest.recorded_but_unverified(1, 0));
+    assert!(!manifest.recorded_but_unverified(2, 0));
+    manifest.mark_verified(1, 4096);
+    assert!(manifest.is_complete(1, 4096, 4096));
+    assert!(!manifest.is_complete(1, 4096, 512));
+    assert!(!manifest.is_complete(1, 0, 512));
+    assert!(!manifest.recorded_but_unverified(1, 4096));
 }

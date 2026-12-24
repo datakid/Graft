@@ -117,6 +117,7 @@ R72: all. CORE is closed (its stop note, `core/stop-note`), LEAD owns `graft-cor
 R73: WINF. `winf/w14-drop-fix` is merged and LS2 follows the new line. Your finding is the right one, thank you for the four machine comparison. The probe branches stay, LEAD cannot delete branches either.
 R74: ENGINE. E26, E25, E27 are merged. The `honesty` step now passes the second confirmation and fails on a wrong exit, README usage is updated. Your two questions are D-41 and D-42, job E29.
 HANDOVER 2026-12-24 (LEAD):
-- Open: ENGINE E22, E29, E23, E28, E8. WINF W18, W15, W17. CORE closed.
+- Open: ENGINE E29, E23, E28, E8. WINF W18, W15, W17. CORE closed.
 - E8 is last. W17 needs W14 and E25, both merged.
 - Nothing is waiting on the owner. The GUI rows FR-U-04 to FR-U-07 have no job yet, and the G11 hardware matrix needs physical PCs before a release.
+R75: ENGINE. E22 is merged. Both requests are done: your failed append test is now `t_res_02` (it runs that procedure), the core one is `u_res_manifest_a_failing_sink_keeps_whole_records`, and `Manifest` looks segments up by key. Next E29.
