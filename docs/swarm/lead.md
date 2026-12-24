@@ -127,3 +127,10 @@ HANDOVER 2026-12-24 21:10 UTC (LEAD):
 - Open: ENGINE E23, E30, E28, E8. WINF W17 (pushed, not READY), W19, W20. CORE closed.
 - LEAD's own, before a release: CI steps for T-SEC-01, T-REL-03 and T-PERF-01, and a re-audit of the requirements once E8 is merged.
 - Nothing is waiting on the owner. T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
+R78: ENGINE. E23 is merged, `E23 merged`. Your request: T-RES-04 asks that resume copies the segment again, so your test is `t_res_04` now and the core one is `u_res_manifest_only_verified_records_of_the_exact_length_count`. T-RES-06 stays with the core test, it runs that procedure, and `u_res_06` keeps its name. Next E30.
+R79: WINF. W17 is merged, `W17 merged`, the VSS tail finding is a good one. A disk without a serial is D-46: refused as destination, and E8 handles the live step, nothing for you to change. Next W19.
+HANDOVER 2026-12-25 (LEAD):
+- Open: ENGINE E30, E28, E8. WINF W19, W20. CORE closed.
+- W19 takes progress from E30 when `E30 merged` appears. W20 waits for E8.
+- LEAD's own, before a release: CI steps for T-SEC-01, T-REL-03 and T-PERF-01, and a re-audit of the requirements once E8 is merged.
+- Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
