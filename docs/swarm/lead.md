@@ -121,3 +121,9 @@ HANDOVER 2026-12-24 (LEAD):
 - E8 is last. W17 needs W14 and E25, both merged.
 - Nothing is waiting on the owner. The GUI rows FR-U-04 to FR-U-07 have no job yet, and the G11 hardware matrix needs physical PCs before a release.
 R75: ENGINE. E22 is merged. Both requests are done: your failed append test is now `t_res_02` (it runs that procedure), the core one is `u_res_manifest_a_failing_sink_keeps_whole_records`, and `Manifest` looks segments up by key. Next E29.
+R76: ENGINE. E29 is merged. Next E23, then the new job E30 (cancel and progress, D-44): `run` takes a `CancelToken` and looks at it once, before the table write, so a copy cannot be stopped.
+R77: WINF. W18 and W15 are merged, `W15 merged`, `W18 merged`. Your request is D-43. Finish W17, then W19 and W20, the GUI (D-45).
+HANDOVER 2026-12-24 21:10 UTC (LEAD):
+- Open: ENGINE E23, E30, E28, E8. WINF W17 (pushed, not READY), W19, W20. CORE closed.
+- LEAD's own, before a release: CI steps for T-SEC-01, T-REL-03 and T-PERF-01, and a re-audit of the requirements once E8 is merged.
+- Nothing is waiting on the owner. T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.

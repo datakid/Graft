@@ -1,9 +1,9 @@
 use graft_core::{BusType, DiskFacts, PartitionStyle};
 use graft_winf::assemble::{
-    assemble_disks, extents_error_means_no_disk, information_error_keeps_volume,
-    keep_volume_without_information, skip_volume_without_disk, AssembleError, VolumeRecord,
-    ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE,
-    ERROR_UNRECOGNIZED_VOLUME,
+    assemble_disks, encrypted_unless_proven_otherwise, extents_error_means_no_disk,
+    information_error_keeps_volume, keep_volume_without_information, skip_volume_without_disk,
+    AssembleError, VolumeRecord, ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY,
+    ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
 };
 use graft_winf::error::WinError;
 use graft_winf::parse::VolumeExtent;
@@ -278,7 +278,7 @@ fn u_assemble_information_errors_that_keep_a_volume_are_exactly_two() {
     for code in [5u32, 1005] {
         assert!(information_error_keeps_volume(code), "{code}");
     }
-    for code in [0u32, 1, 2, 21, 32, 87, 1112, 1117, 1392] {
+    for code in [0u32, 1, 2, 32, 87, 1112, 1117, 1392] {
         assert!(!information_error_keeps_volume(code), "{code}");
     }
 }
@@ -317,7 +317,7 @@ fn u_assemble_an_unreadable_volume_is_kept_without_label_and_file_system() {
 
 #[test]
 fn u_assemble_any_other_information_error_fails_the_whole_call() {
-    for code in [1u32, 21, 32, 87, 1112, 1117] {
+    for code in [1u32, 32, 87, 1112, 1117] {
         assert_eq!(
             keep_volume_without_information(Err(failure(code))),
             Err(failure(code))
@@ -331,4 +331,29 @@ fn u_assemble_readable_volume_information_is_returned_unchanged() {
         keep_volume_without_information(Ok(("LABEL".to_string(), "NTFS".to_string()))),
         Ok(Some(("LABEL".to_string(), "NTFS".to_string())))
     );
+}
+
+#[test]
+fn u_assemble_a_volume_that_is_not_ready_for_information_is_kept_without_it() {
+    assert!(information_error_keeps_volume(ERROR_NOT_READY));
+    assert_eq!(
+        keep_volume_without_information(Err(failure(ERROR_NOT_READY))),
+        Ok(None)
+    );
+}
+
+#[test]
+fn u_assemble_a_volume_that_is_not_ready_to_read_counts_as_encrypted() {
+    let not_ready = WinError::new("ReadFile", 21, "first volume sector");
+    assert_eq!(encrypted_unless_proven_otherwise(Err(not_ready)), Ok(true));
+    assert_eq!(encrypted_unless_proven_otherwise(Ok(false)), Ok(false));
+    assert_eq!(encrypted_unless_proven_otherwise(Ok(true)), Ok(true));
+    for code in [1, 5, 38, 1005, 1112] {
+        let error = WinError::new("ReadFile", code, "first volume sector");
+        assert_eq!(
+            encrypted_unless_proven_otherwise(Err(error.clone())),
+            Err(error),
+            "{code}"
+        );
+    }
 }

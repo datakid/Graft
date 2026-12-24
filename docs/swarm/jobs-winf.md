@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W18, then W15, W17. W14 is DONE and merged.
+NOW: W17, then W19, W20. W14, W15 and W18 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -39,6 +39,8 @@ NOW: W18, then W15, W17. W14 is DONE and merged.
 | W16 | SWARM-PLAN D-30. `WinBootWriter::for_destination(disk_index, SourceStore)`: `install_boot_files` calls `IOCTL_DISK_UPDATE_PROPERTIES`, finds the volumes of the plan's ESP and Windows partitions by disk index and offset, gives them free drive letters and keeps them until drop. Every path removes the letters. It works with automount disabled. Measure first that an ESP volume accepts a letter, write a `REQUEST` if not. | live test on a VHD: install and `read_back` report the plan's GUIDs, no letter is left after drop or after an error |
 | W18 | `read_source_facts(index) -> SourceFacts`: every field from the running machine, any failed query is an error, never a default (FR-D-07). Pure parsing with `u_` tests on Linux. Also `os_random(&mut [u8]) -> Result<(), WinError>` per SWARM-PLAN D-33, with a test that two calls differ. Also SWARM-PLAN D-38 in `enumerate.rs`, with a `u_assemble_` or `u_enum_` test. `index` follows D-39. `kind` is `classify` then `reclassify_as_windows` (D-40), the test asserts exactly one `Windows` partition and needs `K25 merged`. `boot.rs` and `mount.rs` keep accepting drive roots only. | live test on the runner's system disk |
 | W17 | After W14, W16 and `E25 merged`. One live test that calls `graft_engine::runner::run` from a source VHD (ESP, NTFS volume with enough of `\Windows` for `bcdboot`) to a destination VHD with `WinDisk`, the snapshot source, `AutoMountGuard`, volume locks and the boot writer. Nobody has yet shown that Windows lets the engine write the copy after the new table is on the disk. Report what blocks as a `BLOCKED` line with the error code. | verdict PASS on the VHD |
+| W19 | After W17. SWARM-PLAN D-45 on the mock backend: the state type, the egui shell, the run on a worker thread, a cancel button through `CancelToken`, progress from D-44 once `E30 merged`. `m_gui_01` to `m_gui_03` are T-GUI-01 to T-GUI-03. Use the newest `eframe` that builds on the pinned 1.83.0, do not raise the toolchain. The `gui` CI job and the second licence step start when `crates/graft-gui/Cargo.toml` exists. A dependency that needs another licence is a `REQUEST`, `deny.toml` stays as it is. | `gui` and `licenses and bans` green |
+| W20 | After `E8 merged` and W19. The GUI drives the real session that E8 exposes in `graft_cli`, never a mock on Windows. `m_gui_04` is T-GUI-04: a 300 GB mock copy with frame time under 100 ms, measured. | tests green |
 
 ## STANDBY
 
