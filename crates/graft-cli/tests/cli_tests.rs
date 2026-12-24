@@ -151,11 +151,11 @@ fn u_cli_evidence_on_third_device_is_not_flagged() {
     assert!(!graft_cli::evidence_on_target(&options));
 }
 
-use graft_cli::{resume_with, EXIT_ABORTED, EXIT_FAIL, EXIT_PASS};
+use graft_cli::{EXIT_ABORTED, EXIT_FAIL, EXIT_PASS};
 use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::LayoutPlan;
 use graft_core::verdict::{RunOutcome, Verdict};
-use graft_engine::mock::MockDevice;
+use graft_engine::mock::{MockBootWriter, MockDevice};
 use graft_engine::runner::{run, Boundary, Failpoint, RunConfig};
 use graft_engine::Evidence;
 
@@ -200,11 +200,12 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         run_id: "run-c".to_string(),
         typed_serial: demo_serial(),
         confirm_destroy: erase_demo(),
-        chunk_bytes: 1024 * 1024,
+        chunk_bytes: graft_engine::CHUNK_BYTES,
         seed: seed_from(&options.seed),
         evidence_dir: None,
         failpoint: Some(Failpoint { phase, boundary }),
         windows_build: source_facts.windows_build,
+        destination_model: graft_cli::destination_for(&options).model,
     };
     assert!(run(
         &plan,
@@ -224,19 +225,171 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
     }
 }
 
-#[test]
-fn u_cli_resume_permitted_from_copy_with_matching_destination() {
-    let mut state = interrupted_at("ok", Phase::Copy, Boundary::Enter);
-    let before = state.destination.stats();
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
+fn demo_facts() -> (graft_core::facts::SourceFacts, graft_core::facts::DiskFacts) {
+    let options = parse(&args(&["resume"])).unwrap();
+    let mut source = graft_cli::source_for(&options);
+    for volume in &mut source.disk.volumes {
+        volume.mount_point = None;
+    }
+    (source, graft_cli::destination_for(&options))
+}
+
+fn resume_to<D: graft_engine::device::BlockDevice>(
+    journal_path: &str,
+    typed: &str,
+    destination: &mut D,
+    facts: (graft_core::facts::SourceFacts, graft_core::facts::DiskFacts),
+    boot: Option<&mut dyn graft_engine::BootWriter>,
+) -> i32 {
+    let erase = format!("ERASE {}", destination.info().serial);
+    let options = parse(&args(&[
+        "resume",
+        "--journal",
+        journal_path,
+        "--confirm-serial",
+        typed,
+        "--confirm-destroy",
+        &erase,
+    ]))
+    .unwrap();
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (facts.0.last_used_lba() + 1) * 512,
+        512,
     );
-    assert_eq!(code, EXIT_PASS);
+    source.fill(0x9A);
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination,
+    };
+    graft_cli::resume_with(&options, &mut machine, boot)
+}
+
+fn resume_on<D: graft_engine::device::BlockDevice>(
+    journal_path: &str,
+    typed: &str,
+    destination: &mut D,
+) -> i32 {
+    resume_to(journal_path, typed, destination, demo_facts(), None)
+}
+
+fn resumed_runs(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir() && !path.ends_with("run-c"))
+        .collect()
+}
+
+#[test]
+fn u_cli_resume_exit_code_is_the_verdict_of_the_new_run() {
+    for (writer, expected, verdict) in [
+        (Some(MockBootWriter::new()), EXIT_PASS, "PASS"),
+        (
+            Some(MockBootWriter::new().without_loader()),
+            EXIT_FAIL,
+            "FAIL",
+        ),
+        (None, EXIT_ABORTED, "INCOMPLETE"),
+    ] {
+        let mut state = interrupted_at(verdict, Phase::Copy, Boundary::Enter);
+        let before = state.destination.stats();
+        let mut writer = writer;
+        let boot = writer
+            .as_mut()
+            .map(|writer| writer as &mut dyn graft_engine::BootWriter);
+        let code = resume_to(
+            &state.journal_path,
+            &demo_serial(),
+            &mut state.destination,
+            demo_facts(),
+            boot,
+        );
+        assert_eq!(code, expected, "{verdict}");
+        assert!(state.destination.stats().3 > before.3);
+        let runs = resumed_runs(&state.directory);
+        assert_eq!(runs.len(), 1);
+        let recorded = std::fs::read_to_string(runs[0].join("verdict.txt")).unwrap();
+        assert!(recorded.starts_with(&format!("{verdict}\n")), "{recorded}");
+        for name in ["journal.tsv", "manifest.tsv", "environment.txt"] {
+            assert!(runs[0].join(name).exists(), "{name}");
+        }
+        let old = std::path::Path::new(&state.journal_path).with_file_name("plan.json");
+        assert_eq!(
+            std::fs::read(runs[0].join("plan.json")).unwrap(),
+            std::fs::read(old).unwrap()
+        );
+        assert!(!state.directory.join("run.lock").exists());
+        let _ = std::fs::remove_dir_all(&state.directory);
+    }
+}
+
+#[test]
+fn u_cli_resume_refusals_write_nothing_and_create_no_run() {
+    let mut state = interrupted_at("norun", Phase::Copy, Boundary::Enter);
+    let before = state.destination.stats();
+    let journal = std::path::PathBuf::from(&state.journal_path);
+    let root = graft_cli::resume_lock_path(&journal)
+        .parent()
+        .unwrap()
+        .display()
+        .to_string();
+
+    let mut other_model = demo_facts();
+    other_model.1.model = "another model".to_string();
+    let mut not_elevated = demo_facts();
+    not_elevated.0.elevated = false;
+    let mut evidence_on_source = demo_facts();
+    evidence_on_source.0.disk.volumes[0].mount_point = Some(root);
+    let mut other_partitions = demo_facts();
+    other_partitions.0.partitions[2].last_lba -= 1;
+    for facts in [
+        other_model,
+        not_elevated,
+        evidence_on_source,
+        other_partitions,
+    ] {
+        let code = resume_to(
+            &state.journal_path,
+            &demo_serial(),
+            &mut state.destination,
+            facts,
+            None,
+        );
+        assert_eq!(code, EXIT_REFUSED);
+    }
+    std::fs::write(journal.with_file_name("manifest.tsv"), "garbage\n").unwrap();
+    assert_eq!(
+        resume_on(&state.journal_path, &demo_serial(), &mut state.destination),
+        EXIT_REFUSED
+    );
+    std::fs::remove_file(journal.with_file_name("manifest.tsv")).unwrap();
+    std::fs::remove_file(journal.with_file_name("plan.json")).unwrap();
+    assert_eq!(
+        resume_on(&state.journal_path, &demo_serial(), &mut state.destination),
+        EXIT_REFUSED
+    );
     assert_eq!(state.destination.stats().0, before.0);
     assert_eq!(state.destination.stats().3, before.3);
+    assert!(resumed_runs(&state.directory).is_empty());
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_resume_copies_into_a_matching_destination() {
+    let mut state = interrupted_at("ok", Phase::Copy, Boundary::Enter);
+    let windows = state.plan.partitions[2].first_lba * 512;
+    assert_eq!(state.destination.peek(windows, 512), vec![0u8; 512]);
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
+    assert_eq!(code, EXIT_ABORTED);
+    let esp = state.plan.partitions[0].first_lba * 512;
+    let mut source = MockDevice::new("source", "s", 8 * 1024 * 1024, 512);
+    source.fill(0x9A);
+    let at = state.plan.partitions[0].source_first_lba * 512;
+    assert_eq!(state.destination.peek(esp, 512), source.peek(at, 512));
     let _ = std::fs::remove_dir_all(&state.directory);
 }
 
@@ -244,11 +397,10 @@ fn u_cli_resume_permitted_from_copy_with_matching_destination() {
 fn u_cli_resume_refused_when_typed_serial_differs() {
     let mut state = interrupted_at("typed", Phase::Copy, Boundary::Enter);
     let before = state.destination.stats();
-    let code = resume_with(
+    let code = resume_on(
         &state.journal_path,
         "SOMETHING-ELSE",
         &mut state.destination,
-        &state.plan,
     );
     assert_eq!(code, EXIT_REFUSED);
     assert_eq!(state.destination.stats().0, before.0);
@@ -260,12 +412,7 @@ fn u_cli_resume_refused_when_typed_serial_differs() {
 fn u_cli_resume_refused_when_destination_serial_changed() {
     let mut state = interrupted_at("serial", Phase::Copy, Boundary::Enter);
     state.destination.set_serial("OTHER-DISK");
-    let code = resume_with(
-        &state.journal_path,
-        "OTHER-DISK",
-        &mut state.destination,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, "OTHER-DISK", &mut state.destination);
     assert_eq!(code, EXIT_REFUSED);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -279,12 +426,7 @@ fn u_cli_resume_refused_when_destination_shrunk() {
         state.plan.destination_sectors * state.plan.sector_size as u64 / 2,
         state.plan.sector_size,
     );
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut smaller,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut smaller);
     assert_eq!(code, EXIT_REFUSED);
     assert_eq!(smaller.stats().0, 0);
     let _ = std::fs::remove_dir_all(&state.directory);
@@ -295,12 +437,7 @@ fn u_cli_resume_refused_when_partition_table_corrupt() {
     let mut state = interrupted_at("table", Phase::PartitionTable, Boundary::Exit);
     state.destination.corrupt(1024);
     let before = state.destination.stats();
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
     assert_eq!(code, EXIT_REFUSED);
     assert_eq!(state.destination.stats().0, before.0);
     assert_eq!(state.destination.stats().3, before.3);
@@ -310,12 +447,7 @@ fn u_cli_resume_refused_when_partition_table_corrupt() {
 #[test]
 fn u_cli_resume_refused_when_destination_was_never_touched() {
     let mut state = interrupted_at("fresh", Phase::Confirm, Boundary::Exit);
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
     assert_eq!(code, EXIT_REFUSED);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -323,12 +455,7 @@ fn u_cli_resume_refused_when_destination_was_never_touched() {
 #[test]
 fn u_cli_resume_refused_when_phase_is_unsafe() {
     let mut state = interrupted_at("unsafe", Phase::Report, Boundary::Exit);
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
     assert_eq!(code, EXIT_REFUSED);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -373,7 +500,7 @@ fn u_cli_resume_after_completion_returns_recorded_verdict_without_writes() {
             plan.destination_sectors * plan.sector_size as u64,
             plan.sector_size,
         );
-        let code = resume_with(&journal_path, "UNRELATED", &mut destination, &plan);
+        let code = resume_on(&journal_path, "UNRELATED", &mut destination);
         assert_eq!(code, expected);
         assert_eq!(destination.stats().0, 0);
         assert_eq!(destination.stats().3, 0);
@@ -393,7 +520,7 @@ fn u_cli_resume_after_completion_without_verdict_file_aborts() {
         plan.sector_size,
     );
     assert_eq!(
-        resume_with(&journal_path, &demo_serial(), &mut destination, &plan),
+        resume_on(&journal_path, &demo_serial(), &mut destination),
         EXIT_ABORTED
     );
     let _ = std::fs::remove_dir_all(&directory);
@@ -415,20 +542,14 @@ fn u_cli_resume_unreadable_journal_aborts_and_missing_journal_is_usage() {
         plan.sector_size,
     );
     assert_eq!(
-        resume_with(
-            bad.to_str().unwrap(),
-            &demo_serial(),
-            &mut destination,
-            &plan
-        ),
+        resume_on(bad.to_str().unwrap(), &demo_serial(), &mut destination),
         EXIT_ABORTED
     );
     assert_eq!(
-        resume_with(
+        resume_on(
             directory.join("missing.tsv").to_str().unwrap(),
             &demo_serial(),
-            &mut destination,
-            &plan
+            &mut destination
         ),
         EXIT_USAGE
     );
@@ -701,24 +822,14 @@ fn u_cli_resume_gate_receives_the_real_lock_state() {
     let lock_path = state.directory.join("run.lock");
     let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
     let before = state.destination.stats();
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
-    );
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
     assert_eq!(code, EXIT_REFUSED);
     assert_eq!(state.destination.stats(), before);
     assert!(lock_path.exists());
     drop(held);
     assert!(!lock_path.exists());
-    let code = resume_with(
-        &state.journal_path,
-        &demo_serial(),
-        &mut state.destination,
-        &state.plan,
-    );
-    assert_eq!(code, EXIT_PASS);
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
+    assert_eq!(code, EXIT_ABORTED);
     assert!(!lock_path.exists(), "resume did not release the lock");
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -773,6 +884,9 @@ impl graft_engine::device::BlockDevice for LockProbeDevice {
         offset: u64,
         data: &[u8],
     ) -> Result<(), graft_engine::device::DeviceError> {
+        self.held_at_each_read
+            .borrow_mut()
+            .push(self.lock_path.exists());
         self.inner.write_at(offset, data)
     }
 
@@ -790,8 +904,8 @@ fn u_cli_resume_holds_the_lock_during_the_copy() {
         lock_path: lock_path.clone(),
         held_at_each_read: std::cell::RefCell::new(Vec::new()),
     };
-    let code = resume_with(&state.journal_path, &demo_serial(), &mut probe, &state.plan);
-    assert_eq!(code, EXIT_PASS);
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut probe);
+    assert_eq!(code, EXIT_ABORTED);
     let observed = probe.held_at_each_read.borrow().clone();
     assert!(
         !observed.is_empty(),
@@ -1069,6 +1183,8 @@ fn u_cli_exit_resume_missing_arguments_and_file() {
 fn u_cli_exit_resume_corrupt_journal_in_each_reader() {
     let directory = exit_directory("corrupt");
     let path = nested_journal(&directory);
+    let plan = graft_cli::plan_for(&parse(&args(&["resume"])).unwrap()).unwrap();
+    std::fs::write(path.with_file_name("plan.json"), plan.render_json()).unwrap();
     let unparsable = "0\tNoSuchPhase\tenter\t\n";
     let inconsistent = "0\tPreflight\texit\t\n";
     let unidentified = journal_up_to_copy().render();

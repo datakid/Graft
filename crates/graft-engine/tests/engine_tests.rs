@@ -155,6 +155,7 @@ fn config() -> RunConfig {
         evidence_dir: None,
         failpoint: None,
         windows_build: 22631,
+        destination_model: "Destination NVMe".to_string(),
     }
 }
 
@@ -2280,49 +2281,605 @@ fn interrupted_at(
     (journal, destination, plan, error, directory)
 }
 
+const MIB: u64 = 1024 * 1024;
+
+struct Stopped {
+    earlier: graft_engine::EarlierRun,
+    destination: MockDevice,
+    plan: LayoutPlan,
+    directory: std::path::PathBuf,
+}
+
+fn earlier_in(run_directory: &std::path::Path) -> Result<graft_engine::EarlierRun, GraftError> {
+    let path = run_directory.join("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    graft_engine::runner::load_earlier_run(&path, journal)
+}
+
+fn stopped_at(
+    tag: &str,
+    phase: graft_core::journal::Phase,
+    boundary: graft_engine::runner::Boundary,
+) -> Stopped {
+    let (_journal, destination, plan, _error, directory) = interrupted_at(tag, phase, boundary);
+    Stopped {
+        earlier: earlier_in(&directory.join("run-x")).unwrap(),
+        destination,
+        plan,
+        directory,
+    }
+}
+
+fn resume_in<S: BlockDevice, D: BlockDevice>(
+    earlier: &graft_engine::EarlierRun,
+    source: &mut S,
+    destination: &mut D,
+    directory: &std::path::Path,
+    name: &str,
+    settings: &RunConfig,
+) -> (
+    Result<RunReport, GraftError>,
+    graft_engine::evidence::Evidence,
+) {
+    let store = graft_engine::evidence::Evidence::create(directory, name).unwrap();
+    let facts = source_facts();
+    let request = graft_engine::Resume {
+        earlier,
+        source_partitions: &facts.partitions,
+    };
+    let result = graft_engine::resume(
+        request,
+        source,
+        destination,
+        settings,
+        None,
+        Some(&store),
+        None,
+    );
+    (result, store)
+}
+
+fn dense_source() -> MockDevice {
+    let (mut source, _destination, _plan) = devices();
+    for block in 0..64u64 {
+        let data: Vec<u8> = (0..MIB)
+            .map(|index| ((block * MIB + index) % 241) as u8 | 1)
+            .collect();
+        source.write_at(block * MIB, &data).unwrap();
+    }
+    source
+}
+
+fn image<D: BlockDevice>(device: &mut D, plan: &LayoutPlan) -> Vec<String> {
+    plan.writable_ranges()
+        .into_iter()
+        .map(|(offset, len)| {
+            let mut buffer = vec![0u8; len as usize];
+            device.read_at(offset, &mut buffer).unwrap();
+            graft_core::manifest::digest_bytes(&buffer)
+        })
+        .collect()
+}
+
+fn copy_segments(plan: &LayoutPlan) -> Vec<(u32, u64, u64)> {
+    plan.partitions
+        .iter()
+        .flat_map(|target| {
+            plan.segments_for(target, MIB)
+                .into_iter()
+                .map(move |(offset, len)| {
+                    (target.source_index, target.first_lba * 512 + offset, len)
+                })
+        })
+        .collect()
+}
+
+fn segment_writes(recorder: &Recorder, plan: &LayoutPlan) -> Vec<(u64, u64)> {
+    let segments = copy_segments(plan);
+    recorder
+        .writes()
+        .into_iter()
+        .filter(|(at, _)| segments.iter().any(|(_, offset, _)| offset == at))
+        .collect()
+}
+
+fn uninterrupted() -> (Verdict, Vec<String>) {
+    let (_source, mut destination, plan) = devices();
+    let mut source = dense_source();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(report.outcome.mismatches.is_empty());
+    (report.verdict, image(&mut destination, &plan))
+}
+
+fn resume_refused(
+    stopped: &mut Stopped,
+    earlier: &graft_engine::EarlierRun,
+    settings: &RunConfig,
+) -> GraftError {
+    let mut source = dense_source();
+    let before = stopped.destination.stats();
+    let _ = std::fs::remove_dir_all(stopped.directory.join("run-refused"));
+    let (result, store) = resume_in(
+        earlier,
+        &mut source,
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-refused",
+        settings,
+    );
+    let error = result.map(|report| report.verdict).unwrap_err();
+    let after = stopped.destination.stats();
+    assert_eq!((after.0, after.3), (before.0, before.3), "{error}");
+    let verdict = store.read("verdict.txt").unwrap();
+    assert!(verdict.starts_with("REFUSED\n"), "{verdict}");
+    assert!(verdict.contains(&error.to_string()), "{verdict}");
+    error
+}
+
 #[test]
 fn t_res_03_resume_refused_on_serial_change() {
     use graft_core::journal::Phase;
     use graft_engine::runner::Boundary;
-    let (journal, mut destination, plan, _error, directory) =
-        interrupted_at("res03", Phase::Copy, Boundary::Enter);
+    let mut stopped = stopped_at("res03", Phase::Copy, Boundary::Enter);
+    let earlier = stopped.earlier.clone();
+    stopped.destination.set_serial("OTHER");
+    let mut settings = config();
+    settings.typed_serial = "OTHER".to_string();
+    settings.confirm_destroy = "ERASE OTHER".to_string();
     assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
-        Ok(Phase::Copy)
+        resume_refused(&mut stopped, &earlier, &settings),
+        GraftError::DestinationChanged {
+            expected: "DST0001 134217728 bytes 512 sector model Destination NVMe".to_string(),
+            found: "OTHER 134217728 bytes 512 sector model Destination NVMe".to_string()
+        }
     );
-    destination.set_serial("OTHER");
-    let before = destination.stats();
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_03_resume_refused_on_a_model_or_size_change() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let mut stopped = stopped_at("res03-model", Phase::Copy, Boundary::Enter);
+    let earlier = stopped.earlier.clone();
+    let mut settings = config();
+    settings.destination_model = "Destination NVMe 2".to_string();
     assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
-        Err(GraftError::DestinationChanged {
-            expected: "DST0001 134217728 bytes 512 sector".to_string(),
-            found: "OTHER 134217728 bytes 512 sector".to_string()
-        })
+        resume_refused(&mut stopped, &earlier, &settings),
+        GraftError::DestinationChanged {
+            expected: "DST0001 134217728 bytes 512 sector model Destination NVMe".to_string(),
+            found: "DST0001 134217728 bytes 512 sector model Destination NVMe 2".to_string()
+        }
     );
-    assert_eq!(destination.stats(), before);
-    let _ = std::fs::remove_dir_all(&directory);
+    stopped.destination = MockDevice::new("bigger", "DST0001", 256 * MIB, 512);
+    assert!(matches!(
+        resume_refused(&mut stopped, &earlier, &config()),
+        GraftError::DestinationChanged { .. }
+    ));
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_identity_keeps_a_model_with_spaces_as_the_last_field() {
+    use graft_core::journal::{Journal, Phase};
+    use graft_engine::runner::{recorded_identity, Boundary};
+    let stopped = stopped_at("res-model", Phase::Copy, Boundary::Enter);
+    assert_eq!(
+        recorded_identity(&stopped.earlier.journal),
+        Some((
+            "DST0001".to_string(),
+            128 * MIB,
+            512,
+            "Destination NVMe".to_string()
+        ))
+    );
+    assert!(stopped
+        .earlier
+        .journal
+        .render()
+        .contains("sector=512 model=Destination NVMe\n"));
+    assert_eq!(recorded_identity(&Journal::new()), None);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
 }
 
 #[test]
 fn t_res_05_resume_rereads_and_refuses_corrupt_partition_table() {
     use graft_core::journal::Phase;
     use graft_engine::runner::Boundary;
-    let (journal, mut destination, plan, _error, directory) =
-        interrupted_at("res05", Phase::PartitionTable, Boundary::Exit);
+    let mut stopped = stopped_at("res05", Phase::PartitionTable, Boundary::Exit);
+    let earlier = stopped.earlier.clone();
+    stopped.destination.corrupt(1024);
+    let error = resume_refused(&mut stopped, &earlier, &config());
+    assert!(
+        matches!(error, GraftError::DestinationTableMismatch(_)),
+        "{error:?}"
+    );
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn t_res_05_resume_refuses_valid_table_that_differs_from_plan() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let mut stopped = stopped_at("res05b", Phase::PartitionTable, Boundary::Exit);
+    let earlier = stopped.earlier.clone();
+    let mut other = stopped.plan.clone();
+    other.partitions[1].new_unique_guid = Guid::from_canonical([0x42; 16]);
+    let mut writer = GuardedWriter::new(&other, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    write_partition_table(&mut writer, &mut stopped.destination, &other).unwrap();
     assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        resume_refused(&mut stopped, &earlier, &config()),
+        GraftError::DestinationTableMismatch("partition 1 unique GUID".to_string())
+    );
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_06_resume_refuses_an_inconsistent_journal() {
+    use graft_core::journal::{Event, Journal, Phase};
+    use graft_engine::runner::Boundary;
+    let mut stopped = stopped_at("res06", Phase::Copy, Boundary::Enter);
+    let mut earlier = stopped.earlier.clone();
+    let mut journal = Journal::new();
+    journal.append(Phase::Preflight, Event::Exit, "");
+    earlier.journal = journal;
+    let error = resume_refused(&mut stopped, &earlier, &config());
+    assert!(matches!(error, GraftError::JournalCorrupt(_)), "{error:?}");
+    let mut unidentified = Journal::new();
+    for entry in stopped.earlier.journal.entries() {
+        if !entry.detail.starts_with("identity ") {
+            unidentified.append(entry.phase, entry.event, entry.detail.clone());
+        }
+    }
+    earlier.journal = unidentified;
+    assert_eq!(
+        resume_refused(&mut stopped, &earlier, &config()),
+        GraftError::JournalCorrupt("no destination identity recorded".to_string())
+    );
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_resume_refuses_a_source_whose_partitions_differ() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{resume_check, Boundary};
+    let mut stopped = stopped_at("res-source", Phase::Copy, Boundary::Enter);
+    let facts = source_facts();
+    let mut shorter = facts.partitions.clone();
+    shorter[2].last_lba -= 1;
+    let mut moved = facts.partitions.clone();
+    moved[2].first_lba += 1;
+    let mut renumbered = facts.partitions.clone();
+    renumbered[3].index = 9;
+    let mut fewer = facts.partitions.clone();
+    fewer.pop();
+    let before = stopped.destination.stats();
+    for partitions in [shorter, moved, renumbered, fewer] {
+        let request = graft_engine::Resume {
+            earlier: &stopped.earlier,
+            source_partitions: &partitions,
+        };
+        assert_eq!(
+            resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
+            Err(GraftError::Refused(vec![
+                "source partition bounds differ from the frozen plan".to_string()
+            ]))
+        );
+    }
+    assert_eq!(stopped.destination.stats(), before);
+    let mut reordered = facts.partitions.clone();
+    reordered.reverse();
+    let request = graft_engine::Resume {
+        earlier: &stopped.earlier,
+        source_partitions: &reordered,
+    };
+    assert_eq!(
+        resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
         Ok(Phase::Copy)
     );
-    destination.corrupt(1024);
-    let before = destination.stats();
-    let result = graft_engine::runner::resume_gate(&journal, &mut destination, &plan);
-    assert!(
-        matches!(result, Err(GraftError::DestinationTableMismatch(_))),
-        "{result:?}"
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_resume_refuses_a_record_that_matches_no_segment() {
+    use graft_core::journal::Phase;
+    use graft_core::manifest::SegmentRecord;
+    use graft_engine::runner::Boundary;
+    let mut stopped = stopped_at("res-record", Phase::Copy, Boundary::Enter);
+    let (partition, offset, len) = copy_segments(&stopped.plan)[0];
+    let good = SegmentRecord {
+        partition,
+        offset,
+        len,
+        digest: "0".repeat(64),
+        verified: true,
+    };
+    let bad = [
+        SegmentRecord {
+            partition: partition + 1,
+            ..good.clone()
+        },
+        SegmentRecord {
+            offset: offset + 512,
+            ..good.clone()
+        },
+        SegmentRecord {
+            len: len - 512,
+            ..good.clone()
+        },
+    ];
+    for record in bad {
+        let mut earlier = stopped.earlier.clone();
+        earlier.manifest.record(good.clone());
+        earlier.manifest.record(record.clone());
+        assert_eq!(
+            resume_refused(&mut stopped, &earlier, &config()),
+            GraftError::ManifestCorrupt(format!(
+                "record for partition {} at {} length {} matches no segment of the plan",
+                record.partition, record.offset, record.len
+            ))
+        );
+    }
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_an_earlier_run_is_loaded_strictly() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let stopped = stopped_at("res-load", Phase::Copy, Boundary::Enter);
+    let run_directory = stopped.directory.join("run-x");
+    let manifest = run_directory.join("manifest.tsv");
+    let digest = "a".repeat(64);
+    std::fs::write(
+        &manifest,
+        format!("0\t1048576\t1048576\t{digest}\tu\n0\t20"),
+    )
+    .unwrap();
+    assert_eq!(
+        earlier_in(&run_directory).unwrap().manifest.records().len(),
+        1
     );
-    assert_eq!(destination.stats().0, before.0);
-    assert_eq!(destination.stats().3, before.3);
+    std::fs::write(&manifest, "not a record\n").unwrap();
+    assert!(matches!(
+        earlier_in(&run_directory),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
+    std::fs::remove_file(&manifest).unwrap();
+    assert!(earlier_in(&run_directory)
+        .unwrap()
+        .manifest
+        .records()
+        .is_empty());
+    std::fs::create_dir(&manifest).unwrap();
+    assert!(matches!(
+        earlier_in(&run_directory),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
+    let later = stopped_at("res-load-verify", Phase::Verify, Boundary::Enter);
+    let later_run = later.directory.join("run-x");
+    std::fs::remove_file(later_run.join("manifest.tsv")).unwrap();
+    assert!(matches!(
+        earlier_in(&later_run),
+        Err(GraftError::ManifestCorrupt(_))
+    ));
+    let plan = later_run.join("plan.json");
+    std::fs::write(&plan, "{}").unwrap();
+    assert!(matches!(
+        earlier_in(&later_run),
+        Err(GraftError::PlanCorrupt(_))
+    ));
+    std::fs::remove_file(&plan).unwrap();
+    assert!(matches!(
+        earlier_in(&later_run),
+        Err(GraftError::PlanCorrupt(_))
+    ));
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+    let _ = std::fs::remove_dir_all(&later.directory);
+}
+
+#[test]
+fn u_res_a_copy_stopped_half_way_resumes_to_the_uninterrupted_bytes() {
+    use graft_core::journal::Phase;
+    let directory = evidence_directory("res-half");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let broken_at = windows.source_first_lba * 512 + 20 * MIB;
+    let mut broken = dense_source().with_fault(MockFault::ReadErrorAt(broken_at));
+    let mut destination = Recorder::new(destination);
+    assert!(run(
+        &plan,
+        &mut broken,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    let copied = manifest_of(&store.path("manifest.tsv"));
+    let earlier = earlier_in(store.root()).unwrap();
+    let total = copy_segments(&plan).len();
+    assert!(copied.len() > 1 && copied.len() < total);
+
+    destination.log.clear();
+    let mut source = dense_source();
+    let (result, resumed) = resume_in(
+        &earlier,
+        &mut source,
+        &mut destination,
+        &directory,
+        "run-y",
+        &config(),
+    );
+    let report = result.unwrap();
+    let missing: Vec<(u64, u64)> = copy_segments(&plan)
+        .into_iter()
+        .filter(|(_, offset, _)| !copied.iter().any(|record| record.offset == *offset))
+        .map(|(_, offset, len)| (offset, len))
+        .collect();
+    assert_eq!(segment_writes(&destination, &plan), missing);
+    let (verdict, expected) = uninterrupted();
+    assert_eq!(report.verdict, verdict);
+    assert_eq!(image(&mut destination, &plan), expected);
+    let records = manifest_of(&resumed.path("manifest.tsv"));
+    assert_eq!(records.len(), total);
+    assert!(records.iter().all(|record| record.verified));
+    assert_eq!(
+        resumed.read("plan.json").unwrap(),
+        store.read("plan.json").unwrap()
+    );
+    let journal =
+        graft_core::journal::Journal::parse(&resumed.read("journal.tsv").unwrap()).unwrap();
+    journal.state().unwrap();
+    assert_eq!(journal.entries().last().unwrap().phase, Phase::Report);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_res_only_a_changed_segment_is_written_again() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let directory = evidence_directory("res-changed");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.failpoint = Some(Failpoint {
+        phase: Phase::Flush,
+        boundary: Boundary::Enter,
+    });
+    assert!(run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let changed = windows.first_lba * 512 + 5 * MIB;
+    destination.corrupt(changed + 700);
+    let mut destination = Recorder::new(destination);
+    let earlier = earlier_in(store.root()).unwrap();
+    let (result, _resumed) = resume_in(
+        &earlier,
+        &mut dense_source(),
+        &mut destination,
+        &directory,
+        "run-y",
+        &config(),
+    );
+    let report = result.unwrap();
+    assert_eq!(segment_writes(&destination, &plan), vec![(changed, MIB)]);
+    assert!(report.outcome.mismatches.is_empty());
+    assert_eq!(image(&mut destination, &plan), uninterrupted().1);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_res_04_resume_recopies_a_record_without_a_completed_write() {
+    use graft_core::journal::Phase;
+    use graft_core::manifest::SegmentRecord;
+    use graft_engine::runner::Boundary;
+    let stopped = stopped_at("res04", Phase::Copy, Boundary::Enter);
+    let mut source = dense_source();
+    let mut earlier = stopped.earlier.clone();
+    for (partition, offset, len) in copy_segments(&stopped.plan) {
+        let target = stopped
+            .plan
+            .partitions
+            .iter()
+            .find(|target| target.source_index == partition)
+            .unwrap();
+        let mut data = vec![0u8; len as usize];
+        source
+            .read_at(
+                offset - target.first_lba * 512 + target.source_first_lba * 512,
+                &mut data,
+            )
+            .unwrap();
+        earlier.manifest.record(SegmentRecord {
+            partition,
+            offset,
+            len,
+            digest: graft_core::manifest::digest_bytes(&data),
+            verified: true,
+        });
+    }
+    let mut destination = Recorder::new(stopped.destination);
+    let (result, _store) = resume_in(
+        &earlier,
+        &mut source,
+        &mut destination,
+        &stopped.directory,
+        "run-y",
+        &config(),
+    );
+    assert!(result.unwrap().outcome.mismatches.is_empty());
+    let every: Vec<(u64, u64)> = copy_segments(&stopped.plan)
+        .into_iter()
+        .map(|(_, offset, len)| (offset, len))
+        .collect();
+    assert_eq!(segment_writes(&destination, &stopped.plan), every);
+    assert_eq!(image(&mut destination, &stopped.plan), uninterrupted().1);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_res_a_stopped_resume_can_be_resumed_again() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{Boundary, Failpoint};
+    let mut stopped = stopped_at("res-twice", Phase::Copy, Boundary::Enter);
+    let mut settings = config();
+    settings.failpoint = Some(Failpoint {
+        phase: Phase::Verify,
+        boundary: Boundary::Enter,
+    });
+    let (first, second_run) = resume_in(
+        &stopped.earlier,
+        &mut dense_source(),
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-y",
+        &settings,
+    );
+    assert!(first.is_err());
+    let earlier = earlier_in(second_run.root()).unwrap();
+    let mut destination = Recorder::new(stopped.destination);
+    let (second, _store) = resume_in(
+        &earlier,
+        &mut dense_source(),
+        &mut destination,
+        &stopped.directory,
+        "run-z",
+        &config(),
+    );
+    assert!(second.unwrap().outcome.mismatches.is_empty());
+    assert!(segment_writes(&destination, &stopped.plan).is_empty());
+    assert_eq!(image(&mut destination, &stopped.plan), uninterrupted().1);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
 }
 
 #[test]
@@ -2372,7 +2929,12 @@ fn t_res_07_kill_at_every_phase_boundary_is_classified() {
                 RunClass::Resumable(next) => {
                     assert!(next.is_resumable());
                     assert_eq!(
-                        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+                        graft_engine::runner::resume_gate(
+                            &journal,
+                            &mut destination,
+                            "Destination NVMe",
+                            &plan
+                        ),
                         Ok(next),
                         "{tag}"
                     );
@@ -2380,10 +2942,13 @@ fn t_res_07_kill_at_every_phase_boundary_is_classified() {
                 }
                 RunClass::Unsafe(reason) => {
                     assert!(reason.contains("full re-run is required"), "{reason}");
-                    assert!(
-                        graft_engine::runner::resume_gate(&journal, &mut destination, &plan)
-                            .is_err()
-                    );
+                    assert!(graft_engine::runner::resume_gate(
+                        &journal,
+                        &mut destination,
+                        "Destination NVMe",
+                        &plan
+                    )
+                    .is_err());
                     unsafe_runs += 1;
                 }
                 RunClass::Complete => panic!("{tag} classified as complete"),
@@ -2525,10 +3090,10 @@ fn t_res_09_resume_against_shrunken_destination_refused() {
     let mut shrunken = MockDevice::new("shrunken", "DST0001", 64 * 1024 * 1024, 512);
     let before = shrunken.stats();
     assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut shrunken, &plan),
+        graft_engine::runner::resume_gate(&journal, &mut shrunken, "Destination NVMe", &plan),
         Err(GraftError::DestinationChanged {
-            expected: "DST0001 134217728 bytes 512 sector".to_string(),
-            found: "DST0001 67108864 bytes 512 sector".to_string()
+            expected: "DST0001 134217728 bytes 512 sector model Destination NVMe".to_string(),
+            found: "DST0001 67108864 bytes 512 sector model Destination NVMe".to_string()
         })
     );
     assert_eq!(shrunken.stats(), before);
@@ -2565,35 +3130,12 @@ fn t_res_10_resume_after_completion_returns_recorded_outcome_without_writes() {
         Ok(Verdict::Pass)
     );
     assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
+        graft_engine::runner::resume_gate(&journal, &mut destination, "Destination NVMe", &plan),
         Err(GraftError::Aborted(
             "run already recorded as complete".to_string()
         ))
     );
     assert_eq!(destination.stats(), before);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn t_res_05_resume_refuses_valid_table_that_differs_from_plan() {
-    use graft_core::journal::Phase;
-    use graft_engine::runner::Boundary;
-    let (journal, mut destination, plan, _error, directory) =
-        interrupted_at("res05b", Phase::PartitionTable, Boundary::Exit);
-    let mut other = plan.clone();
-    other.partitions[1].new_unique_guid = Guid::from_canonical([0x42; 16]);
-    let mut writer = GuardedWriter::new(&other, "DST0001", "SRC0001");
-    writer.arm("DST0001").unwrap();
-    write_partition_table(&mut writer, &mut destination, &other).unwrap();
-    let before = destination.stats();
-    assert_eq!(
-        graft_engine::runner::resume_gate(&journal, &mut destination, &plan),
-        Err(GraftError::DestinationTableMismatch(
-            "partition 1 unique GUID".to_string()
-        ))
-    );
-    assert_eq!(destination.stats().0, before.0);
-    assert_eq!(destination.stats().3, before.3);
     let _ = std::fs::remove_dir_all(&directory);
 }
 

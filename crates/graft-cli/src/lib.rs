@@ -10,12 +10,13 @@ use graft_core::facts::{
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::policy::{evaluate, Decision, Request};
+use graft_engine::boot::BootWriter;
 use graft_engine::device::{BlockDevice, CancelToken};
-use graft_engine::evidence::{run_id_at, Evidence};
+use graft_engine::evidence::{refuse_evidence_on_target, run_id_at, Evidence};
 use graft_engine::guarded::check_destroy_confirmation;
 use graft_engine::mock::MockDevice;
-use graft_engine::run;
 use graft_engine::runner::{environment_text, write_full_environment, RunConfig, RunReport};
+use graft_engine::{resume, run, Resume};
 use std::collections::BTreeMap;
 
 pub const RUN_LOCK: &str = "run.lock";
@@ -453,7 +454,43 @@ fn report_command(options: &Options) -> i32 {
     }
 }
 
+pub struct Machine<'a, S, D> {
+    pub source_facts: SourceFacts,
+    pub destination_facts: DiskFacts,
+    pub source: &'a mut S,
+    pub destination: &'a mut D,
+}
+
 fn resume_command(options: &Options) -> i32 {
+    let source_facts = source_for(options);
+    let destination_facts = destination_for(options);
+    let mut source = MockDevice::new(
+        "source",
+        &source_facts.disk.serial,
+        source_facts.disk.capacity_bytes,
+        source_facts.disk.sector_size,
+    );
+    source.fill(0x9A);
+    let mut destination = MockDevice::new(
+        "destination",
+        &destination_facts.serial,
+        destination_facts.capacity_bytes,
+        destination_facts.sector_size,
+    );
+    let mut machine = Machine {
+        source_facts,
+        destination_facts,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    resume_with(options, &mut machine, None)
+}
+
+pub fn resume_with<S: BlockDevice, D: BlockDevice>(
+    options: &Options,
+    machine: &mut Machine<'_, S, D>,
+    boot: Option<&mut dyn BootWriter>,
+) -> i32 {
     let journal_path = match &options.journal {
         Some(value) => value,
         None => {
@@ -475,33 +512,11 @@ fn resume_command(options: &Options) -> i32 {
             return EXIT_USAGE;
         }
     };
-    let plan = match plan_for(options) {
-        Ok(plan) => plan,
-        Err(error) => {
-            eprintln!("refused: {error}");
-            return EXIT_REFUSED;
-        }
-    };
-    let destination_facts = destination_for(options);
-    if let Err(error) = check_destroy_confirmation(destroy, &destination_facts.serial) {
+    let destination_serial = machine.destination.info().serial.clone();
+    if let Err(error) = check_destroy_confirmation(destroy, &destination_serial) {
         eprintln!("resume {error}");
         return EXIT_REFUSED;
     }
-    let mut destination = MockDevice::new(
-        "destination",
-        &destination_facts.serial,
-        plan.destination_sectors * plan.sector_size as u64,
-        plan.sector_size,
-    );
-    resume_with(journal_path, serial, &mut destination, &plan)
-}
-
-pub fn resume_with<D: BlockDevice>(
-    journal_path: &str,
-    typed_serial: &str,
-    destination: &mut D,
-    plan: &LayoutPlan,
-) -> i32 {
     let text = match std::fs::read_to_string(journal_path) {
         Ok(value) => value,
         Err(error) => {
@@ -558,27 +573,106 @@ pub fn resume_with<D: BlockDevice>(
             return EXIT_ABORTED;
         }
     };
-    if !destination.info().serial.eq_ignore_ascii_case(typed_serial) {
+    if !destination_serial.eq_ignore_ascii_case(serial) {
         eprintln!(
-            "resume refused: typed serial {typed_serial} does not match destination {}",
-            destination.info().serial
+            "resume refused: typed serial {serial} does not match destination {destination_serial}"
         );
         return EXIT_REFUSED;
     }
-    match graft_engine::runner::resume_gate(&journal, destination, plan) {
-        Ok(phase) => {
-            println!("resume permitted from phase {}", phase.as_str());
-            EXIT_PASS
-        }
+    let earlier =
+        match graft_engine::runner::load_earlier_run(std::path::Path::new(journal_path), journal) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("resume refused: {error}");
+                return EXIT_REFUSED;
+            }
+        };
+    let request = Resume {
+        earlier: &earlier,
+        source_partitions: &machine.source_facts.partitions,
+    };
+    match graft_engine::runner::resume_check(
+        request,
+        machine.destination,
+        &machine.destination_facts.model,
+        graft_engine::CHUNK_BYTES,
+    ) {
+        Ok(phase) => println!("resuming a run interrupted in {}", phase.as_str()),
         Err(GraftError::JournalCorrupt(message)) => {
             eprintln!("journal unreadable: {message}");
-            EXIT_ABORTED
+            return EXIT_ABORTED;
         }
         Err(error) => {
             eprintln!("resume refused: {error}");
-            EXIT_REFUSED
+            return EXIT_REFUSED;
         }
     }
+    let root = lock_path
+        .parent()
+        .map_or_else(std::path::PathBuf::new, std::path::Path::to_path_buf);
+    if let Err(error) = refuse_evidence_on_target(
+        &root,
+        &machine.source_facts.disk,
+        &machine.destination_facts,
+    ) {
+        eprintln!("resume refused: {error}");
+        return EXIT_REFUSED;
+    }
+    let decision = evaluate(
+        &machine.source_facts,
+        &machine.destination_facts,
+        &Request {
+            source_index: machine.source_facts.disk.index,
+            destination_index: machine.destination_facts.index,
+            destination_serial_expected: serial.clone(),
+            evidence_on_source_or_destination: false,
+            run_lock_held: false,
+        },
+        Some(&earlier.plan),
+    );
+    if !decision.allowed {
+        print!("{}", decision.render_text());
+        eprintln!("resume refused: no device was written");
+        return EXIT_REFUSED;
+    }
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let store = match Evidence::create_new(&root, &run_id_at(started, std::process::id())) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("evidence directory unusable: {error}");
+            return EXIT_ABORTED;
+        }
+    };
+    let config = RunConfig {
+        run_id: store.run_id().to_string(),
+        typed_serial: serial.clone(),
+        confirm_destroy: destroy.clone(),
+        chunk_bytes: graft_engine::CHUNK_BYTES,
+        seed: seed_from(&options.seed),
+        evidence_dir: Some(root),
+        failpoint: None,
+        windows_build: machine.source_facts.windows_build,
+        destination_model: machine.destination_facts.model.clone(),
+    };
+    let cancel = CancelToken::new();
+    let outcome = resume(
+        request,
+        machine.source,
+        machine.destination,
+        &config,
+        Some(&cancel),
+        Some(&store),
+        boot,
+    );
+    end_run(
+        outcome,
+        Some(&store),
+        &machine.source_facts.disk,
+        &machine.destination_facts,
+        config.windows_build,
+    )
 }
 
 fn execute_run(options: &Options) -> i32 {
@@ -672,6 +766,7 @@ fn execute_run(options: &Options) -> i32 {
         evidence_dir,
         failpoint: None,
         windows_build: source_facts.windows_build,
+        destination_model: destination_facts.model.clone(),
     };
     let cancel = CancelToken::new();
     let outcome = run(
@@ -787,6 +882,7 @@ pub fn selfcheck() -> String {
             evidence_dir: None,
             failpoint: None,
             windows_build: source.windows_build,
+            destination_model: destination.model.clone(),
         };
         match run(
             &plan,
