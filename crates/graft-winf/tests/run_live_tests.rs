@@ -350,29 +350,27 @@ fn copy_and_read_back(destination_partitions: &str, name: &str) -> Vec<u8> {
     drop(writer_disk);
     reader.release().expect("release the snapshot");
 
-    let position = plan
+    drop(locks);
+    let number = plan
         .partitions
         .iter()
         .position(|partition| partition.kind == PartitionKind::Windows)
-        .expect("a Windows partition");
-    let start = plan.partitions[position].first_lba * SECTOR;
-    drop(locks);
+        .expect("a Windows partition")
+        + 1;
     let copied = free_letter();
-    let volume = destination
-        .facts()
-        .volumes
-        .into_iter()
-        .find(|volume| volume.offset_bytes == start)
-        .expect("the copied Windows volume");
-    let mounted = std::process::Command::new(system32("mountvol.exe"))
-        .args([format!("{copied}:"), volume.guid_path.clone()])
-        .status()
-        .expect("mountvol");
-    assert!(mounted.success(), "mountvol {copied}: {}", volume.guid_path);
+    let select = format!(
+        "select disk {}\nselect partition {number}\n",
+        destination.index
+    );
+    diskpart(
+        &format!("{select}remove all noerr\nassign letter={copied}\nexit\n"),
+        &format!("{name}_assign"),
+    );
     let found = std::fs::read(format!(r"{copied}:\{PAYLOAD}")).expect("read the copied payload");
-    let _ = std::process::Command::new(system32("mountvol.exe"))
-        .args([format!("{copied}:"), "/D".to_string()])
-        .status();
+    diskpart(
+        &format!("{select}remove letter={copied}\nexit\n"),
+        &format!("{name}_remove"),
+    );
     found
 }
 
