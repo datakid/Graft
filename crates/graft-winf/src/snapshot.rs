@@ -2,7 +2,7 @@ use crate::device::WinDisk;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::vss_abi::{
-    async_outcome, hresult_text, snapshot_volume_root, volume_device_path, writer_verdict,
+    async_outcome, hresult_text, snapshot_volume_name, volume_device_path, writer_verdict,
     AsyncOutcome, Hresult, IVssAsync, IVssBackupComponents, VssGuid, VssSnapshotProp,
     WriterVerdict, VSS_BT_COPY, VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
 };
@@ -431,36 +431,62 @@ impl Active {
         self.taken = false;
         self.components.delete_snapshots(self.set_id)
     }
+
+    fn finish(&mut self) -> Result<(), SnapshotError> {
+        if !self.taken {
+            return Ok(());
+        }
+        let complete = self
+            .components
+            .backup_complete()
+            .and_then(|operation| operation.wait(FINISH_STEP_TIMEOUT));
+        let deleted = self.delete();
+        complete.and(deleted)
+    }
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        let _ = self.delete();
+        let _ = self.finish();
     }
 }
 
 pub struct WinSnapshotProvider {
     active: Option<Active>,
     library: VssLibrary,
-    volume: String,
+    volumes: Vec<String>,
     _apartment: ComApartment,
 }
 
 impl WinSnapshotProvider {
-    pub fn new(volume: &str) -> Result<WinSnapshotProvider, WinError> {
-        let root = snapshot_volume_root(volume).ok_or_else(|| {
-            WinError::new(
+    pub fn new<S: AsRef<str>>(volumes: &[S]) -> Result<WinSnapshotProvider, WinError> {
+        if volumes.is_empty() {
+            return Err(WinError::new(
                 "AddToSnapshotSet",
                 ERROR_INVALID_NAME,
-                format!("{volume} is not a drive root such as S:\\"),
-            )
-        })?;
+                "no volume to snapshot",
+            ));
+        }
+        let mut names = Vec::with_capacity(volumes.len());
+        for volume in volumes {
+            let text = volume.as_ref();
+            let name = snapshot_volume_name(text).ok_or_else(|| {
+                WinError::new(
+                    "AddToSnapshotSet",
+                    ERROR_INVALID_NAME,
+                    format!(
+                        r"{text} is not a drive root such as S:\ or a volume path such as \\?\Volume{{GUID}}\"
+                    ),
+                )
+            })?;
+            names.push(name);
+        }
         let apartment = ComApartment::enter()?;
         let library = VssLibrary::load()?;
         Ok(WinSnapshotProvider {
             active: None,
             library,
-            volume: root,
+            volumes: names,
             _apartment: apartment,
         })
     }
@@ -497,14 +523,17 @@ impl WinSnapshotProvider {
         outcome
     }
 
-    fn build(&mut self, timeout: Duration) -> Result<String, SnapshotError> {
+    fn build(&mut self, timeout: Duration) -> Result<Vec<String>, SnapshotError> {
         let components = Components::create(&self.library)?;
         components.initialize()?;
         components.set_context()?;
         components.set_backup_state()?;
         components.gather_writer_metadata()?.wait(timeout)?;
         let set_id = components.start_snapshot_set()?;
-        let snapshot_id = components.add_to_snapshot_set(&self.volume)?;
+        let mut snapshot_ids = Vec::with_capacity(self.volumes.len());
+        for volume in &self.volumes {
+            snapshot_ids.push(components.add_to_snapshot_set(volume)?);
+        }
         let mut active = Active {
             components,
             set_id,
@@ -514,12 +543,30 @@ impl WinSnapshotProvider {
         active.taken = true;
         active.components.do_snapshot_set()?.wait(timeout)?;
         WinSnapshotProvider::check_writers(&active.components, timeout)?;
-        let device = active
-            .components
-            .snapshot_device(&self.library, snapshot_id)?;
+        let mut devices = Vec::with_capacity(snapshot_ids.len());
+        for snapshot_id in snapshot_ids {
+            devices.push(
+                active
+                    .components
+                    .snapshot_device(&self.library, snapshot_id)?,
+            );
+        }
         self.active = Some(active);
-        Ok(device)
+        Ok(devices)
     }
+}
+
+fn open_devices(
+    device_paths: &[String],
+    volumes: &[String],
+) -> Result<Vec<WinDisk>, SnapshotError> {
+    let mut devices = Vec::with_capacity(device_paths.len());
+    for (device_path, volume) in device_paths.iter().zip(volumes) {
+        let volume_device = volume_device_path(volume)
+            .ok_or_else(|| create_failed("the volume name has no device path"))?;
+        devices.push(WinDisk::open_snapshot(device_path, &volume_device).map_err(create_failed)?);
+    }
+    Ok(devices)
 }
 
 impl SnapshotProvider for WinSnapshotProvider {
@@ -529,18 +576,16 @@ impl SnapshotProvider for WinSnapshotProvider {
         if self.active.is_some() {
             return Err(create_failed("a snapshot of this provider is still held"));
         }
-        let device_path = self.build(timeout)?;
+        let device_paths = self.build(timeout)?;
         let id = match &self.active {
             Some(active) => active.set_id.to_braced(),
             None => return Err(create_failed("snapshot set was not recorded")),
         };
-        let volume_device = volume_device_path(&self.volume)
-            .ok_or_else(|| create_failed("the volume root is not a drive root"))?;
-        match WinDisk::open_snapshot(&device_path, &volume_device) {
-            Ok(device) => Ok(SnapshotSet { id, device }),
+        match open_devices(&device_paths, &self.volumes) {
+            Ok(devices) => Ok(SnapshotSet { id, devices }),
             Err(error) => {
                 self.active = None;
-                Err(create_failed(error))
+                Err(error)
             }
         }
     }
@@ -554,13 +599,8 @@ impl SnapshotProvider for WinSnapshotProvider {
             self.active = Some(active);
             return Err(SnapshotError::ReleaseFailed(message));
         }
-        let complete = active
-            .components
-            .backup_complete()
-            .and_then(|operation| operation.wait(FINISH_STEP_TIMEOUT));
-        let deleted = active.delete();
-        complete
-            .and(deleted)
+        active
+            .finish()
             .map_err(|error| SnapshotError::ReleaseFailed(error.to_string()))
     }
 }

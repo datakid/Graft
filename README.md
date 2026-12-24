@@ -73,16 +73,15 @@ docs/
   ARCHITECTURE.md         phase machine, resume rules, error model
   ENVIRONMENT.md          three tiers, hardware bill of materials, forbidden shortcuts
   LIMITS.md               shipped inside every artifact
-  WINF-CONTRACT.md        the Windows device layer interface, unimplemented
+  WINF-CONTRACT.md        the Windows device layer interface
   STATUS.md               what actually exists
 crates/
   graft-core/             pure logic: GPT, MBR, FAT32, layout, policy, journal, manifest
   graft-engine/           phase machine, guarded writer, copy, verify, evidence, mock devices
   graft-cli/              command surface, exit codes, self check
+  graft-winf/             Windows devices, snapshots, boot writer
 index.html, css/, js/     the specification website
 ```
-
-`graft-winf` is deliberately absent. See "Why the Windows layer is missing" below.
 
 ---
 
@@ -97,17 +96,19 @@ cargo test --workspace
 cargo run -p graft-cli -- selfcheck
 ```
 
-Expect failures on the first attempt. Nothing in this repository has been compiled.
+The live Windows tests need `--features live-vhd`, an elevated shell and `scripts/winf-live-setup.ps1`.
+Run them only on a disposable machine.
 
 ### The CLI, as designed
 
 ```
 graft probe
 graft plan    --source 0 --destination 1
-graft run     --source 0 --destination 1 --confirm-serial <destination serial> --evidence <dir>
-graft resume  --journal <file> --confirm-serial <serial>
-graft verify  --evidence <dir>
-graft report  --evidence <dir>
+graft run     --source 0 --destination 1 --confirm-serial <destination serial> \
+              --confirm-destroy "ERASE <destination serial>" --evidence <dir>
+graft resume  --journal <file> --confirm-serial <serial> --confirm-destroy "ERASE <serial>"
+graft verify  --evidence <run dir>
+graft report  --evidence <run dir>
 graft selfcheck
 ```
 

@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E24, E26, E25, E27, E22, E23, E28, E8, in that order. E21 is DONE.
+NOW: E29, E23, E28, E8, in that order. E21, E22 and E24 to E27 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -42,6 +42,7 @@ NOW: E24, E26, E25, E27, E22, E23, E28, E8, in that order. E21 is DONE.
 | E26 | SWARM-PLAN D-31. `RUN_ID` is the constant `cli-run`, so a second run overwrites the first one's evidence, and `resume` locks a different file than `run`. | two runs leave two directories, `resume` is refused while a run lock is held |
 | E27 | Write requirements FR-W-01 to FR-W-08: no `t_`, `m_` or `w_` test carries these ids. Add `m_write_01` to `m_write_08` through `run` on mock devices, and fix what they find. FR-W-02 is not implemented, SWARM-PLAN D-32. FR-W-05 fixes the order protective MBR, primary GPT, payloads, backup GPT: check it against the recorded write offsets. `m_write_03` and `m_write_04` belong to E8, the guard and the locks live in `graft-winf`. | each new test fails under a mutation |
 | E28 | CORE's K23 audit, the CLI part. FR-C-02: a plan error no longer returns before `evaluate`, every refusal is printed. FR-C-06: D-35. FR-P-06: D-33, the Windows half is `os_random` from W18. FR-P-08: `run` prints the plan text before the first write. FR-R-01: D-34. FR-U-01: D-36, `verify` is not `report`. Also a test for the unknown command exit code, the one mutant that survived my E21 sample. After E28, E8 also needs `K24 merged`. | one test per requirement through `execute`, each fails on the old code |
+| E29 | (1) SWARM-PLAN D-41 in `runner.rs`. (2) SWARM-PLAN D-42: zero the backup GPT range before the primary is written, for 512 and 4096 byte sectors. E23 must not redo it when it resumes past PartitionTable. `m_write_05` changes because D-42 adds a write, class B. | a mismatch leaves a `MockBootWriter` with no calls, a destination holding an old backup GPT has none after a run stopped in Copy |
 
 ## STANDBY
 

@@ -143,6 +143,15 @@ pub enum TargetAction {
     CreateEmpty,
 }
 
+impl TargetAction {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TargetAction::Copy => "copy",
+            TargetAction::CreateEmpty => "create",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TargetPartition {
     pub source_index: u32,
@@ -170,6 +179,26 @@ impl TargetPartition {
 
     pub fn byte_len(&self, sector_size: u32) -> u64 {
         self.sector_len() * sector_size as u64
+    }
+}
+
+pub const LONG_COPY_BYTES: u64 = 100 << 30;
+pub const VERY_LONG_COPY_BYTES: u64 = 500 << 30;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DurationClass {
+    Short,
+    Long,
+    VeryLong,
+}
+
+impl DurationClass {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DurationClass::Short => "short",
+            DurationClass::Long => "long",
+            DurationClass::VeryLong => "very long",
+        }
     }
 }
 
@@ -212,6 +241,23 @@ impl LayoutPlan {
             .sum()
     }
 
+    pub fn duration_class(&self) -> DurationClass {
+        let bytes = self.total_copy_bytes();
+        if bytes < LONG_COPY_BYTES {
+            DurationClass::Short
+        } else if bytes < VERY_LONG_COPY_BYTES {
+            DurationClass::Long
+        } else {
+            DurationClass::VeryLong
+        }
+    }
+
+    pub fn free_space_delta_bytes(&self) -> u64 {
+        self.destination_sectors
+            .saturating_mul(u64::from(self.sector_size))
+            .saturating_sub(self.required_extent_bytes)
+    }
+
     pub fn render_text(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!("destination disk GUID  {}\n", self.disk_guid));
@@ -224,6 +270,14 @@ impl LayoutPlan {
             self.destination_sectors
         ));
         out.push_str(&format!(
+            "source last used LBA  {}\n",
+            self.source_last_used_lba
+        ));
+        out.push_str(&format!(
+            "required extent bytes {}\n",
+            self.required_extent_bytes
+        ));
+        out.push_str(&format!(
             "first usable LBA      {}\n",
             self.first_usable_lba
         ));
@@ -233,8 +287,16 @@ impl LayoutPlan {
             self.total_copy_bytes()
         ));
         out.push_str(&format!(
+            "duration class        {}\n",
+            self.duration_class().as_str()
+        ));
+        out.push_str(&format!(
             "trailing free bytes   {}\n",
             self.trailing_free_bytes
+        ));
+        out.push_str(&format!(
+            "free space delta      {}\n",
+            self.free_space_delta_bytes()
         ));
         out.push('\n');
         out.push_str("  idx  kind     type GUID                             first LBA     last LBA        bytes\n");
@@ -248,6 +310,24 @@ impl LayoutPlan {
                 partition.first_lba,
                 partition.last_lba,
                 partition.byte_len(self.sector_size)
+            ));
+            out.push_str(&format!(
+                "       unique GUID  {}\n",
+                partition.new_unique_guid
+            ));
+            out.push_str(&format!(
+                "       source LBA   {} to {}\n",
+                partition.source_first_lba, partition.source_last_lba
+            ));
+            out.push_str(&format!("       attributes   {}\n", partition.attributes));
+            out.push_str(&format!(
+                "       name         \"{}\"\n",
+                escape(&partition.name)
+            ));
+            out.push_str(&format!(
+                "       action       {}, {} bytes\n",
+                partition.action.as_str(),
+                partition.copy_bytes
             ));
         }
         out
@@ -270,10 +350,7 @@ impl LayoutPlan {
                     partition.last_lba,
                     partition.attributes,
                     escape(&partition.name),
-                    match partition.action {
-                        TargetAction::Copy => "copy",
-                        TargetAction::CreateEmpty => "create",
-                    },
+                    partition.action.as_str(),
                     partition.copy_bytes
                 )
             })
@@ -519,8 +596,23 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
     }
     let mut ordered = source.partitions.clone();
     ordered.sort_by_key(|partition| partition.first_lba);
+    let sector_size = source.disk.sector_size;
+    let bounds = matches!(sector_size, 512 | 4096).then(|| {
+        let reserved = gpt_reserved_sectors(sector_size);
+        let sectors = source.disk.capacity_bytes / u64::from(sector_size);
+        (reserved, sectors.saturating_sub(reserved))
+    });
     let mut previous: Option<&SourcePartition> = None;
     for partition in &ordered {
+        if let Some((reserved, last_usable)) = bounds {
+            if partition.first_lba < reserved || partition.last_lba > last_usable {
+                return Err(PlanError::OutOfBounds {
+                    partition: partition.index,
+                    last_lba: partition.last_lba,
+                    last_usable,
+                });
+            }
+        }
         if partition.sector_len() == 0 {
             return Err(PlanError::EmptyPartition {
                 index: partition.index,
@@ -531,6 +623,12 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
                 return Err(PlanError::PartitionsOverlap {
                     first: prior.index,
                     second: partition.index,
+                });
+            }
+            if partition.index <= prior.index {
+                return Err(PlanError::PartitionsUnordered {
+                    previous: prior.index,
+                    current: partition.index,
                 });
             }
         }

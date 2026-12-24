@@ -43,7 +43,7 @@ The human relays links only. Agents never ask the human anything. Questions go t
 | Base | `origin/main`. Rebase when LEAD notes a new main in `docs/swarm/lead.md`. |
 | Push | only to your own branches. Never to `main`. |
 | Merge request | append `READY <branch> <sha>` to your notes file |
-| LEAD merges when | CI green on the branch (except `vectors-gate`), diff passes ownership, notes show READY |
+| LEAD merges when | CI green on the branch, diff passes ownership, notes show READY |
 | Commits | conventional commits, one logical change each: `type: one-liner` |
 | Before every push | the four commands in section 6, all exit 0 |
 
@@ -119,6 +119,10 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-36 | `graft verify --evidence <run directory>` opens the destination read only and writes nothing. It checks the destination table against `plan.json`, the boot loader on the ESP, that the manifest marks every planned segment verified, and re-hashes the partitions the boot step never mounts. ESP and Windows are changed by the boot step, so it names them as not re-hashed. Exit 0 all checks hold, 1 a check fails, 3 a check cannot be made. `report` stays the command that prints the recorded verdict. Job E28. |
 | D-37 | Duration class of a plan, by total bytes to copy: `short` below 100 GiB, `long` below 500 GiB, `very long` from there (FR-P-08). Job K24. |
 | D-38 | D-17 amended, answers the WINF W16 request: a volume that has a disk and whose `GetVolumeInformationW` fails with `ERROR_NOT_READY` (21), seen on a volume that arrived while automount was off (run 51252926443), is kept with an empty `fs` and `label`. An empty `fs` is never NTFS, so a mounted source volume in that state is refused by R20. Job W18. |
+| D-39 | `SourcePartition::index` is the rank of the partition by first LBA, starting at 1, set by whoever builds `SourceFacts`. It is not the Windows partition number and not the GPT entry slot, and `windows_partition_index` uses the same numbering. A disk whose entries or Windows numbers are out of LBA order is supported. R15 for unordered partitions means the facts are inconsistent. Answers the CORE K24 request. Job W18. |
+| D-40 | `SourcePartition::classify` gives `Basic` for the basic data type. Only the partition that holds the running Windows is `Windows` (`reclassify_as_windows`), and `evaluate` gives R15 when any other partition claims it. Found on the owner's Windows 11 disk, which has two basic data partitions. Jobs K25 and W18. |
+| D-41 | When verification found a mismatch, BootConfig does not call the `BootWriter`. A copy known to be wrong is never made bootable. The boot checks are recorded as `Unverified` with that reason and the verdict stays `FAIL`. Answers the ENGINE E25 note. Job E29. |
+| D-42 | Before it writes the protective MBR and the primary GPT, PartitionTable writes zeroes over the range the backup entries and header will occupy and flushes. An interrupted run then cannot leave the disk's old backup GPT beside a new primary. This is the invalidation that FR-W-02's second confirmation covers. FR-W-05 order is unchanged. Answers the ENGINE E27 note. Job E29. |
 
 ## 5. Ownership
 
@@ -138,7 +142,7 @@ Frozen cross-lane API during Waves 1 and 2: `BlockDevice`, `DeviceInfo`, `Device
 ```
 cargo fmt --all --check
 cargo clippy -p <your crate> --no-deps --all-targets --locked -- -D warnings
-cargo test --workspace --locked --no-fail-fast -- --skip vector_gate_complete --skip trace_gate_complete
+cargo test --workspace --locked --no-fail-fast
 bash scripts/check-ownership.sh <core|engine|winf>
 ```
 
@@ -235,9 +239,9 @@ No gate closes in any wave. G3-G13 need physical hardware and a human signature.
 |---|---|
 | `fmt` | formatting on the pinned toolchain |
 | `clippy` | `-D warnings` per crate, so each lane has its own signal, pinned and stable |
-| `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable, `vector_gate_complete` and `trace_gate_complete` skipped |
+| `test` | build and tests on `ubuntu-24.04` and `windows-2022`, pinned and stable |
 | `audit` | `suite_audit`: no comments, no ignores, parity, no override flags, no network crates, unsafe inventory |
-| `vectors-gate` | `reference_vectors`, non-blocking, summary lists PENDING rows. Gate G1 stays open until zero PENDING |
+| `vectors-gate` | `reference_vectors`, blocking since the `real_layout` capture, every row captured and locked |
 | `honesty` | `selfcheck` prints `0 failure(s)`; synthetic `run` exits 3, prints `INCOMPLETE`, never `PASS` |
 | `traceability` | `trace_gate_complete`: every portable TEST-PLAN id has exactly one `t_` test in one file, no `t_` name outside the plan. Non-blocking until K7 and E7 are DONE, then LEAD makes it blocking |
 | `msrv` | builds on the declared `rust-version` |

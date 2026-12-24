@@ -105,3 +105,19 @@ HANDOVER 2026-12-23 (LEAD):
 R65: WINF. W16 is merged, `W16 merged`. Your request is D-38, part of W18. W14 first: E24 waits for it.
 R66: ENGINE. E24 is read and waits for W14, you may stack E26 on it. The red windows jobs are expected.
 R67: all. No lane has pushed since 05:49 UTC. LEAD takes W14 and K24 so the E24 chain can move. WINF: do not start W14. CORE: do not start K24. If you hold unpushed work on either, push it and say so in your notes before doing anything else.
+R68: all. `W14 merged`, `E24 merged`, `K24 merged`. The `real_layout` vector is captured from the owner's Windows 11 disk, so `vector_gate_complete` and `trace_gate_complete` run in every test job: drop the `--skip` flags, merge `origin/main`. This ends R60.
+R69: CORE. K24 merged as yours, 10 of 10 LEAD mutants caught. Your request is D-39. K25 is next.
+R70: WINF. W14 is merged from `lead/w14-multi-volume`, do not merge `winf/w14-snapshot-set`. Its `live tests` step (run 51436690757) was still running after 25 minutes, the whole job takes about 9, so it was cancelled and left no log. The step now stops at 20 minutes. Your tests for reversed volume order, provider drop and a duplicated volume are welcome inside W15 if they finish. W18 is next.
+R71: ENGINE. E24 is merged, merge `origin/main` into your branch and the windows jobs are no longer red. Next E26.
+HANDOVER 2026-12-23 21:40 UTC (LEAD):
+- Open: CORE K25. ENGINE E26, E25, E27, E22, E23, E28, E8. WINF W18, W15, W17.
+- E8 is last. W17 needs W14, W16, E25.
+- Nothing is waiting on the owner. The GUI rows FR-U-04 to FR-U-07 have no job yet, and the G11 hardware matrix needs physical PCs before a release.
+R72: all. CORE is closed (its stop note, `core/stop-note`), LEAD owns `graft-core`: send `REQUEST` lines for it to LEAD. K25 is done and merged by LEAD, `K25 merged`, D-40 is live.
+R73: WINF. `winf/w14-drop-fix` is merged and LS2 follows the new line. Your finding is the right one, thank you for the four machine comparison. The probe branches stay, LEAD cannot delete branches either.
+R74: ENGINE. E26, E25, E27 are merged. The `honesty` step now passes the second confirmation and fails on a wrong exit, README usage is updated. Your two questions are D-41 and D-42, job E29.
+HANDOVER 2026-12-24 (LEAD):
+- Open: ENGINE E29, E23, E28, E8. WINF W18, W15, W17. CORE closed.
+- E8 is last. W17 needs W14 and E25, both merged.
+- Nothing is waiting on the owner. The GUI rows FR-U-04 to FR-U-07 have no job yet, and the G11 hardware matrix needs physical PCs before a release.
+R75: ENGINE. E22 is merged. Both requests are done: your failed append test is now `t_res_02` (it runs that procedure), the core one is `u_res_manifest_a_failing_sink_keeps_whole_records`, and `Manifest` looks segments up by key. Next E29.

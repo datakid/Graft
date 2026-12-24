@@ -11,13 +11,14 @@ use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::policy::{evaluate, Decision, Request};
 use graft_engine::device::{BlockDevice, CancelToken};
-use graft_engine::evidence::Evidence;
+use graft_engine::evidence::{run_id_at, Evidence};
+use graft_engine::guarded::check_destroy_confirmation;
 use graft_engine::mock::MockDevice;
 use graft_engine::run;
 use graft_engine::runner::{environment_text, write_full_environment, RunConfig, RunReport};
 use std::collections::BTreeMap;
 
-pub const RUN_ID: &str = "cli-run";
+pub const RUN_LOCK: &str = "run.lock";
 
 pub const EXIT_PASS: i32 = 0;
 pub const EXIT_FAIL: i32 = 1;
@@ -34,10 +35,11 @@ GRAFT - migrate an installed Windows 11 system to another physical disk.
 usage:
   graft probe
   graft plan   [--source <n>] [--destination <n>] [--seed <text>]
-  graft run    [--source <n>] [--destination <n>] --confirm-serial <serial> [--evidence <dir>]
-  graft resume --journal <file> --confirm-serial <serial>
-  graft verify --evidence <dir>
-  graft report --evidence <dir>
+  graft run    [--source <n>] [--destination <n>] --confirm-serial <serial>
+               --confirm-destroy \"ERASE <serial>\" [--evidence <dir>]
+  graft resume --journal <file> --confirm-serial <serial> --confirm-destroy \"ERASE <serial>\"
+  graft verify --evidence <run dir>
+  graft report --evidence <run dir>
   graft selfcheck
 
 exit codes:
@@ -55,6 +57,7 @@ pub struct Options {
     pub source: Option<u32>,
     pub destination: Option<u32>,
     pub confirm_serial: Option<String>,
+    pub confirm_destroy: Option<String>,
     pub evidence: Option<String>,
     pub journal: Option<String>,
     pub seed: Option<String>,
@@ -83,6 +86,7 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
         source: None,
         destination: None,
         confirm_serial: None,
+        confirm_destroy: None,
         evidence: None,
         journal: None,
         seed: None,
@@ -91,8 +95,8 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
     while index < args.len() {
         let flag = args[index].clone();
         let value = match flag.as_str() {
-            "--source" | "--destination" | "--confirm-serial" | "--evidence" | "--journal"
-            | "--seed" => match args.get(index + 1) {
+            "--source" | "--destination" | "--confirm-serial" | "--confirm-destroy"
+            | "--evidence" | "--journal" | "--seed" => match args.get(index + 1) {
                 Some(found) => found.clone(),
                 None => return Err(ParseError::new(format!("{flag} requires a value"))),
             },
@@ -114,6 +118,10 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
             }
             "--confirm-serial" => {
                 options.confirm_serial = Some(value);
+                index += 2;
+            }
+            "--confirm-destroy" => {
+                options.confirm_destroy = Some(value);
                 index += 2;
             }
             "--evidence" => {
@@ -304,11 +312,20 @@ fn request_for(options: &Options) -> Request {
 }
 
 pub fn run_lock_path(options: &Options) -> Option<std::path::PathBuf> {
-    options.evidence.as_ref().map(|directory| {
-        std::path::Path::new(directory)
-            .join(RUN_ID)
-            .join("run.lock")
-    })
+    options
+        .evidence
+        .as_ref()
+        .map(|directory| std::path::Path::new(directory).join(RUN_LOCK))
+}
+
+pub fn resume_lock_path(journal: &std::path::Path) -> std::path::PathBuf {
+    let journal = std::fs::canonicalize(journal).unwrap_or_else(|_| journal.to_path_buf());
+    journal
+        .ancestors()
+        .take(3)
+        .last()
+        .unwrap_or(&journal)
+        .join(RUN_LOCK)
 }
 
 fn run_lock_is_held(options: &Options) -> bool {
@@ -451,6 +468,13 @@ fn resume_command(options: &Options) -> i32 {
             return EXIT_USAGE;
         }
     };
+    let destroy = match &options.confirm_destroy {
+        Some(value) => value,
+        None => {
+            eprintln!("--confirm-destroy \"ERASE <serial>\" is required");
+            return EXIT_USAGE;
+        }
+    };
     let plan = match plan_for(options) {
         Ok(plan) => plan,
         Err(error) => {
@@ -459,6 +483,10 @@ fn resume_command(options: &Options) -> i32 {
         }
     };
     let destination_facts = destination_for(options);
+    if let Err(error) = check_destroy_confirmation(destroy, &destination_facts.serial) {
+        eprintln!("resume {error}");
+        return EXIT_REFUSED;
+    }
     let mut destination = MockDevice::new(
         "destination",
         &destination_facts.serial,
@@ -518,9 +546,8 @@ pub fn resume_with<D: BlockDevice>(
             }
         };
     }
-    let _run_lock = match platform::acquire_run_lock(
-        &std::path::Path::new(journal_path).with_file_name("run.lock"),
-    ) {
+    let lock_path = resume_lock_path(std::path::Path::new(journal_path));
+    let _run_lock = match platform::acquire_run_lock(&lock_path) {
         Ok(lock) => lock,
         Err(GraftError::Refused(reasons)) => {
             eprintln!("resume refused: {}", reasons.join("; "));
@@ -583,6 +610,11 @@ fn execute_run(options: &Options) -> i32 {
         eprintln!("refused: no device was written");
         return EXIT_REFUSED;
     }
+    let destroy = options.confirm_destroy.clone().unwrap_or_default();
+    if let Err(error) = check_destroy_confirmation(&destroy, &destination_facts.serial) {
+        eprintln!("{error}");
+        return EXIT_REFUSED;
+    }
     let sector = plan.sector_size;
     let source_capacity = (plan.source_last_used_lba + 1) * sector as u64;
     let destination_capacity = plan.destination_sectors * sector as u64;
@@ -594,17 +626,33 @@ fn execute_run(options: &Options) -> i32 {
         sector,
     );
     source.fill(0x9A);
-    let config = RunConfig {
-        run_id: RUN_ID.to_string(),
-        typed_serial: serial,
-        chunk_bytes: graft_engine::CHUNK_BYTES,
-        seed,
-        evidence_dir: options.evidence.clone().map(std::path::PathBuf::from),
-        failpoint: None,
-        windows_build: source_facts.windows_build,
+    let _run_lock = match run_lock_path(options) {
+        Some(path) => {
+            if let Some(Err(error)) = path.parent().map(std::fs::create_dir_all) {
+                eprintln!("evidence directory unusable: {error}");
+                return EXIT_ABORTED;
+            }
+            match platform::acquire_run_lock(&path) {
+                Ok(lock) => Some(lock),
+                Err(GraftError::Refused(reasons)) => {
+                    eprintln!("refused: {}", reasons.join("; "));
+                    return EXIT_REFUSED;
+                }
+                Err(error) => {
+                    eprintln!("run lock unusable: {error}");
+                    return EXIT_ABORTED;
+                }
+            }
+        }
+        None => None,
     };
-    let store = match &config.evidence_dir {
-        Some(root) => match Evidence::create(root, &config.run_id) {
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    let run_id = run_id_at(started, std::process::id());
+    let evidence_dir = options.evidence.as_ref().map(std::path::PathBuf::from);
+    let store = match &evidence_dir {
+        Some(root) => match Evidence::create_new(root, &run_id) {
             Ok(value) => Some(value),
             Err(error) => {
                 eprintln!("evidence directory unusable: {error}");
@@ -613,38 +661,51 @@ fn execute_run(options: &Options) -> i32 {
         },
         None => None,
     };
-    let _run_lock = match run_lock_path(options) {
-        Some(path) => match platform::acquire_run_lock(&path) {
-            Ok(lock) => Some(lock),
-            Err(GraftError::Refused(reasons)) => {
-                eprintln!("refused: {}", reasons.join("; "));
-                return EXIT_REFUSED;
-            }
-            Err(error) => {
-                eprintln!("run lock unusable: {error}");
-                return EXIT_ABORTED;
-            }
-        },
-        None => None,
+    let config = RunConfig {
+        run_id: store
+            .as_ref()
+            .map_or(run_id, |store| store.run_id().to_string()),
+        typed_serial: serial,
+        confirm_destroy: destroy,
+        chunk_bytes: graft_engine::CHUNK_BYTES,
+        seed,
+        evidence_dir,
+        failpoint: None,
+        windows_build: source_facts.windows_build,
     };
     let cancel = CancelToken::new();
-    match run(
+    let outcome = run(
         &plan,
         &mut source,
         &mut destination,
         &config,
         Some(&cancel),
         store.as_ref(),
-    ) {
-        Ok(report) => finish_run(
-            &report,
-            store.as_ref(),
-            &source_facts.disk,
-            &destination_facts,
-            config.windows_build,
-        ),
+        None,
+    );
+    end_run(
+        outcome,
+        store.as_ref(),
+        &source_facts.disk,
+        &destination_facts,
+        config.windows_build,
+    )
+}
+
+pub fn end_run(
+    outcome: Result<RunReport, GraftError>,
+    store: Option<&Evidence>,
+    source: &DiskFacts,
+    destination: &DiskFacts,
+    windows_build: u32,
+) -> i32 {
+    match outcome {
+        Ok(report) => finish_run(&report, store, source, destination, windows_build),
         Err(error) => {
             eprintln!("aborted: {error}");
+            if let Some(store) = store {
+                eprintln!("evidence {}", store.root().display());
+            }
             EXIT_ABORTED
         }
     }
@@ -720,6 +781,7 @@ pub fn selfcheck() -> String {
         let config = RunConfig {
             run_id: "selfcheck".to_string(),
             typed_serial: destination.serial.clone(),
+            confirm_destroy: format!("ERASE {}", destination.serial),
             chunk_bytes: graft_engine::CHUNK_BYTES,
             seed,
             evidence_dir: None,
@@ -731,6 +793,7 @@ pub fn selfcheck() -> String {
             &mut mock_source,
             &mut mock_destination,
             &config,
+            None,
             None,
             None,
         ) {

@@ -387,7 +387,7 @@ pub fn evaluate(
         findings.push(Finding::new(Code::R14));
     }
 
-    if crate::layout::validate_source(source).is_err() {
+    if crate::layout::validate_source(source).is_err() || source.has_stray_windows_partition() {
         findings.push(Finding::new(Code::R15));
     }
 

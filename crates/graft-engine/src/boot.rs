@@ -37,16 +37,34 @@ pub trait BootWriter {
     fn read_back(&mut self) -> Result<BootReadBack, BootError>;
 }
 
+fn boot_failure(error: &BootError) -> (BootCheck, String) {
+    let check = match error {
+        BootError::StoreUnreadable(_) => BootCheck::Unverified,
+        BootError::StoreMissing(_) | BootError::Install(_) => BootCheck::Failed,
+    };
+    (check, error.to_string())
+}
+
+pub fn boot_checks_from_writer(
+    writer: &mut dyn BootWriter,
+    plan: &LayoutPlan,
+) -> Vec<(BootCheck, String)> {
+    let installed = writer
+        .install_boot_files(plan)
+        .and_then(|()| writer.ensure_fallback_loader(plan));
+    match installed {
+        Ok(()) => boot_checks_from_read_back(plan, writer.read_back()),
+        Err(error) => vec![boot_failure(&error)],
+    }
+}
+
 pub fn boot_checks_from_read_back(
     plan: &LayoutPlan,
     read_back: Result<BootReadBack, BootError>,
 ) -> Vec<(BootCheck, String)> {
     let read_back = match read_back {
         Ok(read_back) => read_back,
-        Err(error @ BootError::StoreMissing(_)) => {
-            return vec![(BootCheck::Failed, error.to_string())];
-        }
-        Err(error) => return vec![(BootCheck::Unverified, error.to_string())],
+        Err(error) => return vec![boot_failure(&error)],
     };
 
     let mut checks = Vec::new();

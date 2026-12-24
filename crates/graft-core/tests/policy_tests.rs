@@ -1358,12 +1358,12 @@ fn u_pol_partition_classification_and_labels() {
         (ESP_TYPE, PartitionKind::Esp, "ESP"),
         (MSR_TYPE, PartitionKind::Msr, "MSR"),
         (WINRE_TYPE, PartitionKind::WinRe, "WinRE"),
-        (BASIC_DATA_TYPE, PartitionKind::Windows, "Windows"),
+        (BASIC_DATA_TYPE, PartitionKind::Basic, "Basic"),
     ] {
         assert_eq!(SourcePartition::classify(&guid), kind);
         assert_eq!(kind.as_str(), label);
     }
-    assert_eq!(PartitionKind::Basic.as_str(), "Basic");
+    assert_eq!(PartitionKind::Windows.as_str(), "Windows");
     assert_eq!(PartitionKind::LdmMeta.as_str(), "LDM");
     assert_eq!(PartitionKind::Other.as_str(), "Other");
 }
@@ -1489,4 +1489,31 @@ fn u_pol_mounted_refusal_reports_the_volume_filesystem() {
     let decision = decision_for(&source, &base_disk(1, 512));
     assert_eq!(only_code(&decision), Code::R20);
     assert_eq!(decision.findings[0].detail, "partition 3 reports FAT32");
+}
+
+#[test]
+fn u_pol_unordered_or_oversized_source_table_refuses() {
+    let destination = base_disk(1, 512);
+    let mut unordered = base_source();
+    unordered.partitions[2].index = 0;
+    let mut oversized = base_source();
+    let last = oversized.partitions.len() - 1;
+    oversized.partitions[last].last_lba = oversized.disk.capacity_bytes / 512;
+    for source in [unordered, oversized] {
+        let decision = decision_for(&source, &destination);
+        assert!(decision.codes().contains(&Code::R15));
+        assert!(!decision.allowed);
+    }
+}
+
+#[test]
+fn u_pol_only_the_running_windows_may_claim_the_windows_kind() {
+    let mut source = base_source();
+    source.partitions[3].kind = PartitionKind::Basic;
+    assert!(!source.has_stray_windows_partition());
+    source.partitions[3].kind = PartitionKind::Windows;
+    source.partitions[3].fs = "NTFS".to_string();
+    assert!(source.has_stray_windows_partition());
+    let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(only_code(&decision), Code::R15);
 }

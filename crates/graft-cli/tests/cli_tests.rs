@@ -170,6 +170,10 @@ fn demo_serial() -> String {
     graft_cli::destination_for(&parse(&args(&["resume"])).unwrap()).serial
 }
 
+fn erase_demo() -> String {
+    format!("ERASE {}", demo_serial())
+}
+
 fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
     let options = parse(&args(&["resume"])).unwrap();
     let plan = graft_cli::plan_for(&options).unwrap();
@@ -195,6 +199,7 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
     let config = RunConfig {
         run_id: "run-c".to_string(),
         typed_serial: demo_serial(),
+        confirm_destroy: erase_demo(),
         chunk_bytes: 1024 * 1024,
         seed: seed_from(&options.seed),
         evidence_dir: None,
@@ -207,7 +212,8 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         &mut destination,
         &config,
         None,
-        Some(&store)
+        Some(&store),
+        None
     )
     .is_err());
     Interrupted {
@@ -438,6 +444,8 @@ fn u_cli_resume_command_on_blank_demo_destination_is_refused() {
         &state.journal_path,
         "--confirm-serial",
         &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
     ]))
     .unwrap();
     assert_eq!(execute(&options), EXIT_REFUSED);
@@ -589,8 +597,23 @@ fn lock_scratch(tag: &str) -> std::path::PathBuf {
     let directory =
         std::env::temp_dir().join(format!("graft-cli-lock-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir_all(directory.join("cli-run")).unwrap();
+    std::fs::create_dir_all(&directory).unwrap();
     directory
+}
+
+fn run_directories(evidence: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found: Vec<_> = std::fs::read_dir(evidence)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("run-")
+        })
+        .collect();
+    found.sort();
+    found
 }
 
 #[cfg(unix)]
@@ -599,6 +622,8 @@ fn run_options(directory: &std::path::Path) -> graft_cli::Options {
         "run",
         "--confirm-serial",
         &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
         "--evidence",
         directory.to_str().unwrap(),
     ]))
@@ -609,13 +634,15 @@ fn run_options(directory: &std::path::Path) -> graft_cli::Options {
 #[test]
 fn u_cli_run_takes_the_lock_and_releases_it() {
     let directory = lock_scratch("takes");
-    let lock_path = directory.join("cli-run").join("run.lock");
+    let lock_path = directory.join("run.lock");
     let options = run_options(&directory);
     let worker = std::thread::spawn(move || execute(&options));
     let mut observed = None;
-    let journal_path = directory.join("cli-run").join("journal.tsv");
     while !worker.is_finished() {
-        let journal = std::fs::read_to_string(&journal_path).unwrap_or_default();
+        let journal = run_directories(&directory)
+            .first()
+            .and_then(|run| std::fs::read_to_string(run.join("journal.tsv")).ok())
+            .unwrap_or_default();
         if journal.contains("Copy") {
             observed = Some(std::fs::read_to_string(&lock_path));
             break;
@@ -633,7 +660,7 @@ fn u_cli_run_takes_the_lock_and_releases_it() {
     assert_ne!(code, graft_cli::EXIT_USAGE);
     assert_ne!(code, EXIT_REFUSED);
     assert!(!lock_path.exists(), "lock not released after the run");
-    assert!(directory.join("cli-run").join("journal.tsv").exists());
+    assert!(run_directories(&directory)[0].join("journal.tsv").exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -641,14 +668,14 @@ fn u_cli_run_takes_the_lock_and_releases_it() {
 #[test]
 fn u_cli_run_refuses_when_the_lock_is_held() {
     let directory = lock_scratch("held");
-    let lock_path = directory.join("cli-run").join("run.lock");
+    let lock_path = directory.join("run.lock");
     let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
     let before = std::fs::read_to_string(&lock_path).unwrap();
     let options = run_options(&directory);
     assert!(decide(&options).has(graft_core::policy::Code::R19));
     assert_eq!(execute(&options), EXIT_REFUSED);
     assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), before);
-    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    assert!(run_directories(&directory).is_empty());
     drop(held);
     assert!(!lock_path.exists());
     let _ = std::fs::remove_dir_all(&directory);
@@ -658,20 +685,20 @@ fn u_cli_run_refuses_when_the_lock_is_held() {
 #[test]
 fn u_cli_run_refuses_a_stale_lock_without_reclaiming_it() {
     let directory = lock_scratch("stale");
-    let lock_path = directory.join("cli-run").join("run.lock");
+    let lock_path = directory.join("run.lock");
     let stale = "pid 4194303\nboot_id some-other-boot\n";
     std::fs::write(&lock_path, stale).unwrap();
     let options = run_options(&directory);
     assert_eq!(execute(&options), EXIT_REFUSED);
     assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), stale);
-    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    assert!(run_directories(&directory).is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
 fn u_cli_resume_gate_receives_the_real_lock_state() {
     let mut state = interrupted_at("lockstate", Phase::Copy, Boundary::Enter);
-    let lock_path = std::path::Path::new(&state.journal_path).with_file_name("run.lock");
+    let lock_path = state.directory.join("run.lock");
     let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
     let before = state.destination.stats();
     let code = resume_with(
@@ -700,7 +727,7 @@ fn u_cli_resume_gate_receives_the_real_lock_state() {
 fn u_cli_platform_lock_round_trip_reports_this_process() {
     use graft_engine::lock::LockState;
     let directory = lock_scratch("platform");
-    let lock_path = directory.join("cli-run").join("run.lock");
+    let lock_path = directory.join("run.lock");
     assert_eq!(
         graft_cli::platform::inspect_run_lock(&lock_path).unwrap(),
         LockState::Free
@@ -757,7 +784,7 @@ impl graft_engine::device::BlockDevice for LockProbeDevice {
 #[test]
 fn u_cli_resume_holds_the_lock_during_the_copy() {
     let state = interrupted_at("holds", Phase::Copy, Boundary::Enter);
-    let lock_path = std::path::Path::new(&state.journal_path).with_file_name("run.lock");
+    let lock_path = state.directory.join("run.lock");
     let mut probe = LockProbeDevice {
         inner: state.destination,
         lock_path: lock_path.clone(),
@@ -827,6 +854,8 @@ fn run_into(directory: &std::path::Path) -> Output {
         "run",
         "--confirm-serial",
         "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
         "--evidence",
         directory.to_str().unwrap(),
     ])
@@ -871,7 +900,13 @@ fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
 
 #[test]
 fn u_cli_exit_run_without_evidence_is_incomplete() {
-    let output = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
+    let output = graft(&[
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
+    ]);
     assert_eq!(output.code, 3);
     assert!(output.stdout.contains("source_serial SRC-SYNTH-001\n"));
 }
@@ -896,7 +931,7 @@ fn u_cli_exit_run_evidence_directory_unusable() {
 #[test]
 fn u_cli_exit_run_lock_unusable() {
     let directory = exit_directory("lockdir");
-    std::fs::create_dir_all(directory.join("cli-run").join("run.lock")).unwrap();
+    std::fs::create_dir_all(directory.join("run.lock")).unwrap();
     let output = run_into(&directory);
     assert_eq!(output.code, 3);
     assert!(
@@ -904,28 +939,31 @@ fn u_cli_exit_run_lock_unusable() {
         "{}",
         output.stderr
     );
-    assert!(!directory.join("cli-run").join("journal.tsv").exists());
+    assert!(run_directories(&directory).is_empty());
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[cfg(unix)]
 #[test]
 fn u_cli_exit_run_engine_error() {
-    let directory = exit_directory("engine");
-    std::fs::create_dir_all(directory.join("cli-run").join("journal.tsv")).unwrap();
-    let output = run_into(&directory);
-    assert_eq!(output.code, 3);
-    assert!(output.stderr.starts_with("aborted: "), "{}", output.stderr);
-    let _ = std::fs::remove_dir_all(&directory);
+    let options = parse(&args(&["run"])).unwrap();
+    let source = graft_cli::source_for(&options).disk;
+    let destination = graft_cli::destination_for(&options);
+    let code = graft_cli::end_run(
+        Err(graft_core::error::GraftError::Io("broken".to_string())),
+        None,
+        &source,
+        &destination,
+        22631,
+    );
+    assert_eq!(code, EXIT_ABORTED);
 }
 
 #[cfg(unix)]
 #[test]
 fn u_cli_exit_run_stale_lock_is_not_reported_as_held() {
     let directory = exit_directory("stale");
-    std::fs::create_dir_all(directory.join("cli-run")).unwrap();
     std::fs::write(
-        directory.join("cli-run").join("run.lock"),
+        directory.join("run.lock"),
         "pid 4194303\nboot_id some-other-boot\n",
     )
     .unwrap();
@@ -1000,6 +1038,12 @@ fn journal_up_to_copy() -> Journal {
     journal
 }
 
+fn nested_journal(evidence: &std::path::Path) -> std::path::PathBuf {
+    let run = evidence.join("run-nested");
+    std::fs::create_dir_all(&run).unwrap();
+    run.join("journal.tsv")
+}
+
 fn resume_cli(journal: &std::path::Path) -> Output {
     graft(&[
         "resume",
@@ -1007,6 +1051,8 @@ fn resume_cli(journal: &std::path::Path) -> Output {
         journal.to_str().unwrap(),
         "--confirm-serial",
         "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
     ])
 }
 
@@ -1022,7 +1068,7 @@ fn u_cli_exit_resume_missing_arguments_and_file() {
 #[test]
 fn u_cli_exit_resume_corrupt_journal_in_each_reader() {
     let directory = exit_directory("corrupt");
-    let path = directory.join("journal.tsv");
+    let path = nested_journal(&directory);
     let unparsable = "0\tNoSuchPhase\tenter\t\n";
     let inconsistent = "0\tPreflight\texit\t\n";
     let unidentified = journal_up_to_copy().render();
@@ -1072,7 +1118,7 @@ fn u_cli_exit_resume_recorded_verdicts() {
 #[test]
 fn u_cli_exit_resume_lock_unusable() {
     let directory = exit_directory("resumelock");
-    let path = directory.join("journal.tsv");
+    let path = nested_journal(&directory);
     std::fs::write(&path, journal_up_to_copy().render()).unwrap();
     std::fs::create_dir_all(directory.join("run.lock")).unwrap();
     let output = resume_cli(&path);
@@ -1137,4 +1183,153 @@ fn u_cli_exit_resume_command_sizes_the_destination_like_the_run() {
         output.stderr
     );
     let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_two_runs_leave_two_directories() {
+    let directory = exit_directory("tworuns");
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let before = now();
+    let first = run_into(&directory);
+    let kept = run_directories(&directory);
+    assert_eq!(kept.len(), 1);
+    let journal = std::fs::read(kept[0].join("journal.tsv")).unwrap();
+    let verdict = std::fs::read(kept[0].join("verdict.txt")).unwrap();
+    let second = run_into(&directory);
+    let after = now();
+    assert_eq!(first.code, second.code);
+    let both = run_directories(&directory);
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(both.contains(&kept[0]));
+    assert_eq!(std::fs::read(kept[0].join("journal.tsv")).unwrap(), journal);
+    assert_eq!(std::fs::read(kept[0].join("verdict.txt")).unwrap(), verdict);
+    for (run, output) in [(&kept[0], &first), (&both[0], &first), (&both[1], &second)] {
+        assert!(run.join("verdict.txt").exists());
+        let name = run.file_name().unwrap().to_string_lossy().into_owned();
+        let time = &name[..name.find("Z-").unwrap()];
+        let earliest = graft_engine::evidence::run_id_at(before, 0);
+        let latest = graft_engine::evidence::run_id_at(after, 0);
+        assert!(time >= &earliest[..time.len()], "{name}");
+        assert!(time <= &latest[..time.len()], "{name}");
+        assert!(output.stdout.contains("evidence "), "{}", output.stdout);
+    }
+    assert!(first
+        .stdout
+        .ends_with(&format!("evidence {}\n", kept[0].display())));
+    assert!(!directory.join("run.lock").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_is_refused_while_the_run_lock_is_held() {
+    let directory = exit_directory("shared");
+    let path = nested_journal(&directory);
+    std::fs::write(&path, journal_up_to_copy().render()).unwrap();
+    let options = parse(&args(&["run", "--evidence", directory.to_str().unwrap()])).unwrap();
+    let held = graft_cli::platform::acquire_run_lock(&graft_cli::run_lock_path(&options).unwrap())
+        .unwrap();
+    let refusal = format!(
+        "resume refused: run lock held by process {}\n",
+        std::process::id()
+    );
+    let by_path = resume_cli(&path);
+    assert_eq!(by_path.code, 2);
+    assert_eq!(by_path.stderr, refusal);
+    let inside = std::process::Command::new(env!("CARGO_BIN_EXE_graft"))
+        .args([
+            "resume",
+            "--journal",
+            "journal.tsv",
+            "--confirm-serial",
+            "DST-SYNTH-001",
+            "--confirm-destroy",
+            "ERASE DST-SYNTH-001",
+        ])
+        .current_dir(path.parent().unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(inside.status.code(), Some(2));
+    assert_eq!(String::from_utf8_lossy(&inside.stderr), refusal);
+    drop(held);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_lock_path_is_two_levels_above_the_journal() {
+    use std::path::Path;
+    for (journal, lock) in [
+        (
+            "no/such/evidence/run/journal.tsv",
+            "no/such/evidence/run.lock",
+        ),
+        ("/journal.tsv", "/run.lock"),
+    ] {
+        assert_eq!(
+            graft_cli::resume_lock_path(Path::new(journal)),
+            Path::new(lock)
+        );
+    }
+}
+
+#[test]
+fn u_cli_run_requires_the_destroy_confirmation_before_it_creates_anything() {
+    let directory = exit_directory("destroy");
+    let evidence = directory.join("evidence");
+    for destroy in [None, Some("DST-SYNTH-001"), Some("ERASE SRC-SYNTH-001")] {
+        let mut arguments = vec![
+            "run",
+            "--confirm-serial",
+            "DST-SYNTH-001",
+            "--evidence",
+            evidence.to_str().unwrap(),
+        ];
+        if let Some(text) = destroy {
+            arguments.extend(["--confirm-destroy", text]);
+        }
+        let options = parse(&args(&arguments)).unwrap();
+        assert_eq!(execute(&options), EXIT_REFUSED, "{destroy:?}");
+        assert!(!evidence.exists(), "{destroy:?}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_destroy_confirmation_messages() {
+    let run = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
+    assert_eq!(run.code, 2);
+    assert_eq!(
+        run.stderr,
+        "refused: second confirmation is not `ERASE <destination serial>`\n"
+    );
+    let directory = exit_directory("destroyresume");
+    let path = nested_journal(&directory);
+    std::fs::write(&path, journal_up_to_copy().render()).unwrap();
+    let mut arguments = vec![
+        "resume",
+        "--journal",
+        path.to_str().unwrap(),
+        "--confirm-serial",
+        "DST-SYNTH-001",
+    ];
+    let missing = graft(&arguments);
+    assert_eq!(missing.code, 4);
+    assert_eq!(
+        missing.stderr,
+        "--confirm-destroy \"ERASE <serial>\" is required\n"
+    );
+    arguments.extend(["--confirm-destroy", "ERASE SRC-SYNTH-001"]);
+    let wrong = graft(&arguments);
+    assert_eq!(wrong.code, 2);
+    assert_eq!(
+        wrong.stderr,
+        "resume refused: second confirmation is not `ERASE <destination serial>`\n"
+    );
+    assert!(!directory.join("run.lock").exists());
+    let _ = std::fs::remove_dir_all(&directory);
 }

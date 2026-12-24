@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: STANDBY. K24 is taken by LEAD (R67), do not start it.
+NOW: closed. The owner moved the CORE agent to other work on 2026-12-24. LEAD owns `graft-core`. K24 and K25 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -38,6 +38,7 @@ NOW: STANDBY. K24 is taken by LEAD (R67), do not start it.
 | K22 | Three parts, one commit each. (1) SWARM-PLAN D-28: R20 also fires for a mounted volume on the source disk, other than the ESP, whose `fs` is not NTFS. Match volume to partition by `offset_bytes == first_lba * sector_size`. Tests: FAT32 data volume with a letter refuses, the same volume without a mount point does not, the ESP with a letter does not. (2) `Manifest::parse_resumable(text)`: like `parse` but an unterminated final line is dropped, every other bad line is still an error, a later record for the same partition and offset replaces the earlier one. `parse` is unchanged. (3) `LayoutPlan::parse_json`, the strict inverse of `render_json`. Add `source_first_lba` and `source_last_lba` to the rendered partition. Round trip test with a name that needs escaping, and one rejection test per missing or malformed field. | tests green, each shown to fail under a mutation |
 | K23 | Requirement audit, notes only. One row per FR id of `docs/SPEC.md`: the file and line that meets it on the path `graft-cli` really runs, and the test that proves it, or `NOT MET` with one line why. A function that exists and is never called does not count: `WinBootWriter` and `SnapshotBackedSource` were both in that state. | table in `docs/swarm/core.md` |
 | K24 | Your K23 findings. (1) FR-P-03: `plan` returns `PartitionsUnordered` for source partitions out of order and a bounds error for one that ends past the source disk, and `evaluate` gives R15 for both. (2) FR-P-05: `render_text` carries every field `render_json` does. A test walks the JSON keys and looks for each value in the text. (3) FR-P-08: `LayoutPlan::duration_class` per SWARM-PLAN D-37, printed by `render_text` with total bytes and free space delta. | `t_plan_03`, `t_plan_05`, `t_plan_08`, each fails on the old code |
+| K25 | (1) SWARM-PLAN D-40 in `facts.rs` and `policy.rs`. The assertion that expects `Windows` from `classify` is class B, D-40. (2) FR-P-03 and FR-P-04: a source partition that starts inside the primary GPT reserve or ends inside the backup reserve is `OutOfBounds`, for sector sizes 512 and 4096. `origin/lead/k24-planner` has this in `validate_source`, take it. (3) Tests over `fixtures/layouts/user-win11-layout.txt`, a real Windows 11 disk: build the source from its GPT with `classify` then `reclassify_as_windows(3)`. Plan onto the same size and a four times larger disk: five partitions, each with the same length, type, attributes and name, partition 5 stays `Basic` and is copied. A destination smaller than the source used extent is refused. `evaluate` gives no R15. | each new test fails on the old code or on a named mutant |
 
 ## STANDBY
 

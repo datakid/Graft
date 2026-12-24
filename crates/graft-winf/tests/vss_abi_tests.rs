@@ -301,3 +301,26 @@ fn u_vss_volume_device_path_is_the_raw_volume_of_the_drive_letter() {
     assert_eq!(volume_device_path("S:"), None);
     assert_eq!(volume_device_path(""), None);
 }
+
+#[test]
+fn u_vss_a_volume_name_is_a_drive_root_or_a_volume_guid_path() {
+    let path = r"\\?\Volume{0a1B2c3d-0000-1111-2222-333344445555}";
+    let with_slash = format!(r"{path}\");
+    assert_eq!(snapshot_volume_name("s:\\"), Some("S:\\".to_string()));
+    assert_eq!(snapshot_volume_name(path), Some(with_slash.clone()));
+    assert_eq!(snapshot_volume_name(&with_slash), Some(with_slash.clone()));
+    assert_eq!(volume_device_path(&with_slash), Some(path.to_string()));
+    for text in [
+        "S:",
+        r"S:\folder",
+        r"\\?\Volume{}\",
+        r"\\?\Volume{0a1b2c3d-0000-1111-2222-33334444555}\",
+        r"\\?\Volume{0a1b2c3d-0000-1111-2222-33334444555g}\",
+        r"\\?\Volume{0a1b2c3d00000-1111-2222-333344445555}\",
+        r"\\?\Volume{0a1b2c3d-0000-1111-2222-333344445555}\folder",
+        r"\\.\Volume{0a1b2c3d-0000-1111-2222-333344445555}\",
+    ] {
+        assert_eq!(snapshot_volume_name(text), None, "{text}");
+        assert_eq!(volume_device_path(text), None, "{text}");
+    }
+}

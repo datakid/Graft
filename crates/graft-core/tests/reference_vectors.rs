@@ -271,7 +271,54 @@ fn u_vec_every_captured_row_matches_its_recorded_sha256() {
         );
         captured += 1;
     }
-    assert_eq!(captured, 8);
+    assert_eq!(captured, 9);
+}
+
+#[test]
+fn u_vec_windows_11_real_layout_parses_and_reencodes_byte_for_byte() {
+    let bytes = vector_bytes("real_layout");
+    assert_eq!(bytes.len(), 34 * 512);
+    let mbr = Mbr::parse(&bytes[..512]).expect("mbr parses");
+    assert!(mbr.is_protective());
+    let table = GptTable::parse(&bytes[512..1024], &bytes[1024..]).expect("table parses");
+    let ranges: Vec<(u64, u64, u64)> = table
+        .used_entries()
+        .iter()
+        .map(|(_, entry)| (entry.first_lba, entry.last_lba, entry.attributes))
+        .collect();
+    assert_eq!(
+        ranges,
+        vec![
+            (2048, 206_847, 1 << 63),
+            (206_848, 239_615, 1 << 63),
+            (239_616, 614_240_255, 1 << 63),
+            (614_240_256, 616_179_711, (1 << 63) | 1),
+            (616_181_760, 1_953_521_663, 0),
+        ]
+    );
+    let types: Vec<Guid> = table
+        .used_entries()
+        .iter()
+        .map(|(_, entry)| entry.type_guid)
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+            "E3C9E316-0B5C-4DB8-817D-F92DF00215AE",
+            "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+            "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC",
+            "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+        ]
+        .map(guid)
+        .to_vec()
+    );
+    let (header, entries) = table.encode(512).expect("encode");
+    assert_eq!(header, bytes[512..1024]);
+    assert_eq!(entries, bytes[1024..]);
+    table
+        .verify_backup_relationship(1_953_525_168)
+        .expect("backup relationship");
 }
 
 #[test]
