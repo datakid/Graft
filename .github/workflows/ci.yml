@@ -176,6 +176,41 @@ jobs:
           cargo clippy --manifest-path crates/graft-gui/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path crates/graft-gui/Cargo.toml --locked
 
+  memory:
+    name: memory (120 GB run under 512 MiB)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: T-PERF-01
+        shell: bash
+        run: |
+          set -eo pipefail
+          cargo test -p graft-engine --release --locked --test perf_tests -- --nocapture 2>&1 | tee perf.log
+          grep -q "test m_perf_01_a_120_gb_run_stays_under_512_mib ... ok" perf.log
+
+  release:
+    name: release (no network imports, identical rebuild)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: T-SEC-01 and T-REL-03
+        shell: pwsh
+        run: ./scripts/check-release.ps1
+
   audit:
     name: audit (style, parity, gates)
     runs-on: ubuntu-24.04
