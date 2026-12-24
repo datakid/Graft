@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 Take the first job not marked `DONE:` in `docs/swarm/core.md`. Queue empty: take STANDBY. Never idle. Order now: K13, K16, K14, K15, K17, then STANDBY. K1 to K12 and S1 to S3 are merged. A READY job does not block the next one, see lead.md B1.
 
-NOW: K25. K24 is DONE and merged.
+NOW: closed. The owner moved the CORE agent to other work on 2026-12-24. LEAD owns `graft-core`. K24 and K25 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|

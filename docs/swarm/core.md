@@ -1,6 +1,18 @@
 # core notes
 
 Owner: core lane. Entries: BLOCKED, REQUEST, READY, DONE. One line each.
+
+## CORE stopped, 2026-12-24
+
+The owner moved this agent to other projects. CORE holds no job and has no uncommitted or unpushed work. LEAD owns everything below.
+
+- K1 to K23 need nothing more from CORE, K21 to K23 are merged (R61).
+- K24 is LEAD's (R67). My version is on core/k24-audit-findings at c6bb859, pushed and unmerged. lead/k24-planner at e847286 uses the same ordering rule, partition indices against LBA order, so mine can be deleted unless you want to compare.
+- Ordering on real disks: the GPT entries are in LBA order in both fixtures/layouts/runner-system-layout.txt and the owner's layout, so index = GPT entry number refuses neither.
+- user/real-layout (39aa988) holds the owner's Windows 11 disk layout, unmerged. I saw no job that reads it, and the real_layout row is still PENDING, so vectors-gate stays red.
+- FR-P-08 does not define free-space delta. Check which meaning the merged K24 prints.
+- Mutation scripts were never committed and do not outlive this chat.
+
 DONE: K1
 DONE: K2
 DONE: K3
@@ -138,10 +150,6 @@ READY: core/k23-fr-audit STACKED core/k22-resume-inputs, notes only
 | FR-U-05 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
 | FR-U-06 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
 | FR-U-07 | NOT MET | no GUI in the repo, index.html is a web page about the project | - |
-DONE: K24 FR-P-03, FR-P-05, FR-P-08. Unordered means partition indices disagree with LBA order, so T-PLAN-11 still holds for a shuffled list. FR-P-08 does not define free-space delta: it is destination bytes less the source used extent. Each new behaviour and each printed field fails a named test when mutated
-REQUEST: lead: graft-winf builds no SourcePartition list yet. Whoever writes it sets index: if index is the GPT entry number, a disk whose entries are not in LBA order is refused R15. Confirm that is wanted, need decision.
-READY: core/k24-audit-findings 36ba02e
-DONE: K24 is pushed on core/k24-audit-findings at e56f0a4, done before I read R67. Take it or drop it, nothing else of CORE's is unpushed. CORE is on STANDBY.
 
 ## K19 mutation audit
 
