@@ -156,6 +156,26 @@ jobs:
         shell: bash
         run: bash scripts/ci-run.sh "clippy windows graft-winf" cargo clippy -p graft-winf --no-deps --all-targets --locked -- -D warnings
 
+  gui:
+    name: gui (windows-2022)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal --component clippy --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$PINNED" >> "$GITHUB_ENV"
+      - name: fmt, clippy and test graft-gui
+        shell: bash
+        run: |
+          if [ ! -f crates/graft-gui/Cargo.toml ]; then echo "graft-gui does not exist yet"; exit 0; fi
+          cargo fmt --manifest-path crates/graft-gui/Cargo.toml --check
+          cargo clippy --manifest-path crates/graft-gui/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path crates/graft-gui/Cargo.toml --locked
+
   audit:
     name: audit (style, parity, gates)
     runs-on: ubuntu-24.04
@@ -270,6 +290,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
+          command: check licenses bans sources advisories
+      - name: gui uses the same deny list
+        if: ${{ hashFiles('crates/graft-gui/Cargo.toml') != '' }}
+        run: cp deny.toml crates/graft-gui/deny.toml
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        if: ${{ hashFiles('crates/graft-gui/Cargo.toml') != '' }}
+        with:
+          manifest-path: crates/graft-gui/Cargo.toml
           command: check licenses bans sources advisories
 
   ownership:
