@@ -218,12 +218,13 @@ jobs:
         shell: bash
         run: |
           set +e
-          OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001)
+          OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001 --confirm-destroy "ERASE DST-SYNTH-001")
           STATUS=$?
+          set -e
           echo "$OUT"
           test "$STATUS" -eq 3
           echo "$OUT" | grep -q 'INCOMPLETE'
-          ! echo "$OUT" | grep -qE '^verdict +PASS'
+          if echo "$OUT" | grep -qE '^verdict +PASS'; then exit 1; fi
 
   traceability:
     name: traceability (every plan id has one t_ test)
