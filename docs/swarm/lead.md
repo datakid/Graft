@@ -134,3 +134,4 @@ HANDOVER 2026-12-25 (LEAD):
 - W19 takes progress from E30 when `E30 merged` appears. W20 waits for E8.
 - LEAD's own, before a release: CI steps for T-SEC-01, T-REL-03 and T-PERF-01, and a re-audit of the requirements once E8 is merged.
 - Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
+R80: all. New CI jobs `memory` (T-PERF-01) and `release` (T-SEC-01, T-REL-03), green on main. `release` fails if a change adds a network import or makes two builds differ. A change to the public engine API can break `crates/graft-engine/tests/perf_tests.rs`, it is ENGINE's from now.
