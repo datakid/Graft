@@ -23,6 +23,13 @@ pub fn information_error_keeps_volume(code: u32) -> bool {
     )
 }
 
+pub fn encrypted_unless_proven_otherwise(probe: Result<bool, WinError>) -> Result<bool, WinError> {
+    match probe {
+        Err(error) if error.code() == ERROR_NOT_READY => Ok(true),
+        other => other,
+    }
+}
+
 pub fn skip_volume_without_disk<T>(extents: Result<T, WinError>) -> Result<Option<T>, WinError> {
     match extents {
         Ok(value) => Ok(Some(value)),

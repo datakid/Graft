@@ -1,9 +1,9 @@
 use graft_core::{BusType, DiskFacts, PartitionStyle};
 use graft_winf::assemble::{
-    assemble_disks, extents_error_means_no_disk, information_error_keeps_volume,
-    keep_volume_without_information, skip_volume_without_disk, AssembleError, VolumeRecord,
-    ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE,
-    ERROR_UNRECOGNIZED_VOLUME,
+    assemble_disks, encrypted_unless_proven_otherwise, extents_error_means_no_disk,
+    information_error_keeps_volume, keep_volume_without_information, skip_volume_without_disk,
+    AssembleError, VolumeRecord, ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY,
+    ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
 };
 use graft_winf::error::WinError;
 use graft_winf::parse::VolumeExtent;
@@ -340,4 +340,20 @@ fn u_assemble_a_volume_that_is_not_ready_for_information_is_kept_without_it() {
         keep_volume_without_information(Err(failure(ERROR_NOT_READY))),
         Ok(None)
     );
+}
+
+#[test]
+fn u_assemble_a_volume_that_is_not_ready_to_read_counts_as_encrypted() {
+    let not_ready = WinError::new("ReadFile", 21, "first volume sector");
+    assert_eq!(encrypted_unless_proven_otherwise(Err(not_ready)), Ok(true));
+    assert_eq!(encrypted_unless_proven_otherwise(Ok(false)), Ok(false));
+    assert_eq!(encrypted_unless_proven_otherwise(Ok(true)), Ok(true));
+    for code in [1, 5, 38, 1005, 1112] {
+        let error = WinError::new("ReadFile", code, "first volume sector");
+        assert_eq!(
+            encrypted_unless_proven_otherwise(Err(error.clone())),
+            Err(error),
+            "{code}"
+        );
+    }
 }
