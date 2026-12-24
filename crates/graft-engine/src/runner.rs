@@ -336,9 +336,9 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
     source: &mut S,
     plan: &LayoutPlan,
     chunk_bytes: u64,
-) -> Result<Vec<SegmentRecord>, GraftError> {
+    completed: &mut dyn FnMut(SegmentRecord) -> Result<(), GraftError>,
+) -> Result<(), GraftError> {
     let sector = plan.sector_size as u64;
-    let mut records = Vec::new();
     for target in &plan.partitions {
         if target.action != TargetAction::Copy {
             continue;
@@ -354,17 +354,16 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
                 })?;
             let digest = graft_core::manifest::digest_bytes(&buffer);
             writer.write(destination, destination_offset, &buffer)?;
-            records.push(SegmentRecord {
+            completed(SegmentRecord {
                 partition: target.source_index,
                 offset: destination_offset,
                 len,
                 digest,
                 verified: false,
-            });
+            })?;
         }
     }
-    writer.flush(destination)?;
-    Ok(records)
+    writer.flush(destination)
 }
 
 pub fn verify_records<D: BlockDevice>(
@@ -724,24 +723,38 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
             }
         }
 
-        let records = {
+        {
             let stage = Stage::new(&mut journal, &control, Phase::Copy, "")?;
-            match copy_partition(&mut writer, destination, source, plan, config.chunk_bytes) {
-                Ok(records) => {
-                    for record in &records {
-                        transfer.advance_written(record.len);
-                        manifest.record(record.clone());
-                    }
+            if let Some(store) = evidence {
+                store.write_manifest(&manifest)?;
+            }
+            let mut completed = |record: SegmentRecord| -> Result<(), GraftError> {
+                if let Some(store) = evidence {
+                    store.append_line("manifest.tsv", record.encode().trim_end_matches('\n'))?;
+                }
+                transfer.advance_written(record.len);
+                manifest.record(record);
+                Ok(())
+            };
+            match copy_partition(
+                &mut writer,
+                destination,
+                source,
+                plan,
+                config.chunk_bytes,
+                &mut completed,
+            ) {
+                Ok(()) => {
                     outcome.bytes_written = writer.bytes_written();
-                    stage.close(format!("{} segments", records.len()))?;
-                    records
+                    stage.close(format!("{} segments", manifest.records().len()))?;
                 }
                 Err(error) => {
                     stage.close(format!("copy failed: {error}"))?;
                     return Err(error);
                 }
             }
-        };
+        }
+        let records = manifest.records().to_vec();
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::Flush, "")?;
