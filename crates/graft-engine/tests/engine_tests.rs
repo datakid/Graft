@@ -4651,3 +4651,191 @@ fn m_write_08_the_source_is_never_written() {
     }
     assert_eq!(same.writes(), vec![]);
 }
+
+struct WatchedSource {
+    inner: MockDevice,
+    manifest: std::path::PathBuf,
+    break_at_read: Option<usize>,
+    on_disk_at_read: Vec<usize>,
+}
+
+impl WatchedSource {
+    fn new(inner: MockDevice, store: &graft_engine::evidence::Evidence) -> WatchedSource {
+        WatchedSource {
+            inner,
+            manifest: store.path("manifest.tsv"),
+            break_at_read: None,
+            on_disk_at_read: Vec::new(),
+        }
+    }
+}
+
+impl BlockDevice for WatchedSource {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        let on_disk = std::fs::read_to_string(&self.manifest).unwrap_or_default();
+        if self.break_at_read == Some(self.on_disk_at_read.len()) {
+            std::fs::rename(&self.manifest, self.manifest.with_extension("kept")).unwrap();
+            std::fs::create_dir(&self.manifest).unwrap();
+        }
+        self.on_disk_at_read.push(on_disk.lines().count());
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+fn manifest_of(path: &std::path::Path) -> Vec<graft_core::manifest::SegmentRecord> {
+    let text = std::fs::read_to_string(path).unwrap();
+    graft_core::manifest::Manifest::parse(&text)
+        .unwrap()
+        .records()
+        .to_vec()
+}
+
+fn clean_copy_records(tag: &str) -> (Vec<graft_core::manifest::SegmentRecord>, Vec<u64>) {
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let mut records = manifest_of(&store.path("manifest.tsv"));
+    for record in &mut records {
+        record.verified = false;
+    }
+    let source_offsets = plan
+        .partitions
+        .iter()
+        .filter(|partition| partition.action == graft_core::layout::TargetAction::Copy)
+        .flat_map(|partition| {
+            plan.segments_for(partition, config().chunk_bytes)
+                .into_iter()
+                .map(move |(offset, _)| partition.source_first_lba * 512 + offset)
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&directory);
+    (records, source_offsets)
+}
+
+#[test]
+fn u_res_02_each_segment_is_on_disk_before_the_next_read() {
+    let (clean, _) = clean_copy_records("res02cleanorder");
+    assert!(clean.len() > 3);
+    let directory = evidence_directory("res02order");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run").unwrap();
+    let (source, mut destination, plan) = devices();
+    let mut source = WatchedSource::new(source, &store);
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(source.on_disk_at_read, (0..clean.len()).collect::<Vec<_>>());
+    let finished = manifest_of(&store.path("manifest.tsv"));
+    assert_eq!(finished.len(), clean.len());
+    assert!(finished.iter().all(|record| record.verified));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_res_02_a_failed_manifest_append_stops_the_copy_one_segment_ahead() {
+    let (clean, _) = clean_copy_records("res02cleanappend");
+    for completed in [0, 1, 3] {
+        let directory = evidence_directory("res02append");
+        let store = graft_engine::evidence::Evidence::create(&directory, "run").unwrap();
+        let (source, destination, plan) = devices();
+        let mut source = WatchedSource::new(source, &store);
+        source.break_at_read = Some(completed);
+        let mut destination = Recorder::new(destination);
+        let message = io_message(run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&store),
+            None,
+        ));
+        assert!(message.contains("manifest.tsv"), "{message}");
+        assert_eq!(
+            manifest_of(&store.path("manifest.kept")),
+            clean[..completed]
+        );
+        let payload_writes = destination.writes().len() - 3;
+        assert_eq!(payload_writes, completed + 1);
+        assert!(store.read("verdict.txt").unwrap().starts_with("ABORTED\n"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+#[test]
+fn u_res_02_a_source_fault_leaves_exactly_the_completed_segments() {
+    let (clean, source_offsets) = clean_copy_records("res02cleanfault");
+    for completed in [0, 1, 3, clean.len() - 1] {
+        let directory = evidence_directory("res02fault");
+        let store = graft_engine::evidence::Evidence::create(&directory, "run").unwrap();
+        let (source, mut destination, plan) = devices();
+        let mut source = source.with_fault(graft_engine::mock::MockFault::ReadErrorAt(
+            source_offsets[completed],
+        ));
+        let message = io_message(run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&store),
+            None,
+        ));
+        assert!(message.contains("source read"), "{message}");
+        assert_eq!(manifest_of(&store.path("manifest.tsv")), clean[..completed]);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+#[test]
+fn u_res_02_a_stop_at_the_end_of_copy_keeps_every_segment() {
+    let (clean, _) = clean_copy_records("res02cleanstop");
+    let directory = evidence_directory("res02stop");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.failpoint = Some(graft_engine::runner::Failpoint {
+        phase: graft_core::journal::Phase::Copy,
+        boundary: graft_engine::runner::Boundary::Exit,
+    });
+    assert!(run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+        None,
+    )
+    .is_err());
+    assert_eq!(manifest_of(&store.path("manifest.tsv")), clean);
+    let _ = std::fs::remove_dir_all(&directory);
+}
