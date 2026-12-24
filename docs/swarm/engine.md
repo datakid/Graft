@@ -225,3 +225,9 @@ REQUEST: LEAD, Manifest::record and mark_verified search the whole list, so a co
 NOTE: cargo-mutants 27.1.0 over the E22 diff: 2 mutants, 1 caught, 0 missed, 1 unviable
 READY: engine/e22-manifest-append STACKED on engine/e27-write-confirm
 READY: engine/e22-manifest-append, origin/main merged, no longer stacked
+DONE: E29 D-41: with a writer and a verification mismatch BootConfig records Unverified with the reason and calls no writer step; D-42: PartitionTable zeroes the backup entry and header ranges and flushes before the protective MBR (clear_backup_table), 512 and 4096 byte sectors
+DONE: E29 class B: m_write_05 and m_write_07 now expect the two zero writes and their flush, u_res_02 counts five table writes
+NOTE: E23: clear_backup_table belongs to PartitionTable only, a resume past it must not call it
+NOTE: on the previous runner.rs m_write_05, m_write_07 and both new tests fail
+NOTE: cargo-mutants 27.1.0 over the E29 diff: 5 mutants, 4 caught, 0 missed, 1 unviable
+READY: engine/e29-verify-gate
