@@ -1,6 +1,7 @@
+use crate::boot::{boot_checks_from_writer, BootWriter};
 use crate::device::{BlockDevice, CancelToken};
 use crate::evidence::Evidence;
-use crate::guarded::GuardedWriter;
+use crate::guarded::{check_destroy_confirmation, GuardedWriter};
 use crate::verify::{DigestAccumulator, SegmentDigest, VerificationReport};
 use graft_core::error::GraftError;
 use graft_core::gpt::{GptEntry, GptHeader, GptTable};
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 pub struct RunConfig {
     pub run_id: String,
     pub typed_serial: String,
+    pub confirm_destroy: String,
     pub chunk_bytes: u64,
     pub seed: [u8; 32],
     pub evidence_dir: Option<PathBuf>,
@@ -29,6 +31,7 @@ impl Default for RunConfig {
         RunConfig {
             run_id: "run".to_string(),
             typed_serial: String::new(),
+            confirm_destroy: String::new(),
             chunk_bytes: crate::CHUNK_BYTES,
             seed: [0u8; 32],
             evidence_dir: None,
@@ -221,16 +224,28 @@ pub fn table_regions(plan: &LayoutPlan) -> Result<Vec<TableRegion>, GraftError> 
     ])
 }
 
-pub fn write_partition_table<D: BlockDevice>(
+const PRIMARY_REGIONS: usize = 3;
+
+pub fn write_primary_table<D: BlockDevice>(
     writer: &mut GuardedWriter,
     device: &mut D,
     plan: &LayoutPlan,
 ) -> Result<(), GraftError> {
-    for region in table_regions(plan)? {
+    for region in table_regions(plan)?.into_iter().take(PRIMARY_REGIONS) {
         writer.write(device, region.offset, &region.bytes)?;
     }
-    writer.flush(device)?;
-    Ok(())
+    writer.flush(device)
+}
+
+pub fn write_backup_table<D: BlockDevice>(
+    writer: &mut GuardedWriter,
+    device: &mut D,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
+    for region in table_regions(plan)?.into_iter().skip(PRIMARY_REGIONS) {
+        writer.write(device, region.offset, &region.bytes)?;
+    }
+    writer.flush(device)
 }
 
 fn table_mismatch(region: &TableRegion, found: &[u8]) -> Mismatch {
@@ -603,6 +618,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     config: &RunConfig,
     cancel: Option<&CancelToken>,
     evidence: Option<&Evidence>,
+    boot: Option<&mut dyn BootWriter>,
 ) -> Result<RunReport, GraftError> {
     let mut journal = Journal::new();
     let mut manifest = Manifest::new();
@@ -658,7 +674,10 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::Confirm, "")?;
-            if let Err(error) = writer.arm(&config.typed_serial) {
+            let confirmed = writer.arm(&config.typed_serial).and_then(|()| {
+                check_destroy_confirmation(&config.confirm_destroy, &destination.info().serial)
+            });
+            if let Err(error) = confirmed {
                 stage.close(format!("confirmation rejected: {error}"))?;
                 if let Some(store) = evidence {
                     store.write_journal(&journal)?;
@@ -672,7 +691,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                     journal: journal.clone(),
                 });
             }
-            stage.close("serial confirmed")?;
+            stage.close("serial and destroy confirmed")?;
         }
 
         {
@@ -694,7 +713,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
-            match write_partition_table(&mut writer, destination, plan) {
+            match write_primary_table(&mut writer, destination, plan) {
                 Ok(()) => {
                     stage.close(format!("{} bytes written", writer.bytes_written()))?;
                 }
@@ -726,8 +745,8 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::Flush, "")?;
-            writer.flush(destination)?;
-            stage.close("device flush confirmed")?;
+            write_backup_table(&mut writer, destination, plan)?;
+            stage.close("backup table written, device flush confirmed")?;
         }
 
         let report = {
@@ -783,24 +802,29 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
-            match check_boot_configuration(destination, plan) {
-                Ok(checks) => {
-                    for check in checks {
-                        outcome.boot_checks.push(check);
+            match boot {
+                Some(boot) => {
+                    outcome.boot_checks = boot_checks_from_writer(boot, plan);
+                    stage.close("boot writer checks collected")?;
+                }
+                None => match check_boot_configuration(destination, plan) {
+                    Ok(checks) => {
+                        outcome.boot_checks = checks;
+                        stage.close("boot checks collected")?;
                     }
-                    stage.close("boot checks collected")?;
-                }
-                Err(error) => {
-                    outcome
-                        .boot_checks
-                        .push((BootCheck::Unverified, error.to_string()));
-                    stage.close("boot checks unverified")?;
-                }
+                    Err(error) => {
+                        outcome
+                            .boot_checks
+                            .push((BootCheck::Unverified, error.to_string()));
+                        stage.close("boot checks unverified")?;
+                    }
+                },
             }
         }
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::Report, "")?;
+            writer.flush(destination)?;
             stage.close("evidence prepared")?;
         }
 

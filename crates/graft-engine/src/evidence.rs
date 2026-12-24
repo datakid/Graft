@@ -7,6 +7,35 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+pub fn run_id_at(unix_seconds: u64, process_id: u32) -> String {
+    let (year, month, day) = utc_date(unix_seconds / 86_400);
+    let second = unix_seconds % 86_400;
+    format!(
+        "run-{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z-{process_id}",
+        second / 3600,
+        second / 60 % 60,
+        second % 60
+    )
+}
+
+fn utc_date(days_since_epoch: u64) -> (u64, u64, u64) {
+    let shifted = days_since_epoch + 719_468;
+    let era = shifted / 146_097;
+    let day_of_era = shifted % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let march_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * march_month + 2) / 5 + 1;
+    let month = if march_month < 10 {
+        march_month + 3
+    } else {
+        march_month - 9
+    };
+    let year = era * 400 + year_of_era + u64::from(month <= 2);
+    (year, month, day)
+}
+
 #[derive(Debug, Clone)]
 pub struct Evidence {
     root: PathBuf,
@@ -22,6 +51,31 @@ impl Evidence {
             root: directory,
             run_id: run_id.to_string(),
         })
+    }
+
+    pub fn create_new(root: &Path, run_id: &str) -> Result<Evidence, GraftError> {
+        let failed = |error: std::io::Error| GraftError::Io(format!("evidence dir: {error}"));
+        fs::create_dir_all(root).map_err(failed)?;
+        for attempt in 1..1000u32 {
+            let id = match attempt {
+                1 => run_id.to_string(),
+                _ => format!("{run_id}-{attempt}"),
+            };
+            let directory = root.join(&id);
+            match fs::create_dir(&directory) {
+                Ok(()) => {
+                    return Ok(Evidence {
+                        root: directory,
+                        run_id: id,
+                    })
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(failed(error)),
+            }
+        }
+        Err(GraftError::Io(format!(
+            "evidence dir: no free name for {run_id}"
+        )))
     }
 
     pub fn root(&self) -> &Path {

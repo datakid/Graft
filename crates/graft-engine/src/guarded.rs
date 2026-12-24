@@ -8,6 +8,16 @@ pub struct WriteRecord {
     pub len: u64,
 }
 
+pub fn check_destroy_confirmation(typed: &str, serial: &str) -> Result<(), GraftError> {
+    if typed == format!("ERASE {serial}") {
+        Ok(())
+    } else {
+        Err(GraftError::Refused(vec![
+            "second confirmation is not `ERASE <destination serial>`".to_string(),
+        ]))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct GuardedWriter {
     allowed: Vec<(u64, u64)>,

@@ -195,3 +195,26 @@ NOTE: empty, zero length, out of disk and overlapping extents are refused before
 NOTE: winf: E24 changes SnapshotSet.device to devices: Vec<D>; graft-winf snapshot.rs and snapshot_live_tests.rs do not compile until W14. MockSnapshotProvider::with_volume adds a second mock volume
 NOTE: cargo-mutants 27.1.0 over snapshot.rs: 49 mutants, 36 caught, 0 missed, 5 timeouts (read_at loop, test hang), 8 unviable
 READY: engine/e24-snapshot-set STACKED on engine/e21-survivors, merge with W14: windows jobs that build graft-winf are red on this branch alone
+DONE: E26 each run writes to <evidence>/run-<yyyymmdd>T<hhmmss>Z-<pid>, with -2, -3 when the name is taken (Evidence::create_new); run and resume lock <evidence>/run.lock, resume finds it two levels above --journal; run takes the lock before it creates the run directory; an aborted run prints the run directory
+NOTE: a journal moved out of its evidence directory locks two levels above where it now lies
+NOTE: u_cli_exit_run_engine_error calls end_run with an error, the run directory name is no longer known in advance, so no test can plant a journal.tsv directory in it
+NOTE: for LEAD, README usage of report and verify takes the run directory, `<dir>` could read `<run dir>` as in graft --help
+NOTE: cargo-mutants 27.1.0 over the E26 diff: 93 mutants, 92 caught, 0 missed, 1 unviable
+NOTE: E24 and E26 both append to this file, the later merge conflicts here: keep both blocks
+READY: engine/e26-run-ids
+DONE: E25 run takes Option<&mut dyn BootWriter> as its last argument; with a writer BootConfig calls install_boot_files, ensure_fallback_loader and read_back and takes the checks from them only; a failed step stops the sequence, Install and StoreMissing are Failed, StoreUnreadable is Unverified (read_back Install was Unverified before); m_boot_01..05 now also go through run, u_boot_run_* pin the call order
+NOTE: graft still passes no writer: run and selfcheck use mock devices and a mock writer would report a false PASS. WinBootWriter is called by graft only after E8 connects the Windows devices
+NOTE: for LEAD, D-30 puts no condition on the boot step, so the writer also runs after verification found mismatches (verdict is FAIL but the destination may be made bootable); say if BootConfig should skip it then
+NOTE: cargo-mutants 27.1.0 over the E25 diff: 14 mutants, 7 caught, 0 missed, 7 unviable
+READY: engine/e25-boot-writer STACKED on engine/e26-run-ids
+NOTE: CI run 51447279485 was red on traceability, the new tests had ids m_boot_06..10 that TEST-PLAN does not have; fixed
+READY: engine/e25-boot-writer (supersedes 7563172)
+DONE: E27 run and resume require --confirm-destroy "ERASE <destination serial>" (D-32), exact match, checked by the CLI and again by run before the first write; RunConfig gained confirm_destroy
+DONE: E27 FR-W-05: the backup GPT was written before the payloads; PartitionTable now writes the protective MBR, primary header and entries, Flush writes the backup entries and header after Copy
+DONE: E27 FR-W-07: run flushes the destination once more in Report, T-WRITE-07 asks for a flush at completion; m_write_01, 02, 05, 06, 07, 08 added, each fails under a hand mutation; 03 and 04 stay with E8
+NOTE: for LEAD, ci.yml honesty step is not testing what it says: after `set +e` only its last line sets the step result, so it passed on CI run 51453235026 with the run refused (exit 2, no INCOMPLETE). It needs --confirm-destroy "ERASE DST-SYNTH-001" on the run line and `set -e` again after STATUS=$?. README usage needs the flag too
+NOTE: for LEAD, until Flush the end of the destination still holds whatever backup GPT the disk had before the run; FR-W-05 has no step that clears it
+NOTE: E23: an interrupted Copy leaves only the primary table, compare that and let Flush write the backup. t_res_01 now expects writes in PartitionTable, Copy and Flush
+NOTE: a segment that runs past its partition into the next planned partition is inside the plan ranges, the guard checks the union of ranges, not the partition of the segment
+NOTE: cargo-mutants 27.1.0 over the E27 diff: 19 mutants, 16 caught, 1 timeout (parse loop, test hang), 2 unviable
+READY: engine/e27-write-confirm STACKED on engine/e25-boot-writer
