@@ -29,16 +29,7 @@ if ($hashes[0] -ne $hashes[1]) {
     $left = [IO.File]::ReadAllBytes($binaries[0])
     $right = [IO.File]::ReadAllBytes($binaries[1])
     "sizes $($left.Length) $($right.Length)"
-    $shown = 0
-    $last = -64
-    for ($at = 0; $at -lt [Math]::Min($left.Length, $right.Length) -and $shown -lt 12; $at++) {
-        if ($left[$at] -ne $right[$at] -and $at - $last -ge 64) {
-            $last = $at
-            $shown++
-            $from = [Math]::Max(0, $at - 16)
-            $text = [Text.Encoding]::ASCII.GetString($left, $from, 64) -replace "[^ -~]", "."
-            "offset $at near: $text"
-        }
-    }
+    $readable = { param($bytes) [regex]::Matches([Text.Encoding]::ASCII.GetString($bytes), "[ -~]{6,}") | ForEach-Object { $_.Value } | Where-Object { $_ -match "[\\/]|\.rs|\.c|graft" } | Sort-Object -Unique }
+    Compare-Object (& $readable $left) (& $readable $right) | Select-Object -First 20 | ForEach-Object { "$($_.SideIndicator) $($_.InputObject.Substring(0, [Math]::Min(200, $_.InputObject.Length)))" }
     throw "T-REL-03: the two builds differ"
 }
