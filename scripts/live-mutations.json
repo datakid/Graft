@@ -12,7 +12,7 @@
  {
   "id": "LS2",
   "file": "crates/graft-winf/src/snapshot.rs",
-  "old": "impl Drop for Active {\n    fn drop(&mut self) {\n        let _ = self.delete();",
+  "old": "impl Drop for Active {\n    fn drop(&mut self) {\n        let _ = self.finish();",
   "new": "impl Drop for Active {\n    fn drop(&mut self) {\n        let _ = ();",
   "test": "snapshot_live_tests",
   "what": "dropping a held snapshot does not delete it",

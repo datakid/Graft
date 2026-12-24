@@ -176,7 +176,7 @@ impl SourcePartition {
         } else if *type_guid == WINRE_TYPE {
             PartitionKind::WinRe
         } else if *type_guid == BASIC_DATA_TYPE {
-            PartitionKind::Windows
+            PartitionKind::Basic
         } else {
             PartitionKind::Other
         }
@@ -225,6 +225,13 @@ impl SourceFacts {
 
     pub fn has_esp(&self) -> bool {
         self.esp().is_some()
+    }
+
+    pub fn has_stray_windows_partition(&self) -> bool {
+        self.partitions.iter().any(|partition| {
+            partition.kind == PartitionKind::Windows
+                && partition.index != self.windows_partition_index
+        })
     }
 
     pub fn non_ntfs_windows_partition(&self) -> Option<&SourcePartition> {

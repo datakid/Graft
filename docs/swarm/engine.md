@@ -190,6 +190,11 @@ NOTE: the plan-error exits of run and resume (2) have no test: build_plan gets f
 READY: engine/e21-survivors STACKED on engine/s1-review
 NOTE: CI run 51193712239 was red on the windows test jobs (three run tests put evidence in the temp dir, on C:, which the demo source owns, so R17 refuses first; now cfg(unix) like the lock tests) and on ownership (two merge bases, fixed by merging origin/main)
 READY: engine/e21-survivors (supersedes 77d3e4e)
+DONE: E24 SnapshotSet holds one device per extent and SnapshotBackedSource::open takes &[(start, len)] with devices in the order of the extents; reads are split at every extent edge; m_snap_01 added, m_snap_02 to 05 now run with two extents
+NOTE: empty, zero length, out of disk and overlapping extents are refused before create, so no set exists; a device count or size mismatch releases the set
+NOTE: winf: E24 changes SnapshotSet.device to devices: Vec<D>; graft-winf snapshot.rs and snapshot_live_tests.rs do not compile until W14. MockSnapshotProvider::with_volume adds a second mock volume
+NOTE: cargo-mutants 27.1.0 over snapshot.rs: 49 mutants, 36 caught, 0 missed, 5 timeouts (read_at loop, test hang), 8 unviable
+READY: engine/e24-snapshot-set STACKED on engine/e21-survivors, merge with W14: windows jobs that build graft-winf are red on this branch alone
 DONE: E26 each run writes to <evidence>/run-<yyyymmdd>T<hhmmss>Z-<pid>, with -2, -3 when the name is taken (Evidence::create_new); run and resume lock <evidence>/run.lock, resume finds it two levels above --journal; run takes the lock before it creates the run directory; an aborted run prints the run directory
 NOTE: a journal moved out of its evidence directory locks two levels above where it now lies
 NOTE: u_cli_exit_run_engine_error calls end_run with an error, the run directory name is no longer known in advance, so no test can plant a journal.tsv directory in it
@@ -214,8 +219,9 @@ NOTE: a segment that runs past its partition into the next planned partition is 
 NOTE: cargo-mutants 27.1.0 over the E27 diff: 19 mutants, 16 caught, 1 timeout (parse loop, test hang), 2 unviable
 READY: engine/e27-write-confirm STACKED on engine/e25-boot-writer
 DONE: E22 FR-R-02: each segment is appended to manifest.tsv and synced before the next source read; copy_partition hands each SegmentRecord to a callback; Copy starts with an empty manifest.tsv; the failed-exit rewrite now keeps the completed segments
-NOTE: for LEAD, the E22 job asks for t_res_02 but graft-core durability_tests has that id and tests a fake sink, not run; a second one is SPLIT. Mine are u_res_02_*; if CORE renames theirs, I rename the order test to t_res_02
+REQUEST: LEAD, the E22 job asks for t_res_02 but graft-core durability_tests has that id and tests a fake sink, not run; a second one is SPLIT. Mine are u_res_02_*. If yours is renamed to u_res_<slug>, I rename the order test to t_res_02
 NOTE: on the previous runner.rs three of the four u_res_02 tests fail; the stop at the end of Copy passed there already
-NOTE: for CORE, Manifest::record and mark_verified search the whole list, so a copy costs time in the square of the segment count
+REQUEST: LEAD, Manifest::record and mark_verified search the whole list, so a copy costs time in the square of the segment count
 NOTE: cargo-mutants 27.1.0 over the E22 diff: 2 mutants, 1 caught, 0 missed, 1 unviable
 READY: engine/e22-manifest-append STACKED on engine/e27-write-confirm
+READY: engine/e22-manifest-append, origin/main merged, no longer stacked

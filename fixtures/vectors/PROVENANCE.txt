@@ -1,4 +1,4 @@
-Captured by .github/workflows/vectors-capture.yml run 50449576935. Bytes are stored as hexadecimal text in this directory, one file per kind in reference-vectors.tsv.
+Captured by .github/workflows/vectors-capture.yml run 50449576935. Bytes are stored as hexadecimal text in this directory, one file per kind in reference-vectors.tsv. real_layout.hex is not from that run: it is LBA 0 to 33 of fixtures/layouts/user-win11-layout.txt, see fixtures/layouts/PROVENANCE.txt.
 
 windows
 os Microsoft Windows Server 2022 Datacenter 10.0.20348 build 20348

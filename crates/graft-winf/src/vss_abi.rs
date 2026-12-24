@@ -247,11 +247,33 @@ pub fn snapshot_volume_root(text: &str) -> Option<String> {
     }
 }
 
+pub fn snapshot_volume_name(text: &str) -> Option<String> {
+    if let Some(root) = snapshot_volume_root(text) {
+        return Some(root);
+    }
+    let guid = text
+        .strip_prefix(r"\\?\Volume{")?
+        .trim_end_matches('\\')
+        .strip_suffix('}')?;
+    let shaped = guid.len() == 36
+        && guid.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+    shaped.then(|| format!(r"\\?\Volume{{{guid}}}\"))
+}
+
 pub fn hresult_text(hresult: Hresult) -> String {
     format!("0x{:08X}", hresult as u32)
 }
 
 pub fn volume_device_path(root: &str) -> Option<String> {
-    let root = snapshot_volume_root(root)?;
-    Some(format!("\\\\.\\{}:", &root[..1]))
+    let name = snapshot_volume_name(root)?;
+    match snapshot_volume_root(&name) {
+        Some(drive) => Some(format!("\\\\.\\{}:", &drive[..1])),
+        None => Some(name.trim_end_matches('\\').to_string()),
+    }
 }

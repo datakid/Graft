@@ -412,9 +412,8 @@ pub enum MockSnapshotFault {
 pub struct MockSnapshotProvider {
     fault: MockSnapshotFault,
     device_fault: MockFault,
-    extent_len: u64,
+    volumes: Vec<(u64, u8)>,
     sector_size: u32,
-    fill: u8,
     created: u64,
     live: Vec<String>,
     release_calls: u64,
@@ -425,13 +424,17 @@ impl MockSnapshotProvider {
         MockSnapshotProvider {
             fault: MockSnapshotFault::None,
             device_fault: MockFault::None,
-            extent_len,
+            volumes: vec![(extent_len, fill)],
             sector_size,
-            fill,
             created: 0,
             live: Vec::new(),
             release_calls: 0,
         }
+    }
+
+    pub fn with_volume(mut self, extent_len: u64, fill: u8) -> MockSnapshotProvider {
+        self.volumes.push((extent_len, fill));
+        self
     }
 
     pub fn with_fault(mut self, fault: MockSnapshotFault) -> MockSnapshotProvider {
@@ -480,11 +483,18 @@ impl SnapshotProvider for MockSnapshotProvider {
         }
         self.created += 1;
         let id = format!("snapshot-{}", self.created);
-        let mut device = MockDevice::new("snapshot", &id, self.extent_len, self.sector_size)
-            .with_fault(self.device_fault);
-        device.fill(self.fill);
+        let devices = self
+            .volumes
+            .iter()
+            .map(|&(extent_len, fill)| {
+                let mut device = MockDevice::new("snapshot", &id, extent_len, self.sector_size)
+                    .with_fault(self.device_fault);
+                device.fill(fill);
+                device
+            })
+            .collect();
         self.live.push(id.clone());
-        Ok(SnapshotSet { id, device })
+        Ok(SnapshotSet { id, devices })
     }
 
     fn release(&mut self, id: &str) -> Result<(), SnapshotError> {

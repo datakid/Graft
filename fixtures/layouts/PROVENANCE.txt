@@ -5,3 +5,9 @@ It is a real Windows installation layout. It is not a Windows 11 layout and does
 Partition order on disk is MSR, Recovery, ESP, Basic (C:), which differs from the usual ESP, MSR, Basic, Recovery order.
 
 Format: header lines, a `partitions` table (index, offset bytes, size bytes, type GUID, partition GUID, type name, is boot/system flags as printed by the script), `head_lba0_to_33` (34 sectors, 16 lines of 32 bytes each per sector, lowercase hex), `tail_last_33_sectors` (33 sectors in the same form).
+
+user-win11-layout.txt was produced by scripts/dump-real-layout.ps1 on the owner's Windows 11 system disk (build 26300, SATA, GPT, 512 byte logical and 4096 byte physical sectors, 1000204886016 bytes) on 2026-12-23.
+
+The repository is public, so the disk GUID, the five partition GUIDs and the MBR disk signature were replaced with random values, in the table and in both GPT copies, and the header and entry CRCs were recomputed. Offsets, sizes, type GUIDs, attributes and names are as recorded. Line endings are LF.
+
+Partition order on disk is ESP, MSR, Basic (C:), Recovery, Basic (data). There is a 1 MiB gap before the data partition and 1777152 bytes after it.

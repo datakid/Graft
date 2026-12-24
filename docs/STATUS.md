@@ -19,7 +19,7 @@ required. If this file and any other document disagree, this file is correct.
 | Windows device layer (`graft-winf`) | Partly written: error mapping, aligned buffers, handles, privilege, disk and volume queries, volume lock and dismount, raw disk handles | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job. Never run against a physical disk. Not wired into the CLI |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
 | BCD and boot-entry writer | Written, not verified on hardware | Runs `bcdboot` onto the ESP of a scratch GPT VHD on `windows-2022` in the `winf-live` job and reads the store back through `bcdedit`. The CLI does not call it yet. Never booted a machine |
-| Reference vectors | 7 of 8 captured from Windows and `sgdisk` | The real Windows 11 layout dump is pending |
+| Reference vectors | 8 of 8 captured and locked | Windows, `sgdisk`, and the partition table of one Windows 11 machine with its identifiers replaced |
 | Physical hardware qualification | Not started | |
 | Independent boot verification | Not started | |
 
@@ -67,8 +67,8 @@ destination is started from the firmware boot menu.
 
 ### Wiring `graft-winf` into `graft-cli`
 
-The CLI runs against a synthetic backend. It cannot touch a real disk. The run lock exists as a
-library facility and no run takes it yet.
+The CLI runs against a synthetic backend. It cannot touch a real disk. `run` and `resume` take
+the run lock in the evidence directory.
 
 ---
 
@@ -109,11 +109,10 @@ The synthetic run, `graft run --confirm-serial DST-SYNTH-001`, ends `INCOMPLETE`
 
 1. Finish the Windows layer: snapshot capture and the boot writer, each with live tests on a VHD.
 2. Wire `graft-winf` into the CLI behind `cfg(windows)`, read-only commands first.
-3. Capture the real Windows 11 partition layout and close the reference vector set.
-4. Run the whole path against an expendable physical disk and close G3 to G10.
-5. Buying or borrowing the hardware in `docs/ENVIRONMENT.md` section 4.2 is the entry price for
+3. Run the whole path against an expendable physical disk and close G3 to G10.
+4. Buying or borrowing the hardware in `docs/ENVIRONMENT.md` section 4.2 is the entry price for
    G11 to G13.
-6. Only after a machine boots with the source disk physically removed does this product exist.
+5. Only after a machine boots with the source disk physically removed does this product exist.
 
 ---
 
