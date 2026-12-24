@@ -192,3 +192,6 @@ REQUEST: lead: merge winf/w14-drop-fix with your W14. scripts/live-mutations.jso
 READY: winf/w14-drop-fix 72f7623 run 51465185256 green except vectors-gate and ownership (the stacked engine files)
 NOTE: user/real-layout adds fixtures/layouts/user-win11-layout.txt, the owner's Windows 11 system disk (build 26300, 1000204886016 bytes), for the `real_layout` row (CORE). The repo is public, so disk and partition GUIDs and the MBR signature are random and the CRCs recomputed. graft-core plans it onto an equal or larger disk; build 26300 is above MAX_WINDOWS_BUILD 26100, so W09.
 NOTE: winf/probe-w14 and winf/probe-w12 are temporary and can be deleted, my delete push fails.
+DONE: W15
+NOTE: W-05: `transfer::transfer_in_chunks` holds the read and write loop of `WinDisk`, u_transfer_01 to 06, 7 mutants all caught. W-11: w_leak_02 to 04 run disks, volume locks and snapshots 50 times after 5 warm up rounds and allow 25 handles of noise, w_leak_01 shows that 50 unclosed handles are counted. w_leak_04 adds about 155 s to winf-live. One `SAFETY.md` row for the test file.
+READY: winf/w15-accounting-handles 7bc73f7 run 51609414736 all green
