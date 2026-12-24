@@ -17,7 +17,10 @@ pub fn extents_error_means_no_disk(code: u32) -> bool {
 }
 
 pub fn information_error_keeps_volume(code: u32) -> bool {
-    matches!(code, ERROR_UNRECOGNIZED_VOLUME | ERROR_ACCESS_DENIED)
+    matches!(
+        code,
+        ERROR_UNRECOGNIZED_VOLUME | ERROR_ACCESS_DENIED | ERROR_NOT_READY
+    )
 }
 
 pub fn skip_volume_without_disk<T>(extents: Result<T, WinError>) -> Result<Option<T>, WinError> {

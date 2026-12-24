@@ -278,7 +278,7 @@ fn u_assemble_information_errors_that_keep_a_volume_are_exactly_two() {
     for code in [5u32, 1005] {
         assert!(information_error_keeps_volume(code), "{code}");
     }
-    for code in [0u32, 1, 2, 21, 32, 87, 1112, 1117, 1392] {
+    for code in [0u32, 1, 2, 32, 87, 1112, 1117, 1392] {
         assert!(!information_error_keeps_volume(code), "{code}");
     }
 }
@@ -317,7 +317,7 @@ fn u_assemble_an_unreadable_volume_is_kept_without_label_and_file_system() {
 
 #[test]
 fn u_assemble_any_other_information_error_fails_the_whole_call() {
-    for code in [1u32, 21, 32, 87, 1112, 1117] {
+    for code in [1u32, 32, 87, 1112, 1117] {
         assert_eq!(
             keep_volume_without_information(Err(failure(code))),
             Err(failure(code))
@@ -330,5 +330,14 @@ fn u_assemble_readable_volume_information_is_returned_unchanged() {
     assert_eq!(
         keep_volume_without_information(Ok(("LABEL".to_string(), "NTFS".to_string()))),
         Ok(Some(("LABEL".to_string(), "NTFS".to_string())))
+    );
+}
+
+#[test]
+fn u_assemble_a_volume_that_is_not_ready_for_information_is_kept_without_it() {
+    assert!(information_error_keeps_volume(ERROR_NOT_READY));
+    assert_eq!(
+        keep_volume_without_information(Err(failure(ERROR_NOT_READY))),
+        Ok(None)
     );
 }

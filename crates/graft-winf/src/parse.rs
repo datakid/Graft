@@ -559,3 +559,56 @@ pub fn bus_is_storage_spaces(raw: u32) -> bool {
 pub fn smart_report_unsupported(code: u32) -> bool {
     code == ERROR_INVALID_FUNCTION || code == ERROR_NOT_SUPPORTED
 }
+
+pub const ENTRY_OFFSET_GPT_ATTRIBUTES: usize = 64;
+pub const ENTRY_OFFSET_GPT_NAME: usize = 72;
+pub const GPT_NAME_UNITS: usize = 36;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GptPartition {
+    pub type_guid: Guid,
+    pub unique_guid: Guid,
+    pub offset_bytes: u64,
+    pub len_bytes: u64,
+    pub attributes: u64,
+    pub name: String,
+}
+
+fn gpt_name(entry: &[u8]) -> Result<String, ParseError> {
+    let bytes = slice_at(entry, ENTRY_OFFSET_GPT_NAME, GPT_NAME_UNITS * 2, "gpt name")?;
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .take_while(|&unit| unit != 0)
+        .collect();
+    String::from_utf16(&units).map_err(|_| ParseError::NotText { what: "gpt name" })
+}
+
+pub fn parse_gpt_partitions(buffer: &[u8]) -> Result<Vec<GptPartition>, ParseError> {
+    let layout = parse_drive_layout(buffer)?;
+    let mut partitions = Vec::new();
+    for (index, entry) in layout.entries.iter().enumerate() {
+        let EntryKind::Gpt { type_guid, id } = &entry.kind else {
+            continue;
+        };
+        if type_guid.is_zero() {
+            continue;
+        }
+        let raw = slice_at(
+            buffer,
+            LAYOUT_OFFSET_ENTRIES + index * PARTITION_ENTRY_SIZE,
+            PARTITION_ENTRY_SIZE,
+            "layout entry",
+        )?;
+        let attributes = i64_at(raw, ENTRY_OFFSET_GPT_ATTRIBUTES, "gpt attributes")? as u64;
+        partitions.push(GptPartition {
+            type_guid: *type_guid,
+            unique_guid: *id,
+            offset_bytes: entry.starting_offset,
+            len_bytes: entry.length,
+            attributes,
+            name: gpt_name(raw)?,
+        });
+    }
+    Ok(partitions)
+}

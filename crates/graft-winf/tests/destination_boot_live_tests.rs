@@ -353,3 +353,27 @@ fn w_boot_15_no_letter_is_left_after_a_later_step_fails() {
     );
     assert_eq!(disk.mount_points(), Vec::<String>::new());
 }
+
+#[test]
+fn w_enum_06_volumes_that_arrived_while_automount_was_off_do_not_fail_enumeration() {
+    let _serial = serialised();
+    let disk = Disk::create("w_enum_06");
+    let _automount = AutoMountGuard::disable().expect("disable automount");
+    disk.write_table_with_new_partition_ids();
+
+    let started = std::time::Instant::now();
+    loop {
+        let volumes = graft_winf::enumerate_disk_facts()
+            .expect("enumerate with volumes that arrived while automount was off")
+            .into_iter()
+            .find(|facts| facts.index == disk.index)
+            .expect("the test disk")
+            .volumes
+            .len();
+        if volumes >= 2 {
+            break;
+        }
+        assert!(started.elapsed().as_secs() < 60, "{volumes} volumes");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
