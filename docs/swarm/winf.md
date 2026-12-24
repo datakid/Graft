@@ -197,3 +197,6 @@ NOTE: W18 `read_source_facts` in source_facts.rs, `os_random` in random.rs, D-38
 NOTE: D-38 alone did not work: after `GetVolumeInformationW` the first sector read of the same volume also fails with 21 (run 51518169107). `read_encryption_only` now counts such a volume as encrypted, so it is never reported unencrypted unread; on a source disk that gives R08. Run 51519682121 saw a volume in that state enumerate after the fix. The state depends on timing, so w_boot_12 only asserts that enumeration succeeds there.
 REQUEST: lead: add to D-38 that a volume not ready for the sector read counts as encrypted, or say otherwise.
 READY: winf/w18-source-facts c586fd2
+DONE: W15
+NOTE: W-05: `transfer::transfer_in_chunks` holds the read and write loop of `WinDisk`, u_transfer_01 to 06, 7 mutants all caught. W-11: w_leak_02 to 04 run disks, volume locks and snapshots 50 times after 5 warm up rounds and allow 25 handles of noise, w_leak_01 shows that 50 unclosed handles are counted. w_leak_04 adds about 155 s to winf-live. One `SAFETY.md` row for the test file.
+READY: winf/w15-accounting-handles 7bc73f7 run 51609414736 all green

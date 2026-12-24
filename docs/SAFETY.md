@@ -120,6 +120,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/mount.rs` | Drive letter lookup, assignment and removal for the destination volumes | A letter left on the destination, a letter removed that was not assigned here, a wrong volume mounted | 3 |
 | `graft-winf/src/source_facts.rs` | Firmware type, free space of the source volumes and registry values of the running system | A failed query treated as a default, a wrong fact passed to the policy | 3 |
 | `graft-winf/src/random.rs` | System preferred random number generator | A failed call leaving predictable bytes used as a seed | 1 |
+| `graft-winf/tests/handle_leak_live_tests.rs` | Handle count of the test process | A failed query read as a count, a leak reported as none | 1 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 

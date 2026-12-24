@@ -32,6 +32,7 @@ pub mod random;
 pub mod snapshot;
 pub mod source_bcd;
 pub mod source_facts;
+pub mod transfer;
 #[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
