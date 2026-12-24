@@ -150,6 +150,15 @@ pub(crate) fn update_disk_properties(index: u32) -> Result<(), WinError> {
     Ok(())
 }
 
+pub(crate) fn read_layout_buffer(index: u32) -> Result<Vec<u8>, WinError> {
+    let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
+    query_growing(
+        &handle,
+        IOCTL_DISK_GET_DRIVE_LAYOUT_EX,
+        "IOCTL_DISK_GET_DRIVE_LAYOUT_EX",
+    )
+}
+
 pub(crate) fn read_gpt_ids(index: u32) -> Result<(Guid, DriveLayout), WinError> {
     let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
     let buffer = query_growing(

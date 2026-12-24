@@ -112,12 +112,14 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/privilege.rs` | Token query and adjustment | Privilege not restored, wrong token access mask | 6 |
 | `graft-winf/src/process.rs` | Process open, exit code query and process times query | Handle leak, stale exit code read as alive | 6 |
 | `graft-winf/src/snapshot.rs` | COM start and stop, `vssapi.dll` load and export lookup, calls through hand declared COM vtables, BSTR reads, raw pointer to slice | Slot order wrong in a vtable, interface used after Release, string read past its terminator, snapshot left behind | 35 |
-| `graft-winf/src/enumerate.rs` | System and Windows directory lookup, volume name, label, file system and mount point queries | Wrong volume attributed to a disk, a truncated name or buffer trusted, a failed call treated as empty | 5 |
+| `graft-winf/src/enumerate.rs` | System and Windows directory lookup, volume name, label, file system and mount point queries, system partition device name from the registry | Wrong volume attributed to a disk, a truncated name or buffer trusted, a failed call treated as empty | 7 |
 | `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent | 8 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
 | `graft-winf/src/device.rs` | Positioned reads, writes and flush on the physical handle, 1 of the 4 blocks is in a live test | Transfer length passed to the driver larger than the aligned scratch buffer, write through a source handle | 4 |
 | `graft-winf/src/source_bcd.rs` | Read only open, query and enumeration of the registry key of the running boot store, and its close | Buffer length passed to the registry larger than the buffer, a key or value skipped and the store wrongly reported unchanged, handle leak | 5 |
 | `graft-winf/src/mount.rs` | Drive letter lookup, assignment and removal for the destination volumes | A letter left on the destination, a letter removed that was not assigned here, a wrong volume mounted | 3 |
+| `graft-winf/src/source_facts.rs` | Firmware type, free space of the source volumes and registry values of the running system | A failed query treated as a default, a wrong fact passed to the policy | 3 |
+| `graft-winf/src/random.rs` | System preferred random number generator | A failed call leaving predictable bytes used as a seed | 1 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 

@@ -10,8 +10,8 @@ use graft_core::layout::{LayoutPlan, TargetAction, TargetPartition};
 use graft_engine::boot::{BootError, BootWriter};
 use graft_engine::device::BlockDevice;
 use graft_winf::{
-    disk_mount_points, enumerate_disk_identities, open_destination_vhd, open_source,
-    AutoMountGuard, SourceStore, WinBootWriter,
+    disk_mount_points, enumerate_disk_facts, enumerate_disk_identities, open_destination_vhd,
+    open_source, AutoMountGuard, SourceStore, WinBootWriter,
 };
 use std::path::{Path, PathBuf};
 
@@ -278,6 +278,13 @@ fn w_boot_12_an_install_on_the_destination_disk_reads_back_the_planned_guids() {
         .install_boot_files(&plan)
         .expect("install_boot_files");
     assert_eq!(disk.mount_points().len(), 2);
+    let volumes = enumerate_disk_facts()
+        .expect("enumerate after volumes arrived while automount was off")
+        .into_iter()
+        .find(|facts| facts.index == disk.index)
+        .expect("the test disk")
+        .volumes;
+    assert!(volumes.len() >= 2, "{volumes:?}");
     writer
         .ensure_fallback_loader(&plan)
         .expect("ensure_fallback_loader");
