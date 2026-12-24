@@ -238,3 +238,4 @@ REQUEST: LEAD: t_res_04 and t_res_06 live in graft-core durability_tests, the en
 NOTE: a resume run stopped before Copy leaves a journal that is Restartable or Unsafe, the operator resumes from the older journal
 NOTE: graft resume on the mock destination always refuses with a table mismatch, the blank device holds no table; the copy path is tested through resume_with until E8 brings real devices
 NOTE: cargo-mutants 27.1.0 over the E23 diff: 59 mutants, every one caught or unviable
+READY: engine/e23-resume
