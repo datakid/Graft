@@ -1,9 +1,10 @@
 use crate::boot::{boot_checks_from_writer, BootWriter};
-use crate::device::{BlockDevice, CancelToken};
+use crate::device::{BlockDevice, CancelToken, DeviceInfo};
 use crate::evidence::Evidence;
 use crate::guarded::{check_destroy_confirmation, GuardedWriter};
 use crate::verify::{DigestAccumulator, SegmentDigest, VerificationReport};
 use graft_core::error::GraftError;
+use graft_core::facts::SourcePartition;
 use graft_core::gpt::{GptEntry, GptHeader, GptTable};
 use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::{LayoutPlan, TargetAction};
@@ -12,7 +13,8 @@ use graft_core::mbr::Mbr;
 use graft_core::progress::Transfer;
 use graft_core::verdict::{BootCheck, Mismatch, RunOutcome, Verdict};
 use graft_core::GPT_ENTRY_COUNT;
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct RunConfig {
@@ -24,6 +26,7 @@ pub struct RunConfig {
     pub evidence_dir: Option<PathBuf>,
     pub failpoint: Option<Failpoint>,
     pub windows_build: u32,
+    pub destination_model: String,
 }
 
 impl Default for RunConfig {
@@ -37,6 +40,7 @@ impl Default for RunConfig {
             evidence_dir: None,
             failpoint: None,
             windows_build: 22631,
+            destination_model: String::new(),
         }
     }
 }
@@ -347,6 +351,7 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
     source: &mut S,
     plan: &LayoutPlan,
     chunk_bytes: u64,
+    keep_identical: bool,
     completed: &mut dyn FnMut(SegmentRecord) -> Result<(), GraftError>,
 ) -> Result<(), GraftError> {
     let sector = plan.sector_size as u64;
@@ -364,7 +369,14 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
                     GraftError::Io(format!("source read at {source_offset}: {error}"))
                 })?;
             let digest = graft_core::manifest::digest_bytes(&buffer);
-            writer.write(destination, destination_offset, &buffer)?;
+            let unchanged = keep_identical && {
+                let mut present = vec![0u8; len as usize];
+                writer.read(destination, destination_offset, &mut present)?;
+                present == buffer
+            };
+            if !unchanged {
+                writer.write(destination, destination_offset, &buffer)?;
+            }
             completed(SegmentRecord {
                 partition: target.source_index,
                 offset: destination_offset,
@@ -621,6 +633,25 @@ pub fn classify_resume(
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct EarlierRun {
+    pub journal: Journal,
+    pub plan: LayoutPlan,
+    pub manifest: Manifest,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Resume<'a> {
+    pub earlier: &'a EarlierRun,
+    pub source_partitions: &'a [SourcePartition],
+}
+
+#[derive(Clone, Copy)]
+enum Work<'a> {
+    Fresh(&'a LayoutPlan),
+    Resumed(Resume<'a>),
+}
+
 pub fn run<D: BlockDevice, S: BlockDevice>(
     plan: &LayoutPlan,
     source: &mut S,
@@ -630,6 +661,63 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
     evidence: Option<&Evidence>,
     boot: Option<&mut dyn BootWriter>,
 ) -> Result<RunReport, GraftError> {
+    execute(
+        Work::Fresh(plan),
+        source,
+        destination,
+        config,
+        cancel,
+        evidence,
+        boot,
+    )
+}
+
+pub fn resume<D: BlockDevice, S: BlockDevice>(
+    request: Resume<'_>,
+    source: &mut S,
+    destination: &mut D,
+    config: &RunConfig,
+    cancel: Option<&CancelToken>,
+    evidence: Option<&Evidence>,
+    boot: Option<&mut dyn BootWriter>,
+) -> Result<RunReport, GraftError> {
+    execute(
+        Work::Resumed(request),
+        source,
+        destination,
+        config,
+        cancel,
+        evidence,
+        boot,
+    )
+}
+
+fn record_resume_refusal(
+    journal: &Journal,
+    outcome: &RunOutcome,
+    evidence: Option<&Evidence>,
+    error: &GraftError,
+) -> Result<(), GraftError> {
+    if let Some(store) = evidence {
+        store.write_journal(journal)?;
+        store.write_failed_verdict(Verdict::Refused, outcome, &error.to_string())?;
+    }
+    Ok(())
+}
+
+fn execute<D: BlockDevice, S: BlockDevice>(
+    work: Work<'_>,
+    source: &mut S,
+    destination: &mut D,
+    config: &RunConfig,
+    cancel: Option<&CancelToken>,
+    evidence: Option<&Evidence>,
+    boot: Option<&mut dyn BootWriter>,
+) -> Result<RunReport, GraftError> {
+    let plan = match work {
+        Work::Fresh(plan) => plan,
+        Work::Resumed(request) => &request.earlier.plan,
+    };
     let mut journal = Journal::new();
     let mut manifest = Manifest::new();
     let mut transfer = Transfer::new(plan.total_copy_bytes(), config.chunk_bytes);
@@ -664,11 +752,25 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                 });
             }
             stage.note(format!(
-                "identity serial={} capacity={} sector={}",
+                "identity serial={} capacity={} sector={} model={}",
                 destination.info().serial,
                 destination.info().capacity_bytes,
-                destination.info().sector_size
+                destination.info().sector_size,
+                config.destination_model
             ));
+            if let Work::Resumed(request) = work {
+                let admitted = admit(
+                    request,
+                    destination.info(),
+                    &config.destination_model,
+                    config.chunk_bytes,
+                );
+                if let Err(error) = admitted {
+                    stage.close(format!("resume refused: {error}"))?;
+                    record_resume_refusal(&journal, &outcome, evidence, &error)?;
+                    return Err(error);
+                }
+            }
             stage.close("destination serial matched")?;
         }
 
@@ -723,16 +825,28 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
 
         {
             let stage = Stage::new(&mut journal, &control, Phase::PartitionTable, "")?;
-            let written = clear_backup_table(&mut writer, destination, plan)
-                .and_then(|()| write_primary_table(&mut writer, destination, plan));
-            match written {
-                Ok(()) => {
-                    stage.close(format!("{} bytes written", writer.bytes_written()))?;
+            match work {
+                Work::Fresh(_) => {
+                    let written = clear_backup_table(&mut writer, destination, plan)
+                        .and_then(|()| write_primary_table(&mut writer, destination, plan));
+                    match written {
+                        Ok(()) => {
+                            stage.close(format!("{} bytes written", writer.bytes_written()))?;
+                        }
+                        Err(error) => {
+                            stage.close(format!("table write failed: {error}"))?;
+                            return Err(error);
+                        }
+                    }
                 }
-                Err(error) => {
-                    stage.close(format!("table write failed: {error}"))?;
-                    return Err(error);
-                }
+                Work::Resumed(_) => match compare_destination(destination, plan) {
+                    Ok(()) => stage.close("destination table matches the plan")?,
+                    Err(error) => {
+                        stage.close(format!("resume refused: {error}"))?;
+                        record_resume_refusal(&journal, &outcome, evidence, &error)?;
+                        return Err(error);
+                    }
+                },
             }
         }
 
@@ -755,6 +869,7 @@ pub fn run<D: BlockDevice, S: BlockDevice>(
                 source,
                 plan,
                 config.chunk_bytes,
+                matches!(work, Work::Resumed(_)),
                 &mut completed,
             ) {
                 Ok(()) => {
@@ -988,15 +1103,16 @@ pub fn classify_journal(journal: &Journal) -> Result<RunClass, GraftError> {
     }
 }
 
-pub fn recorded_identity(journal: &Journal) -> Option<(String, u64, u32)> {
+pub fn recorded_identity(journal: &Journal) -> Option<(String, u64, u32, String)> {
     let note = journal
         .entries()
         .iter()
         .find(|entry| entry.phase == Phase::Preflight && entry.detail.starts_with("identity "))?;
+    let (fields, model) = note.detail.split_once(" model=")?;
     let mut serial = None;
     let mut capacity = None;
     let mut sector = None;
-    for field in note.detail.split_whitespace().skip(1) {
+    for field in fields.split_whitespace().skip(1) {
         match field.split_once('=') {
             Some(("serial", value)) => serial = Some(value.to_string()),
             Some(("capacity", value)) => capacity = value.parse().ok(),
@@ -1004,13 +1120,13 @@ pub fn recorded_identity(journal: &Journal) -> Option<(String, u64, u32)> {
             _ => {}
         }
     }
-    Some((serial?, capacity?, sector?))
+    Some((serial?, capacity?, sector?, model.to_string()))
 }
 
-pub fn resume_gate<D: BlockDevice>(
+fn admit_destination(
     journal: &Journal,
-    destination: &mut D,
-    plan: &LayoutPlan,
+    info: &DeviceInfo,
+    model: &str,
 ) -> Result<Phase, GraftError> {
     let phase = match classify_journal(journal)? {
         RunClass::Resumable(phase) => phase,
@@ -1026,25 +1142,141 @@ pub fn resume_gate<D: BlockDevice>(
         }
         RunClass::Unsafe(reason) => return Err(GraftError::Aborted(reason)),
     };
-    let (serial, capacity, sector) = recorded_identity(journal).ok_or_else(|| {
-        GraftError::JournalCorrupt("no destination identity recorded".to_string())
-    })?;
-    let info = destination.info();
+    let (serial, capacity, sector, recorded_model) =
+        recorded_identity(journal).ok_or_else(|| {
+            GraftError::JournalCorrupt("no destination identity recorded".to_string())
+        })?;
     if !info.serial.eq_ignore_ascii_case(&serial)
         || info.capacity_bytes != capacity
         || info.sector_size != sector
+        || model.replace(['\r', '\n'], " ") != recorded_model
     {
         return Err(GraftError::DestinationChanged {
-            expected: format!("{serial} {capacity} bytes {sector} sector"),
+            expected: format!("{serial} {capacity} bytes {sector} sector model {recorded_model}"),
             found: format!(
-                "{} {} bytes {} sector",
+                "{} {} bytes {} sector model {model}",
                 info.serial, info.capacity_bytes, info.sector_size
             ),
         });
     }
+    Ok(phase)
+}
+
+fn compare_source(plan: &LayoutPlan, partitions: &[SourcePartition]) -> Result<(), GraftError> {
+    let planned: BTreeSet<(u32, u64, u64)> = plan
+        .partitions
+        .iter()
+        .map(|target| {
+            (
+                target.source_index,
+                target.source_first_lba,
+                target.source_last_lba,
+            )
+        })
+        .collect();
+    let found: BTreeSet<(u32, u64, u64)> = partitions
+        .iter()
+        .map(|partition| (partition.index, partition.first_lba, partition.last_lba))
+        .collect();
+    if planned != found {
+        return Err(GraftError::Refused(vec![
+            "source partition bounds differ from the frozen plan".to_string(),
+        ]));
+    }
+    Ok(())
+}
+
+fn check_manifest(
+    plan: &LayoutPlan,
+    manifest: &Manifest,
+    chunk_bytes: u64,
+) -> Result<(), GraftError> {
+    let sector = plan.sector_size as u64;
+    let mut segments = BTreeSet::new();
+    for target in &plan.partitions {
+        for (offset, len) in plan.segments_for(target, chunk_bytes) {
+            segments.insert((target.source_index, target.first_lba * sector + offset, len));
+        }
+    }
+    match manifest
+        .records()
+        .iter()
+        .find(|record| !segments.contains(&(record.partition, record.offset, record.len)))
+    {
+        Some(record) => Err(GraftError::ManifestCorrupt(format!(
+            "record for partition {} at {} length {} matches no segment of the plan",
+            record.partition, record.offset, record.len
+        ))),
+        None => Ok(()),
+    }
+}
+
+fn admit(
+    request: Resume<'_>,
+    info: &DeviceInfo,
+    model: &str,
+    chunk_bytes: u64,
+) -> Result<Phase, GraftError> {
+    let earlier = request.earlier;
+    let phase = admit_destination(&earlier.journal, info, model)?;
+    compare_source(&earlier.plan, request.source_partitions)?;
+    check_manifest(&earlier.plan, &earlier.manifest, chunk_bytes)?;
+    Ok(phase)
+}
+
+fn compare_destination<D: BlockDevice>(
+    destination: &mut D,
+    plan: &LayoutPlan,
+) -> Result<(), GraftError> {
     let table = read_partition_table(destination, plan.sector_size)
         .map_err(|error| GraftError::DestinationTableMismatch(format!("unreadable: {error}")))?;
-    compare_table(plan, &table)?;
+    compare_table(plan, &table)
+}
+
+pub fn load_earlier_run(journal_path: &Path, journal: Journal) -> Result<EarlierRun, GraftError> {
+    let plan_text = std::fs::read_to_string(journal_path.with_file_name("plan.json"))
+        .map_err(|error| GraftError::PlanCorrupt(format!("plan.json unreadable: {error}")))?;
+    let plan = LayoutPlan::parse_json(&plan_text)?;
+    let manifest = match std::fs::read_to_string(journal_path.with_file_name("manifest.tsv")) {
+        Ok(text) => Manifest::parse_resumable(&text)?,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::NotFound
+                && classify_journal(&journal)? == RunClass::Resumable(Phase::Copy) =>
+        {
+            Manifest::new()
+        }
+        Err(error) => {
+            return Err(GraftError::ManifestCorrupt(format!(
+                "manifest.tsv unreadable: {error}"
+            )))
+        }
+    };
+    Ok(EarlierRun {
+        journal,
+        plan,
+        manifest,
+    })
+}
+
+pub fn resume_check<D: BlockDevice>(
+    request: Resume<'_>,
+    destination: &mut D,
+    model: &str,
+    chunk_bytes: u64,
+) -> Result<Phase, GraftError> {
+    let phase = admit(request, destination.info(), model, chunk_bytes)?;
+    compare_destination(destination, &request.earlier.plan)?;
+    Ok(phase)
+}
+
+pub fn resume_gate<D: BlockDevice>(
+    journal: &Journal,
+    destination: &mut D,
+    model: &str,
+    plan: &LayoutPlan,
+) -> Result<Phase, GraftError> {
+    let phase = admit_destination(journal, destination.info(), model)?;
+    compare_destination(destination, plan)?;
     Ok(phase)
 }
 

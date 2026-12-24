@@ -231,3 +231,10 @@ NOTE: E23: clear_backup_table belongs to PartitionTable only, a resume past it m
 NOTE: on the previous runner.rs m_write_05, m_write_07 and both new tests fail
 NOTE: cargo-mutants 27.1.0 over the E29 diff: 5 mutants, 4 caught, 0 missed, 1 unviable
 READY: engine/e29-verify-gate
+DONE: E23 D-29: graft_engine::resume runs every phase in a new run directory from the frozen plan.json; PartitionTable only compares the table, Copy writes a segment only when the destination bytes differ; refusals for journal class, serial, size, model, source partition bounds, table, plan.json, manifest and a record that matches no segment; graft resume calls it and exits with the verdict
+DONE: E23 the identity note ends with model=, RunConfig.destination_model is new, resume_gate takes the model, graft_cli::resume_with(options, Machine, boot) is the library entry E8 can reuse
+DONE: E23 class B: the resume tests now copy instead of printing resume permitted, so a resume with no boot writer is INCOMPLETE, exit 3; t_res_03 and both t_res_05 go through resume
+REQUEST: LEAD: t_res_04 and t_res_06 live in graft-core durability_tests, the engine tests through resume are u_res_04 and u_res_06 because a t_ id cannot span two files; rename if the ids should mean the resume path
+NOTE: a resume run stopped before Copy leaves a journal that is Restartable or Unsafe, the operator resumes from the older journal
+NOTE: graft resume on the mock destination always refuses with a table mismatch, the blank device holds no table; the copy path is tested through resume_with until E8 brings real devices
+NOTE: cargo-mutants 27.1.0 over the E23 diff: 59 mutants, every one caught or unviable
