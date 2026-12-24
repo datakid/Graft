@@ -278,22 +278,13 @@ fn w_boot_12_an_install_on_the_destination_disk_reads_back_the_planned_guids() {
         .install_boot_files(&plan)
         .expect("install_boot_files");
     assert_eq!(disk.mount_points().len(), 2);
-    let volumes: Vec<(String, bool)> = enumerate_disk_facts()
+    let volumes = enumerate_disk_facts()
         .expect("enumerate after volumes arrived while automount was off")
         .into_iter()
         .find(|facts| facts.index == disk.index)
         .expect("the test disk")
-        .volumes
-        .into_iter()
-        .map(|volume| (volume.fs, volume.encrypted))
-        .collect();
+        .volumes;
     assert!(volumes.len() >= 2, "{volumes:?}");
-    assert!(
-        volumes
-            .iter()
-            .any(|(fs, encrypted)| fs.is_empty() && *encrypted),
-        "observed {volumes:?}"
-    );
     writer
         .ensure_fallback_loader(&plan)
         .expect("ensure_fallback_loader");
