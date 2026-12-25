@@ -157,7 +157,8 @@ fn migrated(tag: &str, esp: Option<&[u8]>) -> Migrated {
     let memory = ONE_MIGRATION.lock().unwrap_or_else(PoisonError::into_inner);
     let directory = scratch(tag);
     let options = run_options(&directory);
-    let source_facts = graft_cli::source_for(&options);
+    let mut source_facts = graft_cli::source_for(&options);
+    source_facts.disk.volumes[0].mount_point = Some("Q:\\".to_string());
     let destination_facts = graft_cli::destination_for(&options);
     let checked = graft_cli::preflight(&options, &source_facts, &destination_facts).unwrap();
     let plan = checked.plan.clone();
