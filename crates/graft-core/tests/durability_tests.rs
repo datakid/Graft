@@ -650,7 +650,7 @@ fn u_res_manifest_a_failing_sink_keeps_whole_records() {
 }
 
 #[test]
-fn t_res_04_untrusted_segment_records() {
+fn u_res_manifest_only_verified_records_of_the_exact_length_count() {
     let honest_data = vec![1u8; 4096];
     let forged_data = vec![2u8; 4096];
     let honest = SegmentRecord {

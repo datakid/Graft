@@ -369,3 +369,20 @@ fn w_snap_11_a_dropped_two_volume_set_is_gone_and_its_disk_can_be_detached() {
         assert_eq!((paths.len(), left), (2, 0));
     }
 }
+
+#[test]
+fn w_snap_12_a_snapshot_reads_to_the_end_of_the_volume() {
+    let _serial = serialised();
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let (id, mut device) = one(provider.create(TIMEOUT).expect("snapshot"));
+    let sector = u64::from(device.info().sector_size);
+    let end = device.info().capacity_bytes;
+    let boot = first_sector(&mut device);
+    let mut last = vec![0u8; 1 << 16];
+    device
+        .read_at(end - (1 << 16), &mut last)
+        .expect("read the last 64 KiB");
+    assert_eq!(last[last.len() - sector as usize..], boot[..]);
+    drop(device);
+    provider.release(&id).expect("release");
+}

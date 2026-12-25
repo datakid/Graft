@@ -2800,7 +2800,7 @@ fn u_res_only_a_changed_segment_is_written_again() {
 }
 
 #[test]
-fn u_res_04_resume_recopies_a_record_without_a_completed_write() {
+fn t_res_04_resume_recopies_a_record_without_a_completed_write() {
     use graft_core::journal::Phase;
     use graft_core::manifest::SegmentRecord;
     use graft_engine::runner::Boundary;

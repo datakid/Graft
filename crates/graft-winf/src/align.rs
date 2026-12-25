@@ -112,3 +112,7 @@ impl Drop for AlignedBuf {
         unsafe { dealloc(self.ptr.as_ptr(), self.layout) }
     }
 }
+
+pub fn head_length(position: u64, len: usize, tail_from: u64) -> usize {
+    tail_from.saturating_sub(position).min(len as u64) as usize
+}

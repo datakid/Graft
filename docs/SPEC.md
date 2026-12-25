@@ -253,7 +253,7 @@ Every code below must be reachable by a test. Codes are permanent; never renumbe
 | R15 | refusal | Source partition table is inconsistent |
 | R16 | refusal | Destination is read-only |
 | R17 | refusal | Evidence directory resolves to source or destination disk |
-| R18 | refusal | Destination serial changed since discovery |
+| R18 | refusal | Destination serial changed since discovery, or the destination reports none |
 | R19 | refusal | Another GRAFT instance holds the run lock |
 | R20 | refusal | Source filesystem is not NTFS |
 | W01 | warning | Destination is removable or external |

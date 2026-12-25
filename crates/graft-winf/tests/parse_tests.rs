@@ -806,3 +806,35 @@ fn u_parse_layout_entry_number_is_read_at_byte_24() {
     let parsed = parse_drive_layout(&layout(STYLE_GPT, &[raw])).expect("parse");
     assert_eq!(parsed.entries[0].number, 7);
 }
+
+#[test]
+fn u_snap_tail_01_a_read_is_split_where_the_snapshot_data_ends() {
+    assert_eq!(graft_winf::align::head_length(0, 4096, 8192), 4096);
+    assert_eq!(graft_winf::align::head_length(4096, 4096, 8192), 4096);
+    assert_eq!(graft_winf::align::head_length(4096, 8192, 8192), 4096);
+    assert_eq!(graft_winf::align::head_length(8192, 4096, 8192), 0);
+    assert_eq!(graft_winf::align::head_length(12288, 4096, 8192), 0);
+}
+
+#[test]
+fn u_snap_tail_02_the_ntfs_data_ends_after_the_last_whole_cluster() {
+    use graft_winf::parse::{
+        parse_ntfs_data_end, NTFS_DATA_BYTES_PER_CLUSTER, NTFS_DATA_TOTAL_CLUSTERS,
+    };
+    let data = |clusters: i64, cluster: u32| {
+        let mut buffer = vec![0u8; 96];
+        buffer[NTFS_DATA_TOTAL_CLUSTERS..NTFS_DATA_TOTAL_CLUSTERS + 8]
+            .copy_from_slice(&clusters.to_le_bytes());
+        buffer[NTFS_DATA_BYTES_PER_CLUSTER..NTFS_DATA_BYTES_PER_CLUSTER + 4]
+            .copy_from_slice(&cluster.to_le_bytes());
+        buffer
+    };
+    assert_eq!(parse_ntfs_data_end(&data(179_199, 4096)), Ok(733_999_104));
+    for (clusters, cluster) in [(0, 4096), (10, 0), (-1, 4096), (i64::MAX, 4096)] {
+        assert!(
+            parse_ntfs_data_end(&data(clusters, cluster)).is_err(),
+            "{clusters} {cluster}"
+        );
+    }
+    assert!(parse_ntfs_data_end(&[0u8; 20]).is_err());
+}

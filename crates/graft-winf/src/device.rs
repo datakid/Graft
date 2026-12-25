@@ -1,19 +1,22 @@
-use crate::align::AlignedBuf;
+use crate::align::{head_length, AlignedBuf};
 use crate::disk::{
     identity_from_handle, length_from_handle, physical_drive_path, sector_size_from_handle,
     DiskIdentity,
 };
+use crate::enumerate::volume_extents;
 #[cfg(feature = "live-vhd")]
 use crate::error::check_vhd;
 use crate::error::{check_serial, OpenError, WinError};
 use crate::ffi::last_error;
 use crate::handle::Handle;
 use crate::transfer::{transfer_in_chunks, Direction};
-use crate::volume::open_device;
+use crate::volume::{ntfs_data_end, open_device};
 use graft_engine::device::{BlockDevice, DeviceError, DeviceInfo};
 use std::num::NonZeroUsize;
 use std::ptr;
-use windows_sys::Win32::Foundation::{ERROR_NOT_ENOUGH_MEMORY, GENERIC_READ, GENERIC_WRITE};
+use windows_sys::Win32::Foundation::{
+    ERROR_INVALID_DATA, ERROR_NOT_ENOUGH_MEMORY, GENERIC_READ, GENERIC_WRITE,
+};
 use windows_sys::Win32::Storage::FileSystem::{FlushFileBuffers, ReadFile, WriteFile};
 use windows_sys::Win32::System::IO::{OVERLAPPED, OVERLAPPED_0, OVERLAPPED_0_0};
 
@@ -24,8 +27,15 @@ const CHUNK: NonZeroUsize = match NonZeroUsize::new(IO_CHUNK_BYTES) {
     None => panic!("the transfer chunk is empty"),
 };
 
+struct Tail {
+    from: u64,
+    disk: Handle,
+    disk_offset: u64,
+}
+
 pub struct WinDisk {
     handle: Handle,
+    tail: Option<Tail>,
     info: DeviceInfo,
     scratch: AlignedBuf,
 }
@@ -67,14 +77,19 @@ impl WinDisk {
             Ok(length) => length,
             Err(_) => length_from_handle(&volume)?,
         };
-        WinDisk::assemble(
+        let data_end = ntfs_data_end(&volume)?;
+        let mut snapshot = WinDisk::assemble(
             handle,
             device_path.to_string(),
             String::new(),
             capacity_bytes,
             sector_size,
             false,
-        )
+        )?;
+        if data_end < capacity_bytes {
+            snapshot.tail = Some(volume_tail(volume_device_path, data_end)?);
+        }
+        Ok(snapshot)
     }
 
     fn assemble(
@@ -101,31 +116,30 @@ impl WinDisk {
         };
         Ok(WinDisk {
             handle,
+            tail: None,
             info,
             scratch,
         })
     }
 
     fn read_chunk(&mut self, position: u64, len: usize) -> Result<usize, WinError> {
-        let mut overlapped = overlapped_at(position);
-        let mut transferred = 0u32;
-        let done = unsafe {
-            ReadFile(
-                self.handle.raw(),
-                self.scratch.as_mut_slice().as_mut_ptr().cast(),
-                len as u32,
-                &mut transferred,
-                &mut overlapped,
-            )
+        let buffer = &mut self.scratch.as_mut_slice()[..len];
+        let Some(tail) = &self.tail else {
+            return read_positioned(&self.handle, position, buffer);
         };
-        if done == 0 {
-            return Err(WinError::new(
-                "ReadFile",
-                last_error(),
-                "physical disk read",
-            ));
+        let (head, rest) = buffer.split_at_mut(head_length(position, len, tail.from));
+        let mut got = 0;
+        if !head.is_empty() {
+            got = read_positioned(&self.handle, position, head)?;
+            if got != head.len() {
+                return Ok(got);
+            }
         }
-        Ok(transferred as usize)
+        if !rest.is_empty() {
+            let at = tail.disk_offset + position + got as u64;
+            got += read_positioned(&tail.disk, at, rest)?;
+        }
+        Ok(got)
     }
 
     fn write_chunk(&mut self, position: u64, len: usize) -> Result<usize, WinError> {
@@ -149,6 +163,44 @@ impl WinDisk {
         }
         Ok(transferred as usize)
     }
+}
+
+fn read_positioned(handle: &Handle, position: u64, buffer: &mut [u8]) -> Result<usize, WinError> {
+    let mut overlapped = overlapped_at(position);
+    let mut transferred = 0u32;
+    let done = unsafe {
+        ReadFile(
+            handle.raw(),
+            buffer.as_mut_ptr().cast(),
+            buffer.len() as u32,
+            &mut transferred,
+            &mut overlapped,
+        )
+    };
+    if done == 0 {
+        return Err(WinError::new(
+            "ReadFile",
+            last_error(),
+            "physical disk read",
+        ));
+    }
+    Ok(transferred as usize)
+}
+
+fn volume_tail(volume_device_path: &str, data_end: u64) -> Result<Tail, WinError> {
+    let extents = volume_extents(volume_device_path)?;
+    let [extent] = extents.as_slice() else {
+        return Err(WinError::new(
+            "IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS",
+            ERROR_INVALID_DATA,
+            format!("{volume_device_path} is not on exactly one disk extent"),
+        ));
+    };
+    Ok(Tail {
+        from: data_end,
+        disk: open_device(&physical_drive_path(extent.disk_number), GENERIC_READ)?,
+        disk_offset: extent.offset_bytes,
+    })
 }
 
 pub fn device_length(path: &str) -> Result<u64, WinError> {
