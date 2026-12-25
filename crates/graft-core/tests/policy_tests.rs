@@ -1517,3 +1517,21 @@ fn u_pol_only_the_running_windows_may_claim_the_windows_kind() {
     let decision = decision_for(&source, &base_disk(1, 512));
     assert_eq!(only_code(&decision), Code::R15);
 }
+
+#[test]
+fn u_pol_a_destination_without_a_serial_is_refused_and_a_source_without_one_is_not() {
+    for serial in ["", "   "] {
+        for expected in ["", serial, "TYPED"] {
+            let mut destination = base_disk(1, 512);
+            destination.serial = serial.to_string();
+            let mut request = base_request();
+            request.destination_serial_expected = expected.to_string();
+            let decision = evaluate(&base_source(), &destination, &request, None);
+            assert_eq!(decision.codes(), vec![Code::R18], "{serial:?} {expected:?}");
+        }
+    }
+    let mut source = base_source();
+    source.disk.serial = String::new();
+    let decision = evaluate(&source, &base_disk(1, 512), &base_request(), None);
+    assert!(!decision.has(Code::R18));
+}

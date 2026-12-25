@@ -30,6 +30,7 @@ codegen-units = 1
 panic = "unwind"
 overflow-checks = true
 debug-assertions = false
+strip = "symbols"
 
 [profile.dev]
 overflow-checks = true

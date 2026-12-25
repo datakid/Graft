@@ -399,7 +399,12 @@ pub fn evaluate(
         findings.push(Finding::new(Code::R17));
     }
 
-    if !request.destination_serial_expected.is_empty()
+    if destination.serial.trim().is_empty() {
+        findings.push(Finding::with_detail(
+            Code::R18,
+            "the destination reports no serial number, so it cannot be confirmed".to_string(),
+        ));
+    } else if !request.destination_serial_expected.is_empty()
         && !request
             .destination_serial_expected
             .eq_ignore_ascii_case(&destination.serial)
