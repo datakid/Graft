@@ -260,3 +260,4 @@ READY: winf/s1-coverage 7ee05dc run 51775417258 only `release` red, as on main
 READY: winf/w19-rebuild 76fce1e run 51780896766 only `release` red until the request above; contains s1-coverage
 NOTE: S3, stacked on winf/w19-rebuild to keep this file free of conflicts. Already covered: sector arithmetic (`u_align_*`), `WinError` text (`u_error_*`), serial decision (`u_winf_serial_*`). Eleven mutants on the size arithmetic, three survived (transfer count past `usize`, head length past 32 bits), `tests/overflow_tests.rs` catches them.
 READY: winf/s3-pure-tests b752b55 run 51783574704 only `release` red until the build-release request above; contains winf/w19-rebuild
+NOTE: the `build-release.ps1` request above is withdrawn. `lead/gui-member` 424c140 (run 51775024471, all green) already fixes T-REL-03 by making graft-gui a workspace member. The wrapper is deleted, merge that branch instead.
