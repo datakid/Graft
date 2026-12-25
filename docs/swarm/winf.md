@@ -269,3 +269,4 @@ READY: winf/w20-frame-time 9a87158 run 51813037985, all green
 NOTE: `winf-live` on main 7155b64 (run 51811350602) failed in `w_leak_04`: `WriterFailed`, WMI Writer, state 9, HRESULT 0x800423F3, which is VSS_E_WRITERERROR_RETRYABLE. The same commit passed on its branch (run 51787920490).
 NOTE: winf/vss-writer-retry makes a new snapshot set for that one code, 10 s apart, three attempts inside the caller timeout, then refuses as before. The decision is `retries_writer`, tested on Linux; the loop itself has no test, a failing writer cannot be produced on demand.
 REQUEST: lead: merge it, or say the first retryable failure should refuse. Separately, WINF-CONTRACT §4 and FR-S-05 refuse for the NTFS writer only, the code refuses for any failed writer. Which is meant?
+READY: winf/vss-writer-retry f7ad2fa run 51851824782, all green; contains winf/w20-frame-time
