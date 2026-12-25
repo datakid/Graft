@@ -324,3 +324,16 @@ fn u_vss_a_volume_name_is_a_drive_root_or_a_volume_guid_path() {
         assert_eq!(volume_device_path(text), None, "{text}");
     }
 }
+
+#[test]
+fn u_winf_writer_retry_only_the_retryable_code_and_only_three_attempts() {
+    let retryable = Some(0x8004_23F3u32 as i32);
+    assert!(retries_writer(retryable, 1));
+    assert!(retries_writer(retryable, 2));
+    assert!(!retries_writer(retryable, 3));
+    assert!(!retries_writer(retryable, u32::MAX));
+    for other in [0x8004_23F0u32, 0x8004_23F1, 0x8004_23F2, 0x8004_23F4, 0] {
+        assert!(!retries_writer(Some(other as i32), 1), "{other:#x}");
+    }
+    assert!(!retries_writer(None, 1));
+}
