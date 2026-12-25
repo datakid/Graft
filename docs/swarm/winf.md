@@ -258,3 +258,4 @@ REQUEST: lead: merge winf/w19-dx12.
 READY: winf/w19-dx12 15a4e1c run 51776256179 only `release` red, as on main
 READY: winf/s1-coverage 7ee05dc run 51775417258 only `release` red, as on main
 READY: winf/w19-rebuild 76fce1e run 51780896766 only `release` red until the request above; contains s1-coverage
+NOTE: S3, stacked on winf/w19-rebuild to keep this file free of conflicts. Already covered: sector arithmetic (`u_align_*`), `WinError` text (`u_error_*`), serial decision (`u_winf_serial_*`). Eleven mutants on the size arithmetic, three survived (transfer count past `usize`, head length past 32 bits), `tests/overflow_tests.rs` catches them.
