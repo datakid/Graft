@@ -5975,3 +5975,33 @@ fn u_verify_only_the_mismatched_segment_stays_unverified() {
     assert_eq!(unverified, vec![(bad, len)]);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn u_perf_cancel_after_a_mismatch_still_ends_in_fail() {
+    use graft_core::journal::Phase;
+    let directory = evidence_directory("perf-mismatch");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let segments = copy_segments(&plan);
+    let last = segments.last().unwrap().1;
+    let settings = config();
+    let token = graft_engine::device::CancelToken::new();
+    let destination = destination.with_fault(MockFault::BitFlipAt(segments[0].1));
+    let mut destination = Watched::new(destination, settings.progress.clone());
+    destination.cancel_at = Some((Phase::Verify, last, token.clone()));
+    let report = run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &settings,
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert!(token.is_cancelled());
+    assert_eq!(report.outcome.mismatches.len(), 1);
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert!(store.read("verdict.txt").unwrap().starts_with("FAIL\n"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

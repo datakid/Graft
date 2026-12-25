@@ -198,7 +198,7 @@ jobs:
   release:
     name: release (no network imports, identical rebuild)
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: toolchain

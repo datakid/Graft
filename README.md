@@ -96,7 +96,7 @@ cargo test --workspace
 cargo run -p graft-cli -- selfcheck
 ```
 
-A release binary for Windows is built with `scripts/build-release.ps1`, which gives the same bytes
+The release binaries for Windows are built with `scripts/build-release.ps1`, which gives the same bytes
 from any checkout directory.
 
 The live Windows tests need `--features live-vhd`, an elevated shell and `scripts/winf-live-setup.ps1`.

@@ -975,7 +975,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                                 manifest.mark_verified(record.partition, record.offset);
                             }
                         }
-                        if check_cancel(cancel).is_err() {
+                        if outcome.mismatches.is_empty() && check_cancel(cancel).is_err() {
                             stage.cancel();
                             break 'phases Verdict::Aborted;
                         }
