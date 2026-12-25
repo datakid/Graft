@@ -18,7 +18,7 @@ pub use lock::{LockHolder, LockState, RunLock};
 pub use mock::{
     MockBootStore, MockBootWriter, MockDevice, MockFault, MockSnapshotFault, MockSnapshotProvider,
 };
-pub use runner::{run, RunConfig, RunReport};
+pub use runner::{resume, run, EarlierRun, Resume, RunConfig, RunReport};
 pub use snapshot::{SnapshotBackedSource, SnapshotError, SnapshotProvider, SnapshotSet};
 pub use verify::{SegmentDigest, VerificationReport};
 
