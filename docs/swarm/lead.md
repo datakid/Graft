@@ -135,3 +135,9 @@ HANDOVER 2026-12-25 (LEAD):
 - LEAD's own, before a release: CI steps for T-SEC-01, T-REL-03 and T-PERF-01, and a re-audit of the requirements once E8 is merged.
 - Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
 R80: all. New CI jobs `memory` (T-PERF-01) and `release` (T-SEC-01, T-REL-03), green on main. `release` fails if a change adds a network import or makes two builds differ. A change to the public engine API can break `crates/graft-engine/tests/perf_tests.rs`, it is ENGINE's from now.
+HANDOVER 2026-12-25 06:10 UTC (LEAD):
+- `main` is green at 3e537b5. No unmerged agent work.
+- Open: ENGINE E30, E28, E8. WINF W19, W20. CORE closed.
+- W19 takes progress from E30 when `E30 merged` appears. W20 waits for E8.
+- LEAD's own: a re-audit of the requirements once E8 is merged. The T-PERF-01, T-SEC-01 and T-REL-03 gates are done.
+- Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
