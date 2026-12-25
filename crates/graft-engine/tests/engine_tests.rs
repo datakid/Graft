@@ -156,6 +156,7 @@ fn config() -> RunConfig {
         failpoint: None,
         windows_build: 22631,
         destination_model: "Destination NVMe".to_string(),
+        progress: graft_engine::Progress::default(),
     }
 }
 
@@ -5625,5 +5626,320 @@ fn u_write_no_old_backup_table_survives_a_stop_in_copy() {
         }
         let primary = read_partition_table(&mut destination, sector).unwrap();
         assert_eq!(primary.header.disk_guid, plan.disk_guid);
+    }
+}
+
+struct Watched {
+    inner: Recorder,
+    progress: graft_engine::Progress,
+    cancel_at: Option<(
+        graft_core::journal::Phase,
+        u64,
+        graft_engine::device::CancelToken,
+    )>,
+    seen: Vec<(Io, graft_engine::ProgressSnapshot)>,
+}
+
+impl Watched {
+    fn new(inner: MockDevice, progress: graft_engine::Progress) -> Watched {
+        Watched {
+            inner: Recorder::new(inner),
+            progress,
+            cancel_at: None,
+            seen: Vec::new(),
+        }
+    }
+
+    fn observe(&mut self, io: Io) {
+        let now = self.progress.read();
+        if let Some((phase, offset, token)) = &self.cancel_at {
+            let at = match io {
+                Io::Read(at) | Io::Write(at, _) => Some(at),
+                Io::Flush => None,
+            };
+            if *phase == now.phase && at == Some(*offset) {
+                token.cancel();
+            }
+        }
+        self.seen.push((io, now));
+    }
+
+    fn during(&self, phase: graft_core::journal::Phase) -> impl Iterator<Item = &Io> {
+        self.seen
+            .iter()
+            .filter(move |(_, now)| now.phase == phase)
+            .map(|(io, _)| io)
+    }
+}
+
+impl BlockDevice for Watched {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.observe(Io::Read(offset));
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.observe(Io::Write(offset, data.len() as u64));
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.observe(Io::Flush);
+        self.inner.flush()
+    }
+}
+
+fn cancelled_run(
+    tag: &str,
+    phase: graft_core::journal::Phase,
+    offset: u64,
+    boot: Option<&mut dyn BootWriter>,
+) -> (
+    Watched,
+    LayoutPlan,
+    graft_engine::evidence::Evidence,
+    std::path::PathBuf,
+) {
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let settings = config();
+    let token = graft_engine::device::CancelToken::new();
+    let mut destination = Watched::new(destination, settings.progress.clone());
+    destination.cancel_at = Some((phase, offset, token.clone()));
+    let report = run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &settings,
+        Some(&token),
+        Some(&store),
+        boot,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Aborted);
+    assert!(store.read("verdict.txt").unwrap().starts_with("ABORTED\n"));
+    assert!(store
+        .read("environment.txt")
+        .unwrap()
+        .contains("verdict ABORTED"));
+    assert!(store.read("log.txt").unwrap().starts_with("segments "));
+    assert!(store.read("plan.json").is_ok());
+    (destination, plan, store, directory)
+}
+
+fn journal_of(store: &graft_engine::evidence::Evidence) -> graft_core::journal::Journal {
+    graft_core::journal::Journal::parse(&store.read("journal.tsv").unwrap()).unwrap()
+}
+
+fn resumes_to_the_uninterrupted_bytes(
+    destination: MockDevice,
+    plan: &LayoutPlan,
+    store: &graft_engine::evidence::Evidence,
+    directory: &std::path::Path,
+) {
+    let earlier = earlier_in(store.root()).unwrap();
+    let settings = config();
+    let mut destination = destination;
+    let (result, _store) = resume_in(
+        &earlier,
+        &mut dense_source(),
+        &mut destination,
+        directory,
+        "run-y",
+        &settings,
+    );
+    assert!(result.unwrap().outcome.mismatches.is_empty());
+    assert_eq!(image(&mut destination, plan), uninterrupted().1);
+    let end = settings.progress.read();
+    assert_eq!(
+        (end.written_bytes, end.verified_bytes),
+        (plan.total_copy_bytes(), plan.total_copy_bytes())
+    );
+}
+
+#[test]
+fn m_perf_03_cancel_moves_no_further_segment_and_the_run_can_be_resumed() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    for phase in [Phase::Copy, Phase::Verify] {
+        let (_source, _destination, plan) = devices();
+        let segments: Vec<(u64, u64)> = copy_segments(&plan)
+            .into_iter()
+            .map(|(_, offset, len)| (offset, len))
+            .collect();
+        let third = segments[2].0;
+        let tag = format!("perf03-{}", phase.as_str());
+        let (destination, plan, store, directory) = cancelled_run(&tag, phase, third, None);
+        let moved: Vec<u64> = destination
+            .during(phase)
+            .filter_map(|io| match (phase, io) {
+                (Phase::Copy, Io::Write(at, _)) | (Phase::Verify, Io::Read(at)) => Some(*at),
+                _ => None,
+            })
+            .collect();
+        let first_three: Vec<u64> = segments[..3].iter().map(|(offset, _)| *offset).collect();
+        assert_eq!(moved, first_three, "{phase:?}");
+        let written = if phase == Phase::Copy {
+            assert_eq!(destination.inner.log.last(), Some(&Io::Flush));
+            segments[..3].to_vec()
+        } else {
+            segments.clone()
+        };
+        let recorded: Vec<(u64, u64)> = manifest_of(&store.path("manifest.tsv"))
+            .iter()
+            .map(|record| (record.offset, record.len))
+            .collect();
+        assert_eq!(recorded, written, "{phase:?}");
+        let journal = journal_of(&store);
+        journal.state().unwrap();
+        assert_eq!(
+            classify_journal(&journal).unwrap(),
+            RunClass::Resumable(phase)
+        );
+        resumes_to_the_uninterrupted_bytes(destination.inner.inner, &plan, &store, &directory);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+#[test]
+fn u_perf_cancel_during_the_table_write_copies_no_segment() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let (destination, plan, store, directory) =
+        cancelled_run("perf-table", Phase::PartitionTable, 1024, None);
+    assert_eq!(destination.during(Phase::Copy).count(), 1);
+    assert_eq!(destination.during(Phase::Copy).next(), Some(&Io::Flush));
+    assert!(manifest_of(&store.path("manifest.tsv")).is_empty());
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Resumable(Phase::Copy)
+    );
+    resumes_to_the_uninterrupted_bytes(destination.inner.inner, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_perf_cancel_after_the_last_verified_segment_writes_no_boot_files() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let (_source, _destination, plan) = devices();
+    let backup_header = (plan.destination_sectors - 1) * 512;
+    let mut boot = ScriptedBoot::new(None);
+    let (destination, plan, store, directory) =
+        cancelled_run("perf-boot", Phase::Verify, backup_header, Some(&mut boot));
+    assert!(boot.calls.is_empty());
+    let journal = journal_of(&store);
+    assert!(journal
+        .entries()
+        .iter()
+        .all(|entry| entry.phase < Phase::BootConfig));
+    assert_eq!(
+        classify_journal(&journal).unwrap(),
+        RunClass::Resumable(Phase::Verify)
+    );
+    resumes_to_the_uninterrupted_bytes(destination.inner.inner, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_perf_cancel_before_the_table_write_leaves_full_evidence() {
+    let directory = evidence_directory("perf-early");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (mut source, mut destination, plan) = devices();
+    let token = graft_engine::device::CancelToken::new();
+    token.cancel();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Aborted);
+    assert_eq!(destination.stats().0, 0);
+    for name in [
+        "journal.tsv",
+        "manifest.tsv",
+        "verdict.txt",
+        "environment.txt",
+        "log.txt",
+    ] {
+        assert!(store.read(name).is_ok(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_perf_progress_rises_with_each_segment_to_the_plan_totals() {
+    use graft_core::journal::Phase;
+    let (_source, destination, plan) = devices();
+    let total = plan.total_copy_bytes();
+    let settings = config();
+    let reader = settings.progress.clone();
+    let mut destination = Watched::new(destination, settings.progress.clone());
+    for _ in 0..2 {
+        destination.seen.clear();
+        run(
+            &plan,
+            &mut dense_source(),
+            &mut destination,
+            &settings,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let samples = destination.seen.iter().map(|(_, now)| *now);
+        for (earlier, later) in samples.clone().zip(samples.clone().skip(1)) {
+            assert!(earlier.phase <= later.phase);
+            assert!(earlier.written_bytes <= later.written_bytes);
+            assert!(earlier.verified_bytes <= later.verified_bytes);
+        }
+        assert!(samples.clone().all(|now| now.total_bytes == total));
+        let segments = copy_segments(&plan);
+        for phase in [Phase::Copy, Phase::Verify] {
+            let mut done = 0;
+            let mut checked = 0;
+            for (io, now) in &destination.seen {
+                let at = match (phase, io) {
+                    (Phase::Copy, Io::Write(at, _)) | (Phase::Verify, Io::Read(at))
+                        if now.phase == phase =>
+                    {
+                        *at
+                    }
+                    _ => continue,
+                };
+                let Some((_, _, len)) = segments.iter().find(|(_, offset, _)| *offset == at) else {
+                    continue;
+                };
+                let counted = if phase == Phase::Copy {
+                    now.written_bytes
+                } else {
+                    now.verified_bytes
+                };
+                assert_eq!(counted, done, "{phase:?} at {at}");
+                done += len;
+                checked += 1;
+            }
+            assert_eq!(checked, segments.len());
+        }
+        let end = std::thread::spawn({
+            let reader = reader.clone();
+            move || reader.read()
+        })
+        .join()
+        .unwrap();
+        assert_eq!(
+            (end.phase, end.written_bytes, end.verified_bytes),
+            (Phase::Report, total, total)
+        );
     }
 }
