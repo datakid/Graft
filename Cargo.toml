@@ -5,8 +5,14 @@ members = [
     "crates/graft-engine",
     "crates/graft-cli",
     "crates/graft-winf",
+    "crates/graft-gui",
 ]
-exclude = ["crates/graft-gui"]
+default-members = [
+    "crates/graft-core",
+    "crates/graft-engine",
+    "crates/graft-cli",
+    "crates/graft-winf",
+]
 
 [workspace.package]
 version = "0.1.0"

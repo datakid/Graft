@@ -296,7 +296,7 @@ Every code below must be reachable by a test. Codes are permanent; never renumbe
 | graft-engine | Phase orchestration, block copy and verify, mock devices, evidence writing, resume logic. | Yes |
 | graft-winf | Win32 bindings: disk enumeration, raw device I/O, volume lock/dismount, privileges, snapshot provider. | No, Windows only |
 | graft-cli | Command surface, exit codes, report printing. | Yes |
-| graft-gui | egui desktop interface. Separate workspace; excluded from the default build. | No |
+| graft-gui | egui desktop interface. A workspace member left out of the default build. | No |
 
 Dependency direction is strictly one-way: cli and gui depend on engine and core; engine depends on core; core depends on nothing but BLAKE3.
 
