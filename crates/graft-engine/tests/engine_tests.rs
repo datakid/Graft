@@ -5797,6 +5797,11 @@ fn m_perf_03_cancel_moves_no_further_segment_and_the_run_can_be_resumed() {
         assert_eq!(recorded, written, "{phase:?}");
         let journal = journal_of(&store);
         journal.state().unwrap();
+        let last = journal.entries().last().unwrap();
+        assert_eq!(
+            (last.phase, last.event, last.detail.as_str()),
+            (phase, graft_core::journal::Event::Failure, "cancelled")
+        );
         assert_eq!(
             classify_journal(&journal).unwrap(),
             RunClass::Resumable(phase)
@@ -5942,4 +5947,31 @@ fn u_perf_progress_rises_with_each_segment_to_the_plan_totals() {
             (Phase::Report, total, total)
         );
     }
+}
+
+#[test]
+fn u_verify_only_the_mismatched_segment_stays_unverified() {
+    let directory = evidence_directory("verify-one-bad");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let (_, bad, len) = copy_segments(&plan)[2];
+    let mut destination = destination.with_fault(MockFault::BitFlipAt(bad + 7));
+    let report = run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Fail);
+    let unverified: Vec<(u64, u64)> = manifest_of(&store.path("manifest.tsv"))
+        .iter()
+        .filter(|record| !record.verified)
+        .map(|record| (record.offset, record.len))
+        .collect();
+    assert_eq!(unverified, vec![(bad, len)]);
+    let _ = std::fs::remove_dir_all(&directory);
 }

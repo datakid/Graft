@@ -152,12 +152,10 @@ impl<'a> Stage<'a> {
         Ok(())
     }
 
-    fn cancel(self) -> Result<(), GraftError> {
+    fn cancel(self) {
         if let Some(phase) = self.phase {
             self.journal.append(phase, Event::Failure, CANCELLED);
-            self.control.persist(self.journal)?;
         }
-        Ok(())
     }
 
     fn close(mut self, detail: impl Into<String>) -> Result<(), GraftError> {
@@ -917,7 +915,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         stage.close(format!("{} segments", manifest.records().len()))?;
                     }
                     Err(error) if is_cancel(&error) => {
-                        stage.cancel()?;
+                        stage.cancel();
                         writer.flush(destination)?;
                         outcome.bytes_written = writer.bytes_written();
                         break 'phases Verdict::Aborted;
@@ -978,13 +976,13 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                             }
                         }
                         if check_cancel(cancel).is_err() {
-                            stage.cancel()?;
+                            stage.cancel();
                             break 'phases Verdict::Aborted;
                         }
                         stage.close(format!("{} mismatches", outcome.mismatches.len()))?;
                     }
                     Err(error) if is_cancel(&error) => {
-                        stage.cancel()?;
+                        stage.cancel();
                         break 'phases Verdict::Aborted;
                     }
                     Err(error) => {
