@@ -20,7 +20,7 @@ pub enum Action {
 }
 
 pub fn style(ctx: &egui::Context) {
-    ctx.style_mut(|style| {
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
         style.visuals.widgets.noninteractive.fg_stroke.color = Color32::from_gray(200);
     });
 }

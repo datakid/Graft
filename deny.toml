@@ -9,6 +9,9 @@ targets = [
 db-urls = ["https://github.com/rustsec/advisory-db"]
 unmaintained = "workspace"
 unsound = "all"
+ignore = [
+  { id = "RUSTSEC-2026-0257", reason = "Unix only code in webbrowser, pulled in by eframe: graft-gui ships for Windows and opens no link" },
+]
 
 [licenses]
 confidence-threshold = 0.92
@@ -26,6 +29,9 @@ allow = [
 exceptions = [
   { allow = ["CC0-1.0"], crate = "blake3" },
   { allow = ["CC0-1.0"], crate = "constant_time_eq" },
+  { allow = ["Unicode-3.0"], crate = "unicode-ident" },
+  { allow = ["BSL-1.0"], crate = "clipboard-win" },
+  { allow = ["BSL-1.0"], crate = "error-code" },
 ]
 
 [bans]

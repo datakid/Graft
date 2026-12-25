@@ -9,4 +9,6 @@ $flags = @(
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 cargo build --release --locked -p graft-cli
 if ($LASTEXITCODE -ne 0) { throw "release build in $root failed" }
+cargo build --release --locked --manifest-path crates/graft-gui/Cargo.toml
+if ($LASTEXITCODE -ne 0) { throw "release build of graft-gui in $root failed" }
 Remove-Item Env:CARGO_ENCODED_RUSTFLAGS

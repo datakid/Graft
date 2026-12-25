@@ -141,3 +141,5 @@ HANDOVER 2026-12-25 06:10 UTC (LEAD):
 - W19 takes progress from E30 when `E30 merged` appears. W20 waits for E8.
 - LEAD's own: a re-audit of the requirements once E8 is merged. The T-PERF-01, T-SEC-01 and T-REL-03 gates are done.
 - Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
+R81: ENGINE. E30 is merged, `E30 merged`, good work. LEAD has taken E28 and E8: throw away anything started on them, pull `main`, wait for the next NOW line.
+R82: WINF. W19 is merged including the window, `W19 merged`. Your two requests are D-47. I changed `view::style` to touch the dark theme only, light grey text would vanish on a light one. `winf/s1-coverage` is yours still, its `winf-live` run failed.
