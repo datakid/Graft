@@ -8,13 +8,19 @@ use graft_engine::device::CancelToken;
 use graft_engine::evidence::{run_id_at, Evidence};
 use graft_engine::mock::MockDevice;
 use graft_engine::runner::{write_full_environment, RunConfig};
+use graft_engine::Progress;
 
 use crate::state::{Confirmation, Finished, Survey};
 
 pub trait Session: Send + Sync {
     fn survey(&self) -> Result<Survey, String>;
 
-    fn run(&self, confirmation: &Confirmation, cancel: &CancelToken) -> Result<Finished, String>;
+    fn run(
+        &self,
+        confirmation: &Confirmation,
+        cancel: &CancelToken,
+        progress: &Progress,
+    ) -> Result<Finished, String>;
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +77,12 @@ impl Session for SimulatedSession {
         })
     }
 
-    fn run(&self, confirmation: &Confirmation, cancel: &CancelToken) -> Result<Finished, String> {
+    fn run(
+        &self,
+        confirmation: &Confirmation,
+        cancel: &CancelToken,
+        progress: &Progress,
+    ) -> Result<Finished, String> {
         let options = SimulatedSession::options();
         let source_facts = source_for(&options);
         let destination_facts = destination_for(&options);
@@ -113,6 +124,7 @@ impl Session for SimulatedSession {
             failpoint: None,
             windows_build: source_facts.windows_build,
             destination_model: destination_facts.model.clone(),
+            progress: progress.clone(),
         };
         let report = graft_engine::run(
             &plan,

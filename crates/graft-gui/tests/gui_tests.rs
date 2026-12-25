@@ -4,9 +4,11 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use graft_core::journal::Phase;
 use graft_core::policy::{Code, Finding, Severity};
 use graft_core::verdict::Verdict;
 use graft_engine::device::CancelToken;
+use graft_engine::{Progress, ProgressSnapshot};
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::state::{App, Confirmation, Finished, Screen, Survey};
 use graft_gui::worker::Worker;
@@ -239,6 +241,10 @@ fn w19_the_simulated_run_goes_through_the_engine_and_is_not_a_pass() {
     assert_eq!(result.verdict, Verdict::Incomplete, "{}", result.report);
     assert!(result.segments_total > 0);
     assert_eq!(result.segments_verified, result.segments_total);
+    let published = worker.progress();
+    assert!(published.total_bytes > 0);
+    assert_eq!(published.written_bytes, published.total_bytes);
+    assert_eq!(published.verified_bytes, published.total_bytes);
     let evidence = result.evidence.clone().expect("evidence");
     assert!(std::path::Path::new(&evidence)
         .join("verdict.txt")
@@ -261,7 +267,12 @@ impl Session for Held {
         Ok(survey())
     }
 
-    fn run(&self, _: &Confirmation, cancel: &CancelToken) -> Result<Finished, String> {
+    fn run(
+        &self,
+        _: &Confirmation,
+        cancel: &CancelToken,
+        _: &Progress,
+    ) -> Result<Finished, String> {
         self.release
             .lock()
             .expect("lock")
@@ -323,8 +334,45 @@ fn w19_a_cancelled_simulated_run_ends_aborted() {
                 accepted_warnings: Some(serial),
             },
             &cancel,
+            &Progress::default(),
         )
         .expect("run");
     assert_eq!(result.verdict, Verdict::Aborted, "{}", result.report);
     assert_eq!(result.segments_verified, 0);
+}
+
+fn snapshot(phase: Phase, written: u64, verified: u64) -> ProgressSnapshot {
+    ProgressSnapshot {
+        phase,
+        total_bytes: 100,
+        written_bytes: written,
+        verified_bytes: verified,
+    }
+}
+
+#[test]
+fn w19_progress_counts_both_passes_and_only_while_running() {
+    let mut app = at_confirmation(survey());
+    app.update_progress(snapshot(Phase::Copy, 50, 0));
+    assert_eq!(app.progress(), None);
+    typed(&mut app);
+    assert!(app.start().is_some());
+    assert_eq!(app.fraction(), 0.0);
+    for (value, fraction, activity) in [
+        (
+            snapshot(Phase::PartitionTable, 0, 0),
+            0.0,
+            "Writing the partition table",
+        ),
+        (snapshot(Phase::Copy, 50, 0), 0.25, "Copying"),
+        (snapshot(Phase::Verify, 100, 50), 0.75, "Verifying the copy"),
+        (snapshot(Phase::Report, 100, 100), 1.0, "Writing the report"),
+        (snapshot(Phase::Report, 500, 500), 1.0, "Writing the report"),
+    ] {
+        app.update_progress(value);
+        assert_eq!(app.fraction(), fraction);
+        assert_eq!(app.activity(), activity);
+        assert!(!app.is_success());
+        assert_eq!(app.headline(), None);
+    }
 }

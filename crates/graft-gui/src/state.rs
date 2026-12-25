@@ -1,5 +1,7 @@
+use graft_core::journal::Phase;
 use graft_core::policy::Finding;
 use graft_core::verdict::Verdict;
+use graft_engine::ProgressSnapshot;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -80,6 +82,7 @@ pub struct App {
     pub typed_destroy: String,
     pub typed_warnings: String,
     cancel_requested: bool,
+    progress: Option<ProgressSnapshot>,
     result: Option<Result<Finished, String>>,
 }
 
@@ -92,6 +95,7 @@ impl App {
             typed_destroy: String::new(),
             typed_warnings: String::new(),
             cancel_requested: false,
+            progress: None,
             result: None,
         }
     }
@@ -194,6 +198,43 @@ impl App {
 
     pub fn cancel_requested(&self) -> bool {
         self.cancel_requested
+    }
+
+    pub fn update_progress(&mut self, snapshot: ProgressSnapshot) {
+        if self.screen == Screen::Progress {
+            self.progress = Some(snapshot);
+        }
+    }
+
+    pub fn progress(&self) -> Option<ProgressSnapshot> {
+        self.progress
+    }
+
+    pub fn fraction(&self) -> f32 {
+        match self.progress {
+            Some(progress) if progress.total_bytes > 0 => {
+                let done = progress.written_bytes.min(progress.total_bytes)
+                    + progress.verified_bytes.min(progress.total_bytes);
+                (done as f64 / (2.0 * progress.total_bytes as f64)) as f32
+            }
+            _ => 0.0,
+        }
+    }
+
+    pub fn activity(&self) -> &'static str {
+        match self.progress.map(|progress| progress.phase) {
+            None
+            | Some(Phase::Preflight)
+            | Some(Phase::Plan)
+            | Some(Phase::Confirm)
+            | Some(Phase::Snapshot) => "Preparing",
+            Some(Phase::LockDestination) => "Checking the destination disk",
+            Some(Phase::PartitionTable) => "Writing the partition table",
+            Some(Phase::Copy) | Some(Phase::Flush) => "Copying",
+            Some(Phase::Verify) => "Verifying the copy",
+            Some(Phase::BootConfig) => "Setting up the boot files",
+            Some(Phase::Report) | Some(Phase::Done) => "Writing the report",
+        }
     }
 
     pub fn finish(&mut self, result: Result<Finished, String>) {
