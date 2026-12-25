@@ -81,7 +81,7 @@ whether it writes.
 |---|---|
 | Create a VSS snapshot set covering every copied volume | Consistency |
 | Refuse if creation fails | A live read can capture a half-written filesystem |
-| Refuse on writer failure for the NTFS writer | Indicates an inconsistent source |
+| Refuse on failure of any writer, after three snapshot sets when the writer says the error is retryable | Indicates an inconsistent source |
 | Use a timeout and refuse on expiry | VSS can hang on a failing disk |
 | Release in a `Drop` guard and again explicitly | Snapshots pin shadow storage |
 | Never expose the snapshot to the user as a drive letter | Avoid confusion with the real volume |

@@ -140,6 +140,10 @@ jobs:
         timeout-minutes: 20
         shell: bash
         run: bash scripts/ci-run.sh "winf live" cargo test -p graft-winf --locked --features live-vhd --no-fail-fast -- --test-threads=1
+      - name: command line run between two virtual disks
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/ci-run.sh "cli live" cargo test -p graft-cli --locked --features live-vhd --test live_cli_tests -- --test-threads=1 --nocapture
 
   clippy-windows:
     name: clippy-windows (windows-2022)
@@ -155,6 +159,9 @@ jobs:
       - name: clippy graft-winf
         shell: bash
         run: bash scripts/ci-run.sh "clippy windows graft-winf" cargo clippy -p graft-winf --no-deps --all-targets --locked -- -D warnings
+      - name: clippy graft-cli
+        shell: bash
+        run: bash scripts/ci-run.sh "clippy windows graft-cli" cargo clippy -p graft-cli --no-deps --all-targets --locked --features live-vhd -- -D warnings
 
   gui:
     name: gui (windows-2022)
@@ -173,6 +180,7 @@ jobs:
         run: |
           cargo clippy -p graft-gui --no-deps --all-targets --locked -- -D warnings
           cargo test -p graft-gui --locked
+          cargo test -p graft-gui --release --locked --test perf_tests
 
   memory:
     name: memory (120 GB run under 512 MiB)
@@ -271,7 +279,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001 --confirm-destroy "ERASE DST-SYNTH-001")
+          OUT=$(cargo run -q -p graft-cli --locked -- run --confirm-serial DST-SYNTH-001 --confirm-destroy "ERASE DST-SYNTH-001" --evidence "$RUNNER_TEMP/graft-evidence" --accept-warnings DST-SYNTH-001)
           STATUS=$?
           set -e
           echo "$OUT"

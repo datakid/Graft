@@ -12,14 +12,14 @@ MIT licensed. No network, no telemetry, no accounts, no driver, no service.
 
 This repository is a **specification with a reference implementation that is partly written**.
 The portable code builds and its suites run in CI against mock devices and bytes captured from
-Windows. The Windows layer is partly written and has only ever touched `diskpart` VHDs. Nothing
+Windows. The Windows layer is written and has only ever touched `diskpart` VHDs. Nothing
 has been run against a physical disk, and no machine has booted from a destination disk.
 
 | | |
 |---|---|
 | Gates closed | **0 of 15** |
-| Windows device layer | **partly written, VHD only** |
-| Snapshot capture and boot writer | **written, scratch VHD only, not called by the CLI** |
+| Windows device layer | **written, VHD only** |
+| Command line on real disks | **wired on Windows, run between two VHDs only** |
 | Releases | **none** |
 
 The accurate sentence is: **the product does not work yet**.
@@ -80,6 +80,7 @@ crates/
   graft-engine/           phase machine, guarded writer, copy, verify, evidence, mock devices
   graft-cli/              command surface, exit codes, self check
   graft-winf/             Windows devices, snapshots, boot writer
+  graft-gui/              graphical interface, simulation only so far
 index.html, css/, js/     the specification website
 ```
 
@@ -109,8 +110,9 @@ graft probe
 graft plan    --source 0 --destination 1
 graft run     --source 0 --destination 1 --confirm-serial <destination serial> \
               --confirm-destroy "ERASE <destination serial>" --evidence <dir>
-graft resume  --journal <file> --confirm-serial <serial> --confirm-destroy "ERASE <serial>"
-graft verify  --evidence <run dir>
+graft resume  --journal <file> --destination 1 --confirm-serial <serial> \
+              --confirm-destroy "ERASE <serial>"
+graft verify  --evidence <run dir> --destination 1
 graft report  --evidence <run dir>
 graft selfcheck
 ```
@@ -118,9 +120,14 @@ graft selfcheck
 Exit codes: `0` PASS, `1` FAIL, `2` REFUSED, `3` ABORTED or INCOMPLETE, `4` usage error.
 There is no exit code that means "probably fine".
 
-The current binary contains **no device access**. It exercises the engine against in-memory
-devices with fault injection. Running `graft run` today does not migrate anything, and must never
-be presented as if it did.
+`--evidence` is required for `run`, and the folder must not be on the destination. A preflight warning
+stops the run until `--accept-warnings <destination serial>` is given.
+
+On Windows, from an elevated prompt, these commands act on real disks. `run` erases the disk named by
+`--destination`. This has been done between two virtual disks and nowhere else, so use it only on a
+disk you can afford to lose. On every other system the binary has **no device access**: it runs the
+engine against in-memory devices, migrates nothing, and must never be presented as if it did. The
+graphical interface is a simulation on every system.
 
 ---
 
@@ -145,12 +152,11 @@ Details in `docs/SAFETY.md`.
 
 ## What is not proven yet
 
-`docs/WINF-CONTRACT.md` specifies the Windows layer. Raw disk handles, layout queries,
-sector-aligned I/O, volume locking and privilege adjustment are written and exercised on VHDs.
-Volume Shadow Copy capture and the boot configuration writer are written. Each has run on
-`windows-2022` against scratch virtual disks and nowhere else, and the CLI does not call either of
-them yet. A defect in that layer writes to the wrong offset on a real disk, so each piece waits for
-a live test before it counts for anything.
+`docs/WINF-CONTRACT.md` specifies the Windows layer. It is written, the command line calls it, and it
+has run on `windows-2022` against virtual disks and nowhere else. The live run of the command line
+reads its source facts from a virtual disk too, because the runner's own disk may not be copied, so
+the detection of a real Windows 11 system has not been part of a whole run. No destination has ever
+been booted. A defect in that layer writes to the wrong offset on a real disk.
 
 ---
 
@@ -176,5 +182,5 @@ MIT. See `LICENSE`. Every dependency is MIT, Apache-2.0, BSD, ISC, Zlib or Unlic
 ## One sentence
 
 GRAFT's specification is finished, its portable code builds and runs in CI, its Windows layer is
-partly written and has only touched VHDs, and zero of fifteen gates are closed. It has not earned a
+written and has only touched VHDs, and zero of fifteen gates are closed. It has not earned a
 release, and this repository does not pretend otherwise.

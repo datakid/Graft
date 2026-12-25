@@ -2,9 +2,9 @@ use crate::device::WinDisk;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::vss_abi::{
-    async_outcome, hresult_text, snapshot_volume_name, volume_device_path, writer_verdict,
-    AsyncOutcome, Hresult, IVssAsync, IVssBackupComponents, VssGuid, VssSnapshotProp,
-    WriterVerdict, VSS_BT_COPY, VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
+    async_outcome, hresult_text, retries_writer, snapshot_volume_name, volume_device_path,
+    writer_verdict, AsyncOutcome, Hresult, IVssAsync, IVssBackupComponents, VssGuid,
+    VssSnapshotProp, WriterVerdict, VSS_BT_COPY, VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
 };
 use graft_engine::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
 use std::ffi::c_void;
@@ -26,6 +26,7 @@ const RPC_E_CHANGED_MODE: Hresult = 0x8001_0106u32 as i32;
 const RPC_E_TOO_LATE: Hresult = 0x8001_0119u32 as i32;
 const WAIT_SLICE_MS: u32 = 250;
 const FINISH_STEP_TIMEOUT: Duration = Duration::from_secs(120);
+const WRITER_RETRY_PAUSE: Duration = Duration::from_secs(10);
 
 type CreateComponentsFn = unsafe extern "system" fn(*mut *mut IVssBackupComponents) -> Hresult;
 type FreePropertiesFn = unsafe extern "system" fn(*mut VssSnapshotProp);
@@ -491,7 +492,11 @@ impl WinSnapshotProvider {
         })
     }
 
-    fn check_writers(components: &Components, timeout: Duration) -> Result<(), SnapshotError> {
+    fn check_writers(
+        components: &Components,
+        timeout: Duration,
+        failure: &mut Option<Hresult>,
+    ) -> Result<(), SnapshotError> {
         components.gather_writer_status()?.wait(timeout)?;
         let outcome = (|| {
             for index in 0..components.writer_status_count()? {
@@ -499,6 +504,7 @@ impl WinSnapshotProvider {
                 match writer_verdict(status.state) {
                     WriterVerdict::NotFailed => {}
                     WriterVerdict::Failed => {
+                        *failure = Some(status.failure);
                         return Err(SnapshotError::WriterFailed {
                             writer: status.name,
                             message: format!(
@@ -506,7 +512,7 @@ impl WinSnapshotProvider {
                                 status.state,
                                 hresult_text(status.failure)
                             ),
-                        })
+                        });
                     }
                     WriterVerdict::Invalid => {
                         return Err(create_failed(WinError::new(
@@ -523,7 +529,11 @@ impl WinSnapshotProvider {
         outcome
     }
 
-    fn build(&mut self, timeout: Duration) -> Result<Vec<String>, SnapshotError> {
+    fn build(
+        &mut self,
+        timeout: Duration,
+        failure: &mut Option<Hresult>,
+    ) -> Result<Vec<String>, SnapshotError> {
         let components = Components::create(&self.library)?;
         components.initialize()?;
         components.set_context()?;
@@ -542,7 +552,7 @@ impl WinSnapshotProvider {
         active.components.prepare_for_backup()?.wait(timeout)?;
         active.taken = true;
         active.components.do_snapshot_set()?.wait(timeout)?;
-        WinSnapshotProvider::check_writers(&active.components, timeout)?;
+        WinSnapshotProvider::check_writers(&active.components, timeout, failure)?;
         let mut devices = Vec::with_capacity(snapshot_ids.len());
         for snapshot_id in snapshot_ids {
             devices.push(
@@ -576,7 +586,22 @@ impl SnapshotProvider for WinSnapshotProvider {
         if self.active.is_some() {
             return Err(create_failed("a snapshot of this provider is still held"));
         }
-        let device_paths = self.build(timeout)?;
+        let started = Instant::now();
+        let mut attempt = 1;
+        let device_paths = loop {
+            let mut failure = None;
+            match self.build(timeout, &mut failure) {
+                Ok(device_paths) => break device_paths,
+                Err(_)
+                    if retries_writer(failure, attempt)
+                        && started.elapsed() + WRITER_RETRY_PAUSE < timeout =>
+                {
+                    attempt += 1;
+                    std::thread::sleep(WRITER_RETRY_PAUSE);
+                }
+                Err(error) => return Err(error),
+            }
+        };
         let id = match &self.active {
             Some(active) => active.set_id.to_braced(),
             None => return Err(create_failed("snapshot set was not recorded")),

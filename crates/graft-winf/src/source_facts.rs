@@ -136,6 +136,8 @@ pub fn source_partitions(
 
 #[cfg(windows)]
 pub use live::read_source_facts;
+#[cfg(all(windows, feature = "live-vhd"))]
+pub use live::read_vhd_source_facts;
 
 #[cfg(windows)]
 mod live {
@@ -149,6 +151,8 @@ mod live {
     use crate::ffi::last_error;
     use crate::parse::{parse_gpt_partitions, wide_until_nul, ParseError};
     use crate::privilege::is_elevated;
+    #[cfg(feature = "live-vhd")]
+    use graft_core::facts::BusType;
     use graft_core::facts::{DiskFacts, Firmware, PartitionStyle, SourceFacts};
     use std::ffi::c_void;
     use std::mem::size_of;
@@ -334,6 +338,53 @@ mod live {
             partitions,
             windows_partition_index,
             disk,
+        })
+    }
+
+    #[cfg(feature = "live-vhd")]
+    pub fn read_vhd_source_facts(index: u32, windows_root: &str) -> Result<SourceFacts, WinError> {
+        let failed =
+            |context: String| WinError::new("read_vhd_source_facts", ERROR_INVALID_DATA, context);
+        let mut disk = enumerate_disk_facts()?
+            .into_iter()
+            .find(|disk| disk.index == index)
+            .ok_or_else(|| failed(format!("there is no disk {index}")))?;
+        if disk.bus != BusType::Virtual {
+            return Err(failed(format!("disk {index} is not a virtual disk file")));
+        }
+        let windows_offset = disk
+            .volumes
+            .iter()
+            .find(|volume| {
+                volume
+                    .mount_point
+                    .as_deref()
+                    .is_some_and(|mount| mount.eq_ignore_ascii_case(windows_root))
+            })
+            .map(|volume| volume.offset_bytes)
+            .ok_or_else(|| failed(format!("{windows_root} is not on disk {index}")))?;
+        let layout = read_layout_buffer(index)?;
+        let entries =
+            parse_gpt_partitions(&layout).map_err(|error| invalid("DeviceIoControl", error))?;
+        let (partitions, windows_partition_index) = source_partitions(
+            &entries,
+            disk.sector_size,
+            &partition_volumes(&disk)?,
+            windows_offset,
+        )
+        .map_err(|error| invalid("DeviceIoControl", error))?;
+        disk.system_flag = true;
+        disk.boot_flag = true;
+        Ok(SourceFacts {
+            disk,
+            windows_build: 22631,
+            firmware: Firmware::Uefi,
+            secure_boot: false,
+            elevated: is_elevated()?,
+            partitions,
+            multi_disk: false,
+            windows_partition_index,
+            virtual_machine: true,
         })
     }
 }

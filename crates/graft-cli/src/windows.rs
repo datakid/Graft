@@ -1,0 +1,473 @@
+use crate::{
+    completed_resume, end_run, load_run_record, plan_command, preflight, probe_report,
+    report_command, resume_arguments, resume_cancellable, selfcheck, source_report, transfer,
+    verify_destination, Machine, Options, Stop, Transferred, EXIT_PASS, EXIT_USAGE,
+};
+use graft_core::error::GraftError;
+use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
+use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
+use graft_engine::guarded::check_destroy_confirmation;
+use graft_engine::snapshot::SnapshotBackedSource;
+use graft_engine::Progress;
+use graft_winf::{
+    cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts, is_elevated,
+    lock_and_dismount, open_destination, open_source, read_source_facts, AutoMountGuard,
+    SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
+};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(300);
+const PROGRESS_EVERY: Duration = Duration::from_secs(5);
+
+pub const HELP: &str = "\
+GRAFT - migrate an installed Windows 11 system to another physical disk.
+
+usage:
+  graft probe  [--source <n>] [--destination <n>]
+  graft plan   --destination <n> [--source <n>] [--seed <text>]
+  graft run    --destination <n> --confirm-serial <serial>
+               --confirm-destroy \"ERASE <serial>\" --evidence <dir>
+               [--accept-warnings <serial>] [--source <n>] [--seed <text>]
+  graft resume --journal <file> --destination <n> --confirm-serial <serial>
+               --confirm-destroy \"ERASE <serial>\" [--accept-warnings <serial>] [--source <n>]
+  graft verify --evidence <run dir> [--destination <n>]
+  graft report --evidence <run dir>
+  graft selfcheck
+
+exit codes:
+  0 PASS   1 FAIL   2 REFUSED   3 ABORTED   4 usage error
+
+Run from an administrator prompt. `run` and `resume` erase the destination disk.
+The source disk is the one Windows is running from unless --source names another.
+Keep the evidence directory on a third disk. Keep the source disk until the
+destination has started Windows on its own.
+";
+
+struct Disk {
+    inner: WinDisk,
+    info: DeviceInfo,
+}
+
+impl Disk {
+    fn new(inner: WinDisk, serial: &str) -> Disk {
+        let mut info = inner.info().clone();
+        info.serial = serial.to_string();
+        Disk { inner, info }
+    }
+}
+
+impl BlockDevice for Disk {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+#[cfg(feature = "live-vhd")]
+mod live {
+    use graft_core::facts::{BusType, DiskFacts};
+    use std::env::var;
+
+    fn number(name: &str) -> Option<u64> {
+        var(name).ok()?.parse().ok()
+    }
+
+    pub fn stands_in(disk: &DiskFacts) -> bool {
+        disk.serial.trim().is_empty()
+            && disk.bus == BusType::Virtual
+            && number("GRAFT_LIVE_VHD_DISK") == Some(u64::from(disk.index))
+            && number("GRAFT_LIVE_VHD_BYTES") == Some(disk.capacity_bytes)
+    }
+
+    pub fn source_root(index: u32) -> Option<String> {
+        if number("GRAFT_LIVE_SOURCE_DISK") != Some(u64::from(index)) {
+            return None;
+        }
+        var("GRAFT_LIVE_SOURCE_ROOT").ok()
+    }
+}
+
+fn aborted(error: impl std::fmt::Display) -> Stop {
+    Stop::aborted(format!("aborted: {error}"))
+}
+
+fn engine_stop(error: GraftError) -> Stop {
+    match error {
+        GraftError::Refused(reasons) => Stop::refused(format!("refused: {}", reasons.join("; "))),
+        other => aborted(other),
+    }
+}
+
+fn elevated() -> Result<(), Stop> {
+    if is_elevated().map_err(aborted)? {
+        Ok(())
+    } else {
+        Err(Stop::refused(
+            "refused: run GRAFT from an administrator prompt",
+        ))
+    }
+}
+
+fn disks() -> Result<Vec<DiskFacts>, Stop> {
+    let mut found = enumerate_disk_facts().map_err(aborted)?;
+    for disk in &mut found {
+        name_for_live(disk);
+    }
+    Ok(found)
+}
+
+#[cfg(feature = "live-vhd")]
+fn name_for_live(disk: &mut DiskFacts) {
+    if live::stands_in(disk) {
+        disk.serial = format!("LIVEVHD{}", disk.index);
+    }
+}
+
+#[cfg(not(feature = "live-vhd"))]
+fn name_for_live(_: &mut DiskFacts) {}
+
+fn source_index(options: &Options, disks: &[DiskFacts]) -> Result<u32, Stop> {
+    options
+        .source
+        .or_else(|| {
+            disks
+                .iter()
+                .find(|disk| disk.system_flag)
+                .map(|disk| disk.index)
+        })
+        .ok_or_else(|| Stop::refused("refused: no system disk found, name one with --source"))
+}
+
+fn source_facts(index: u32) -> Result<SourceFacts, Stop> {
+    #[cfg(feature = "live-vhd")]
+    if let Some(root) = live::source_root(index) {
+        return graft_winf::read_vhd_source_facts(index, &root).map_err(aborted);
+    }
+    let mut facts =
+        read_source_facts(index).map_err(|error| Stop::refused(format!("refused: {error}")))?;
+    name_for_live(&mut facts.disk);
+    Ok(facts)
+}
+
+fn destination_facts(options: &Options, disks: &[DiskFacts]) -> Result<DiskFacts, Stop> {
+    let index = options.destination.ok_or_else(|| {
+        Stop::refused("refused: --destination <n> is required, `graft probe` lists the disks")
+    })?;
+    disks
+        .iter()
+        .find(|disk| disk.index == index)
+        .cloned()
+        .ok_or_else(|| Stop::refused(format!("refused: there is no disk {index}")))
+}
+
+pub fn machine_facts(options: &Options) -> Result<(SourceFacts, DiskFacts), Stop> {
+    elevated()?;
+    let found = disks()?;
+    let destination = destination_facts(options, &found)?;
+    let source = source_facts(source_index(options, &found)?)?;
+    Ok((source, destination))
+}
+
+fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
+    let sector = u64::from(source.disk.sector_size);
+    source
+        .disk
+        .volumes
+        .iter()
+        .filter(|volume| volume.mount_point.is_some())
+        .filter(|volume| {
+            source.partitions.iter().any(|partition| {
+                partition.first_lba * sector == volume.offset_bytes
+                    && !matches!(partition.kind, PartitionKind::Esp | PartitionKind::Msr)
+            })
+        })
+        .collect()
+}
+
+fn open_reading(index: u32, serial: &str) -> Result<Disk, Stop> {
+    Ok(Disk::new(open_source(index).map_err(aborted)?, serial))
+}
+
+#[cfg(feature = "live-vhd")]
+fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
+    let opened = if destination.serial == format!("LIVEVHD{}", destination.index) {
+        graft_winf::open_destination_vhd(destination.index, destination.capacity_bytes)
+    } else {
+        open_destination(destination.index, &destination.serial)
+    };
+    let disk = opened.map_err(|error| Stop::refused(format!("refused: {error}")))?;
+    Ok(Disk::new(disk, &destination.serial))
+}
+
+#[cfg(not(feature = "live-vhd"))]
+fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
+    let disk = open_destination(destination.index, &destination.serial)
+        .map_err(|error| Stop::refused(format!("refused: {error}")))?;
+    Ok(Disk::new(disk, &destination.serial))
+}
+
+fn lock_volumes(destination: &DiskFacts) -> Result<Vec<VolumeLock>, Stop> {
+    let paths: BTreeSet<&str> = destination
+        .volumes
+        .iter()
+        .map(|volume| volume.guid_path.as_str())
+        .filter(|path| !path.is_empty())
+        .collect();
+    paths
+        .into_iter()
+        .map(|path| {
+            lock_and_dismount(path)
+                .map_err(|error| Stop::refused(format!("refused: cannot lock {path}: {error}")))
+        })
+        .collect()
+}
+
+fn with_devices<T, F>(source: &SourceFacts, destination: &DiskFacts, work: F) -> Result<T, Stop>
+where
+    F: FnOnce(
+        &mut SnapshotBackedSource<WinSnapshotProvider, Disk>,
+        &mut Disk,
+        &mut WinBootWriter,
+    ) -> Result<T, Stop>,
+{
+    if destination.has_mounted_volume() || destination.system_flag || destination.boot_flag {
+        return Err(Stop::refused(
+            "refused: the destination is in use, no device was written",
+        ));
+    }
+    let _privilege = enable_manage_volume().map_err(aborted)?;
+    let _automount = AutoMountGuard::disable().map_err(aborted)?;
+    let volumes = mounted_copies(source);
+    if volumes.is_empty() {
+        return Err(aborted("no mounted source volume to snapshot"));
+    }
+    let extents: Vec<(u64, u64)> = volumes
+        .iter()
+        .map(|volume| (volume.offset_bytes, volume.len_bytes))
+        .collect();
+    let names: Vec<&str> = volumes
+        .iter()
+        .map(|volume| volume.guid_path.as_str())
+        .collect();
+    let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
+    let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
+    let mut reader =
+        SnapshotBackedSource::open(&mut provider, &mut raw, &extents, SNAPSHOT_TIMEOUT)
+            .map_err(engine_stop)?;
+    let locks = lock_volumes(destination)?;
+    let mut writer = open_writing(destination)?;
+    let mut boot = WinBootWriter::for_destination(destination.index, SourceStore::System);
+    let result = work(&mut reader, &mut writer, &mut boot);
+    drop(boot);
+    drop(writer);
+    if let Err(error) = reader.release() {
+        eprintln!("the snapshot was not released: {error}");
+    }
+    drop(locks);
+    result
+}
+
+pub struct MachineRun {
+    pub done: Transferred,
+    pub source: SourceFacts,
+    pub destination: DiskFacts,
+}
+
+pub fn run_on_this_machine(
+    options: &Options,
+    cancel: &CancelToken,
+    progress: &Progress,
+) -> Result<MachineRun, Stop> {
+    let (source, destination) = machine_facts(options)?;
+    let checked = preflight(options, &source, &destination)?;
+    let done = with_devices(&source, &destination, |reader, writer, boot| {
+        let mut machine = Machine {
+            source_facts: source.clone(),
+            destination_facts: destination.clone(),
+            source: reader,
+            destination: writer,
+        };
+        transfer(
+            options,
+            &checked,
+            &mut machine,
+            cancel,
+            progress,
+            Some(boot),
+        )
+    })?;
+    Ok(MachineRun {
+        done,
+        source,
+        destination,
+    })
+}
+
+pub fn resume_on_this_machine(
+    options: &Options,
+    cancel: &CancelToken,
+    progress: &Progress,
+) -> Result<i32, Stop> {
+    let (_, serial, destroy) = resume_arguments(options)?;
+    let (source, destination) = machine_facts(options)?;
+    if !serial.eq_ignore_ascii_case(&destination.serial) {
+        return Err(Stop::refused(format!(
+            "resume refused: typed serial {serial} does not match destination {}",
+            destination.serial
+        )));
+    }
+    check_destroy_confirmation(destroy, &destination.serial)
+        .map_err(|error| Stop::refused(format!("resume {error}")))?;
+    with_devices(&source, &destination, |reader, writer, boot| {
+        let mut machine = Machine {
+            source_facts: source.clone(),
+            destination_facts: destination.clone(),
+            source: reader,
+            destination: writer,
+        };
+        Ok(resume_cancellable(
+            options,
+            &mut machine,
+            cancel,
+            progress,
+            Some(boot),
+        ))
+    })
+}
+
+fn with_progress<T>(work: impl FnOnce(&CancelToken, &Progress) -> T) -> Result<T, Stop> {
+    let cancel = cancel_on_interrupt().map_err(aborted)?;
+    let progress = Progress::default();
+    let finished = Arc::new(AtomicBool::new(false));
+    let reporter = {
+        let progress = progress.clone();
+        let finished = Arc::clone(&finished);
+        std::thread::spawn(move || {
+            let mut last = None;
+            while !finished.load(Ordering::SeqCst) {
+                std::thread::park_timeout(PROGRESS_EVERY);
+                let now = progress.read();
+                if now.total_bytes > 0 && last != Some(now) {
+                    eprintln!(
+                        "{}: written {} of {} bytes, verified {}",
+                        now.phase.as_str(),
+                        now.written_bytes,
+                        now.total_bytes,
+                        now.verified_bytes
+                    );
+                    last = Some(now);
+                }
+            }
+        })
+    };
+    let result = work(&cancel, &progress);
+    finished.store(true, Ordering::SeqCst);
+    reporter.thread().unpark();
+    let _ = reporter.join();
+    Ok(result)
+}
+
+fn run(options: &Options) -> Result<i32, Stop> {
+    let run = with_progress(|cancel, progress| run_on_this_machine(options, cancel, progress))??;
+    let code = end_run(
+        run.done.outcome,
+        Some(&run.done.store),
+        &run.source.disk,
+        &run.destination,
+        run.source.windows_build,
+    );
+    drop(run.done.lock);
+    Ok(code)
+}
+
+fn resume(options: &Options) -> Result<i32, Stop> {
+    if let Some(code) = completed_resume(options) {
+        return Ok(code);
+    }
+    with_progress(|cancel, progress| resume_on_this_machine(options, cancel, progress))?
+}
+
+fn probe(options: &Options) -> Result<i32, Stop> {
+    elevated()?;
+    let found = disks()?;
+    let source = source_facts(source_index(options, &found)?)?;
+    if options.destination.is_some() {
+        print!(
+            "{}",
+            probe_report(&source, &destination_facts(options, &found)?)
+        );
+    } else {
+        print!("{}", source_report(&source));
+        println!("\nother disks");
+        for disk in found.iter().filter(|disk| disk.index != source.disk.index) {
+            println!("  {}", disk.describe());
+        }
+    }
+    Ok(EXIT_PASS)
+}
+
+fn verify(options: &Options) -> Result<i32, Stop> {
+    let Some(directory) = &options.evidence else {
+        eprintln!("--evidence <run dir> is required");
+        return Ok(EXIT_USAGE);
+    };
+    let unmade = |reason: String| Stop::aborted(format!("verify cannot be made: {reason}"));
+    let record = load_run_record(Path::new(directory)).map_err(unmade)?;
+    elevated()?;
+    let found = disks()?;
+    let destination = match options.destination {
+        Some(_) => destination_facts(options, &found)?,
+        None => found
+            .into_iter()
+            .find(|disk| disk.serial.eq_ignore_ascii_case(&record.destination_serial))
+            .ok_or_else(|| {
+                unmade(format!(
+                    "no disk has the serial {}",
+                    record.destination_serial
+                ))
+            })?,
+    };
+    let mut disk = open_reading(destination.index, &destination.serial)?;
+    Ok(verify_destination(&record, &mut disk))
+}
+
+pub fn execute(options: &Options) -> i32 {
+    let result = match options.command.as_str() {
+        "help" => {
+            print!("{HELP}");
+            Ok(EXIT_PASS)
+        }
+        "probe" => probe(options),
+        "plan" => machine_facts(options)
+            .map(|(source, destination)| plan_command(options, &source, &destination)),
+        "run" => run(options),
+        "resume" => resume(options),
+        "verify" => verify(options),
+        "report" => Ok(report_command(options)),
+        "selfcheck" => {
+            print!("{}", selfcheck());
+            Ok(EXIT_PASS)
+        }
+        other => {
+            eprintln!("unknown command `{other}`\n");
+            print!("{HELP}");
+            Ok(EXIT_USAGE)
+        }
+    };
+    result.unwrap_or_else(|stop| stop.report())
+}

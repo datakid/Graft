@@ -130,6 +130,9 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-47 | Per-crate licence exceptions for the GUI tree: `Unicode-3.0` for `unicode-ident`, `BSL-1.0` for `clipboard-win` and `error-code`, both permissive. RUSTSEC-2026-0257 is ignored: the flaw is in Unix code of `webbrowser`, which `eframe` pulls in, the GUI ships for Windows and opens no link, and the fixed version needs Rust 1.85. Remove the ignore when the toolchain moves. Answers the WINF W19 requests. |
 | D-48 | Cancelling never hides a failure: a cancel that arrives after verification has found a mismatch ends `FAIL`, not `ABORTED`. Narrows D-44. |
 | D-49 | Replaces the workspace part of D-45: `graft-gui` is a member of the root workspace, left out of `default-members`, and shares the root `Cargo.lock` and `deny.toml`. A separate workspace hashed the absolute path of `graft-core`, `graft-engine` and `graft-cli` into every symbol, so T-REL-03 failed. Build and test it with `-p graft-gui`. |
+| D-50 | A console interrupt, close, logoff or shutdown cancels the run through its `CancelToken` (D-44) so that the snapshot, the volume locks and the previous automount setting are released on the way out. `windows-sys` feature `Win32_System_Console` is allowed for it. |
+| D-51 | For the live step only, `graft-winf` feature `live-vhd` reads source facts from a virtual disk file: the disk at `GRAFT_LIVE_SOURCE_DISK` with its Windows volume at `GRAFT_LIVE_SOURCE_ROOT` is treated as the running system, build 22631, UEFI, virtual machine. It refuses any bus other than virtual. The CI image is Windows build 20348 and runs from a disk the test may not touch. No release build contains it. |
+| D-52 | A failure of any VSS writer refuses the run. Windows has no writer named NTFS, so FR-S-05 cannot be read narrowly. `VSS_E_WRITERERROR_RETRYABLE` alone gets a new snapshot set, three attempts, 10 s apart. |
 
 ## 5. Ownership
 
@@ -205,7 +208,7 @@ Live tests need a VHD created by CI with `diskpart`. They sit behind feature `li
 
 | Topic | Decision |
 |---|---|
-| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Com`, `Win32_System_LibraryLoader`, `Win32_System_Registry`, `Win32_Security_Cryptography`. Any `Win32_Networking*` feature fails `audit_13`. |
+| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Console`, `Win32_System_Com`, `Win32_System_LibraryLoader`, `Win32_System_Registry`, `Win32_Security_Cryptography`. Any `Win32_Networking*` feature fails `audit_13`. |
 | Errors | every failing call returns `WinError` carrying API name and `GetLastError`. No defaults, no `unwrap`, no `expect` outside tests. |
 | Source safety | no function in the crate can open a physical disk with write access except `open_destination`, which takes the expected serial. |
 | Alignment | buffers allocated with `std::alloc::Layout` at 4096 alignment, lengths multiples of the sector size, checked before the syscall. |

@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: wait. LEAD has taken E28 and E8 while your quota was out, do not start them or continue local work on them. E21 to E27, E29 and E30 are DONE and merged.
+NOW: E31. E28 and E8 were done by LEAD and are merged, `E8 merged`. E21 to E27, E29 and E30 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -44,6 +44,7 @@ NOW: wait. LEAD has taken E28 and E8 while your quota was out, do not start them
 | E28 | CORE's K23 audit, the CLI part. FR-C-02: a plan error no longer returns before `evaluate`, every refusal is printed. FR-C-06: D-35. FR-P-06: D-33, the Windows half is `os_random` from W18. FR-P-08: `run` prints the plan text before the first write. FR-R-01: D-34. FR-U-01: D-36, `verify` is not `report`. Also a test for the unknown command exit code, the one mutant that survived my E21 sample. After E28, E8 also needs `K24 merged`. | one test per requirement through `execute`, each fails on the old code |
 | E29 | (1) SWARM-PLAN D-41 in `runner.rs`. (2) SWARM-PLAN D-42: zero the backup GPT range before the primary is written, for 512 and 4096 byte sectors. E23 must not redo it when it resumes past PartitionTable. `m_write_05` changes because D-42 adds a write, class B. | a mismatch leaves a `MockBootWriter` with no calls, a destination holding an old backup GPT has none after a run stopped in Copy |
 | E30 | After E23. SWARM-PLAN D-44. `m_perf_03` cancels from inside a mock device, once in Copy and once in Verify: at most one more segment is moved, the verdict is `ABORTED`, the manifest holds every written segment, and `resume` afterwards ends with the same destination bytes as an uninterrupted run. A second test reads phase and byte counts that only rise and end at the plan totals. | both tests fail on the old code |
+| E31 | Attack LEAD's E28 and E8: `graft-cli/src/lib.rs` (`preflight`, `transfer`, `verify_destination`, `load_run_record`, `resume_cancellable`), `graft-cli/src/windows.rs`, `graft-engine/src/recheck.rs`. First, review: any path that writes to a disk before every refusal, confirmation and warning is settled, any command that says it succeeded without having read the thing it claims, any lock, snapshot or automount setting not released on an early return. One `REQUEST: lead:` line per finding with file and line. Second, mutation audit of the portable parts, at least eight mutations in `recheck.rs` and twelve in the named functions of `lib.rs`, table in your notes, each survivor gets a test or a one line equivalence proof. Mock migrations take about 1 GB each, serialise them as `verify_tests.rs` does. | table in notes, no open survivor |
 
 ## STANDBY
 

@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use graft_cli::{
-    decide, destination_for, plan_for, platform, seed_from, source_for, Options, RUN_LOCK,
+    decide, destination_for, plan_for, platform, record_accepted_warnings, seed_from, source_for,
+    warnings_accepted, Options, RUN_LOCK,
 };
 use graft_core::layout::LayoutPlan;
 use graft_engine::device::CancelToken;
@@ -43,6 +44,7 @@ impl SimulatedSession {
             evidence: None,
             journal: None,
             seed: None,
+            accept_warnings: None,
         }
     }
 
@@ -87,9 +89,16 @@ impl Session for SimulatedSession {
         let source_facts = source_for(&options);
         let destination_facts = destination_for(&options);
         let plan = SimulatedSession::plan()?;
-        if !decide(&options).allowed {
+        let decision = decide(&options);
+        if !decision.allowed {
             return Err("refused: the checks do not allow this run".to_string());
         }
+        warnings_accepted(
+            &decision,
+            confirmation.accepted_warnings.as_deref(),
+            &destination_facts.serial,
+        )
+        .map_err(|message| format!("refused: {message}"))?;
         let sector = plan.sector_size;
         let mut source = MockDevice::new(
             "source",
@@ -114,6 +123,15 @@ impl Session for SimulatedSession {
         let store =
             Evidence::create_new(&self.evidence_root, &run_id_at(started, std::process::id()))
                 .map_err(|error| format!("evidence directory unusable: {error}"))?;
+        record_accepted_warnings(
+            &store,
+            &decision,
+            confirmation
+                .accepted_warnings
+                .as_deref()
+                .unwrap_or_default(),
+        )
+        .map_err(|error| format!("warnings not recorded: {error}"))?;
         let config = RunConfig {
             run_id: store.run_id().to_string(),
             typed_serial: confirmation.serial.clone(),
