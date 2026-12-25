@@ -24,3 +24,19 @@ jobs:
           Get-Content err.txt -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "STDERR $_" }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           exit 0
+      - name: screenshot
+        shell: pwsh
+        run: |
+          $p = Start-Process "crates/graft-gui/target/release/graft-gui.exe" -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { Write-Host "RESULT shot: window gone"; exit 0 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$pwd/shot.png")
+          $s = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/shot.png"))
+          for ($i = 0; $i -lt $s.Length; $i += 200) { Write-Host ("B64 " + $s.Substring($i, [Math]::Min(200, $s.Length - $i))) }
+          Stop-Process -Id $p.Id -Force
+          exit 0
