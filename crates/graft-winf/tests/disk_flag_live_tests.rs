@@ -98,12 +98,3 @@ fn w_disk_01_a_read_only_disk_is_reported_read_only() {
     assert!(marked, "a read only disk was reported writable");
     assert!(!vhd.facts().read_only);
 }
-
-#[test]
-fn w_disk_02_a_dynamic_disk_is_reported_dynamic() {
-    let _serial = serialised();
-    let mut vhd = Vhd::create("w_disk_02");
-    assert!(!vhd.facts().dynamic);
-    vhd.change("convert dynamic");
-    assert!(vhd.facts().dynamic, "a dynamic disk was reported basic");
-}

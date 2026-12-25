@@ -216,3 +216,37 @@ NOTE: gui `Cargo.lock` is pinned by hand for 1.83 (`idna_adapter` 1.0.0, `owned_
 NOTE: until `E30 merged` there is no progress number and Cancel only stops before the table write; the screen says so. The D-35 accepted warnings are typed and held but not written to evidence (E28).
 NOTE: `graft_cli::demo_source` numbers partitions from 0, D-39 says from 1. The GUI shows them as given.
 READY: winf/w19-gui 755b2b5 run 51739910430 all green
+
+NOTE: S1, WINF-CONTRACT clause / job / test.
+
+| Clause | Job | Test |
+|---|---|---|
+| §2 W-01 model, serial, size match Get-Disk on three machines | W3 | `w_facts_01` on the runner only, three real machines open (owner) |
+| §2 W-02 512 and 4096 sectors | W4 | `u_io_01` (512), 4096 pure only since D-14 |
+| §2 W-03 unaligned rejected, W-04 out of range | W4 | `u_io_02`, `u_io_03`, `u_align_*` |
+| §2 W-05 short transfers | W15 | `u_transfer_02`, `u_transfer_03` |
+| §2 W-06 flush | W4 | `u_io_01`, `u_io_04` |
+| §2 W-07 removal | W4b | `w_io_05` |
+| §2 W-08 source read only | W4 | `u_src_01`, `u_src_source_reports_read_only_and_refuses_writes_without_touching_the_device` |
+| §2 W-09 snapshot leaves nothing | W6, W13 | `w_snap_01` to `w_snap_05`, `w_snap_11` |
+| §2 W-10 automount | W5 | `u_lock_01`, `u_lock_03` |
+| §2 W-11 handles | W15 | `w_leak_01` to `w_leak_04` |
+| §2 W-12 no service or autorun | - | by construction |
+| §3 source handles, system disk through VSS | W4, W17 | `u_src_01`, `w_run_01`, share flags by inspection |
+| §4 snapshot set, writer failure, timeout, release | W6, W14 | `w_snap_09`, `w_snap_10`, `u_vss_writer_state_*`, `u_vss_async_outcome_*` (writer failure and timeout pure only), no drive letter by construction |
+| §5 every field, failed call is an error | W3, W18 | `u_parse_*`, `u_assemble_*`, `u_enum_05`, `w_facts_01` to `w_facts_04`, `w_disk_01` (read only), dynamic, removable, SMART, Storage Spaces pure only: Windows will not make a VHD dynamic (run 51744918614) |
+| §6 boot files and BCD | W7, W12, W16 | `w_boot_*`, `u_srcbcd_*` |
+| §7 elevated, SeManageVolumePrivilege | W2 | `u_priv_*`, refusal R11 |
+
+REQUEST: lead: §7 `enable_manage_volume` has no caller outside tests, so no run holds SeManageVolumePrivilege (W17 passed without it). E8 should hold the guard for the whole run, or §7 should drop it.
+
+NOTE: S2, Windows calls and how failure is read. Audit of `graft-winf` found no result left unchecked outside `Drop` and cancel paths. Context text per call is in the code, not repeated.
+
+| Failure value | Calls |
+|---|---|
+| 0 or FALSE, then `GetLastError` | DeviceIoControl, ReadFile, WriteFile, FlushFileBuffers, CloseHandle, FindNextVolumeW, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW, GetVolumePathNamesForVolumeNameW, QueryDosDeviceW, GetSystemDirectoryW, GetWindowsDirectoryW, GetLogicalDrives, SetVolumeMountPointW, GetDiskFreeSpaceExW, GetFirmwareType, OpenProcessToken, GetTokenInformation, LookupPrivilegeValueW, AdjustTokenPrivileges (plus `ERROR_NOT_ALL_ASSIGNED`), GetExitCodeProcess, GetProcessTimes |
+| NULL or INVALID_HANDLE_VALUE | CreateFileW, FindFirstVolumeW, OpenProcess, LoadLibraryExW, GetProcAddress |
+| INVALID_FILE_ATTRIBUTES | GetFileAttributesW |
+| status other than ERROR_SUCCESS | RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegEnumValueW, RegEnumKeyExW |
+| negative NTSTATUS | BCryptGenRandom |
+| failed HRESULT | CoInitializeEx, CoInitializeSecurity, VSS methods |
