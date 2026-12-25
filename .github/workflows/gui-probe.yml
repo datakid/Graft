@@ -1,0 +1,54 @@
+name: gui-probe
+on:
+  push:
+    branches: ["probe/gui-real"]
+jobs:
+  window:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          RUSTUP_TOOLCHAIN="$PINNED" cargo build -p graft-gui --locked --release
+      - name: open the window as the machine is
+        shell: pwsh
+        run: |
+          $exe = "target/release/graft-gui.exe"
+          $p = Start-Process $exe -PassThru -RedirectStandardError err.txt
+          Start-Sleep 15
+          Write-Host "RESULT plain alive=$(-not $p.HasExited) code=$(if ($p.HasExited) { $p.ExitCode })"
+          Get-Content err.txt -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "STDERR $_" }
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          exit 0
+      - name: screenshot
+        shell: pwsh
+        run: |
+          $p = Start-Process "target/release/graft-gui.exe" -PassThru
+          Start-Sleep 15
+          if ($p.HasExited) { Write-Host "RESULT shot: window gone"; exit 0 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$pwd/shot.png")
+          $s = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd/shot.png"))
+          for ($i = 0; $i -lt $s.Length; $i += 200) { Write-Host ("B64 " + $s.Substring($i, [Math]::Min(200, $s.Length - $i))) }
+          Stop-Process -Id $p.Id -Force
+          exit 0
+  copy:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: copy between two virtual disks through the window steps
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          RUSTUP_TOOLCHAIN="$PINNED" cargo test -p graft-gui --locked --features probe-vhd --test probe_live -- --nocapture --test-threads=1 2>&1 | tee probe.log
+          grep -E "^(LISTING|PROBLEM|HEADLINE)|test result|panicked" probe.log | while read -r line; do echo "::notice::$line"; done

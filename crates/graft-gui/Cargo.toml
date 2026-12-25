@@ -15,6 +15,9 @@ path = "src/lib.rs"
 name = "graft-gui"
 path = "src/main.rs"
 
+[features]
+probe-vhd = ["graft-cli/live-vhd"]
+
 [dependencies]
 graft-core = { path = "../graft-core", version = "0.1.0" }
 graft-engine = { path = "../graft-engine", version = "0.1.0" }

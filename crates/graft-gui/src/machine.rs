@@ -15,6 +15,14 @@ pub struct MachineSession {
     source: Option<u32>,
 }
 
+impl MachineSession {
+    pub fn with_source(source: u32) -> MachineSession {
+        MachineSession {
+            source: Some(source),
+        }
+    }
+}
+
 impl Session for MachineSession {
     fn is_simulation(&self) -> bool {
         false
