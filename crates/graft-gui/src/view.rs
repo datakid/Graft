@@ -1,0 +1,223 @@
+use eframe::egui::{self, Color32, RichText, TextEdit, Ui};
+use graft_core::policy::Severity;
+
+use crate::state::{App, Screen};
+
+pub const SIMULATION_BANNER: &str =
+    "SIMULATION: practice disks only. No real disk is read or changed.";
+
+const WARNING_COLOUR: Color32 = Color32::from_rgb(190, 110, 0);
+const DANGER_COLOUR: Color32 = Color32::from_rgb(190, 40, 40);
+const SUCCESS_COLOUR: Color32 = Color32::from_rgb(20, 130, 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Next,
+    Back,
+    Start,
+    Cancel,
+    Close,
+}
+
+pub fn style(ctx: &egui::Context) {
+    ctx.style_mut_of(egui::Theme::Dark, |style| {
+        style.visuals.widgets.noninteractive.fg_stroke.color = Color32::from_gray(200);
+    });
+}
+
+pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Action> {
+    let mut action = None;
+    egui::TopBottomPanel::top("steps").show(ctx, |ui| {
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(SIMULATION_BANNER)
+                .color(WARNING_COLOUR)
+                .strong(),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            for (number, screen) in Screen::ORDER.iter().enumerate() {
+                let text = format!("{} {}", number + 1, screen.title());
+                if *screen == app.screen() {
+                    ui.label(RichText::new(text).strong().underline());
+                } else {
+                    ui.label(RichText::new(text).weak());
+                }
+                ui.add_space(10.0);
+            }
+        });
+        ui.add_space(6.0);
+    });
+    egui::TopBottomPanel::bottom("buttons").show(ctx, |ui| {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if app.can_back() && ui.button("Back").clicked() {
+                action = Some(Action::Back);
+            }
+            match app.screen() {
+                Screen::Source | Screen::Destination | Screen::Plan | Screen::Refusals => {
+                    if ui
+                        .add_enabled(app.can_next(), egui::Button::new("Next"))
+                        .clicked()
+                    {
+                        action = Some(Action::Next);
+                    }
+                }
+                Screen::Confirmation => {
+                    let ready = app.confirmation().is_some();
+                    if ui
+                        .add_enabled(ready, egui::Button::new("Erase and copy"))
+                        .clicked()
+                    {
+                        action = Some(Action::Start);
+                    }
+                }
+                Screen::Progress => {
+                    let idle = !app.cancel_requested();
+                    if ui.add_enabled(idle, egui::Button::new("Cancel")).clicked() {
+                        action = Some(Action::Cancel);
+                    }
+                }
+                Screen::Verdict => {
+                    if ui.button("Close").clicked() {
+                        action = Some(Action::Close);
+                    }
+                }
+            }
+        });
+        ui.add_space(8.0);
+    });
+    egui::CentralPanel::default().show(ctx, |ui| {
+        egui::ScrollArea::both()
+            .auto_shrink([false, false])
+            .show(ui, |ui| body(ui, app));
+    });
+    action
+}
+
+fn facts(ui: &mut Ui, text: &str) {
+    ui.label(RichText::new(text).monospace());
+}
+
+fn body(ui: &mut Ui, app: &mut App) {
+    match app.screen() {
+        Screen::Source => {
+            ui.heading("Source disk (copied from)");
+            facts(ui, &app.survey().source);
+        }
+        Screen::Destination => {
+            ui.heading("Destination disk (will be erased)");
+            facts(ui, &app.survey().destination);
+        }
+        Screen::Plan => {
+            ui.heading("Planned layout of the destination");
+            facts(ui, &app.survey().plan);
+        }
+        Screen::Refusals => checks(ui, app),
+        Screen::Confirmation => confirmation(ui, app),
+        Screen::Progress => progress(ui, app),
+        Screen::Verdict => verdict(ui, app),
+    }
+}
+
+fn progress(ui: &mut Ui, app: &App) {
+    ui.heading("Copying and verifying");
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(app.activity());
+    });
+    ui.add(egui::ProgressBar::new(app.fraction()).show_percentage());
+    if let Some(progress) = app.progress() {
+        ui.label(format!(
+            "Copied {} of {} MB, checked {} MB",
+            progress.written_bytes / 1_000_000,
+            progress.total_bytes / 1_000_000,
+            progress.verified_bytes / 1_000_000
+        ));
+    }
+    ui.label("Keep this window open.");
+    if app.cancel_requested() {
+        ui.label(
+            "Cancel requested. The run stops after the current block. \
+             The last steps after the check cannot be stopped.",
+        );
+    }
+}
+
+fn checks(ui: &mut Ui, app: &App) {
+    ui.heading("Checks");
+    if app.survey().findings.is_empty() {
+        ui.label("No problems found.");
+    }
+    for finding in &app.survey().findings {
+        let colour = match finding.severity {
+            Severity::Refusal => DANGER_COLOUR,
+            Severity::Warning => WARNING_COLOUR,
+        };
+        ui.label(
+            RichText::new(format!(
+                "{}  {}  {}",
+                finding.code.as_str(),
+                finding.severity.as_str(),
+                finding.title
+            ))
+            .color(colour),
+        );
+        if !finding.detail.is_empty() {
+            ui.label(&finding.detail);
+        }
+    }
+    if !app.survey().allowed {
+        ui.add_space(8.0);
+        ui.label(RichText::new("This run is refused. Nothing can be written.").strong());
+    }
+}
+
+fn confirmation(ui: &mut Ui, app: &mut App) {
+    let serial = app.survey().destination_serial.clone();
+    ui.heading("Everything on the destination disk will be erased");
+    facts(ui, &app.survey().destination);
+    if serial.trim().is_empty() {
+        ui.label(
+            RichText::new("This disk reports no serial number, so it cannot be confirmed.")
+                .color(DANGER_COLOUR),
+        );
+        return;
+    }
+    ui.add_space(8.0);
+    ui.label(format!(
+        "Type the serial number of the destination: {serial}"
+    ));
+    ui.add(TextEdit::singleline(&mut app.typed_serial).id_salt("serial"));
+    ui.add_space(8.0);
+    ui.label(format!("Type: ERASE {serial}"));
+    ui.add(TextEdit::singleline(&mut app.typed_destroy).id_salt("destroy"));
+    if app.has_warnings() {
+        ui.add_space(8.0);
+        ui.label("The checks gave warnings. Type the serial number again to accept them.");
+        ui.add(TextEdit::singleline(&mut app.typed_warnings).id_salt("warnings"));
+    }
+}
+
+fn verdict(ui: &mut Ui, app: &App) {
+    let colour = if app.is_success() {
+        SUCCESS_COLOUR
+    } else {
+        DANGER_COLOUR
+    };
+    if let Some(headline) = app.headline() {
+        ui.heading(RichText::new(headline).color(colour));
+    }
+    match app.result() {
+        Some(Ok(finished)) => {
+            facts(ui, &finished.report);
+            if let Some(evidence) = &finished.evidence {
+                ui.label(format!("Evidence saved in {evidence}"));
+            }
+        }
+        Some(Err(error)) => {
+            ui.label(error);
+        }
+        None => {}
+    }
+}

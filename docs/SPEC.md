@@ -225,7 +225,7 @@ Declared refusals, not bugs. Each returns a policy refusal code and stops before
 | NFR-08 | Binary is code-signed in release; checksums published per artifact. | T-REL-01 |
 | NFR-09 | Source contains zero code comments, as required by the project owner. | T-STYLE-01 |
 | NFR-10 | Every public function that can write to a device is `unsafe`-audited and listed in `docs/SAFETY.md`. | T-STYLE-02 |
-| NFR-11 | All dependencies are MIT, Apache-2.0, BSD, ISC, Zlib or Unlicense. No GPL, AGPL, SSPL, or source-available licenses. | T-REL-02 |
+| NFR-11 | All dependencies are MIT, Apache-2.0, BSD, ISC, Zlib or Unlicense, or a per-crate exception recorded in `deny.toml` for another permissive license. No GPL, AGPL, SSPL, or source-available licenses. | T-REL-02 |
 | NFR-12 | Builds reproducibly from a clean checkout on the documented environment. | T-REL-03 |
 
 ---
