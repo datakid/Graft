@@ -17,3 +17,7 @@ blake3 = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 graft-winf = { workspace = true }
+
+[features]
+default = []
+live-vhd = ["graft-winf/live-vhd"]

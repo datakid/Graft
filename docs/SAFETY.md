@@ -119,6 +119,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/source_bcd.rs` | Read only open, query and enumeration of the registry key of the running boot store, and its close | Buffer length passed to the registry larger than the buffer, a key or value skipped and the store wrongly reported unchanged, handle leak | 5 |
 | `graft-winf/src/mount.rs` | Drive letter lookup, assignment and removal for the destination volumes | A letter left on the destination, a letter removed that was not assigned here, a wrong volume mounted | 3 |
 | `graft-winf/src/source_facts.rs` | Firmware type, free space of the source volumes and registry values of the running system | A failed query treated as a default, a wrong fact passed to the policy | 3 |
+| `graft-winf/src/interrupt.rs` | Console control handler registration and its callback | An interrupt that ends the process with automount still off | 2 |
 | `graft-winf/src/random.rs` | System preferred random number generator | A failed call leaving predictable bytes used as a seed | 1 |
 | `graft-winf/tests/handle_leak_live_tests.rs` | Handle count of the test process | A failed query read as a count, a leak reported as none | 1 |
 

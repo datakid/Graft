@@ -17,6 +17,8 @@ pub mod error;
 mod ffi;
 #[cfg(windows)]
 pub mod handle;
+#[cfg(windows)]
+pub mod interrupt;
 pub mod liveness;
 #[cfg(windows)]
 mod mount;
@@ -54,6 +56,8 @@ pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
 #[cfg(windows)]
+pub use interrupt::cancel_on_interrupt;
+#[cfg(windows)]
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
 pub use process::{boot_id, process_is_alive, system_process_creation_time};
@@ -66,6 +70,8 @@ pub use source_bcd::read_system_store;
 pub use source_bcd::{canonical_bytes, SourceStore, StoreKey, StoreValue};
 #[cfg(windows)]
 pub use source_facts::read_source_facts;
+#[cfg(all(windows, feature = "live-vhd"))]
+pub use source_facts::read_vhd_source_facts;
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,

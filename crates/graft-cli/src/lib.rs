@@ -334,6 +334,13 @@ pub fn demo_destination() -> DiskFacts {
 }
 
 pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
+    let mut out = source_report(source);
+    out.push_str("\ndestination\n");
+    out.push_str(&format!("  {}\n", destination.describe()));
+    out
+}
+
+pub fn source_report(source: &SourceFacts) -> String {
     let mut out = String::new();
     out.push_str("GRAFT probe\n\nsource\n");
     out.push_str(&format!("  {}\n", source.disk.describe()));
@@ -362,8 +369,6 @@ pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
             }
         ));
     }
-    out.push_str("\ndestination\n");
-    out.push_str(&format!("  {}\n", destination.describe()));
     out
 }
 
@@ -876,31 +881,50 @@ fn resume_command(options: &Options) -> i32 {
     resume_with(options, &mut machine, None)
 }
 
+pub fn resume_arguments(options: &Options) -> Result<(&str, &str, &str), Stop> {
+    let usage = |message: &str| Stop {
+        code: EXIT_USAGE,
+        message: message.to_string(),
+    };
+    let journal = options
+        .journal
+        .as_deref()
+        .ok_or_else(|| usage("--journal <file> is required"))?;
+    let serial = options
+        .confirm_serial
+        .as_deref()
+        .ok_or_else(|| usage("--confirm-serial <serial> is required"))?;
+    let destroy = options
+        .confirm_destroy
+        .as_deref()
+        .ok_or_else(|| usage("--confirm-destroy \"ERASE <serial>\" is required"))?;
+    Ok((journal, serial, destroy))
+}
+
 pub fn resume_with<S: BlockDevice, D: BlockDevice>(
     options: &Options,
     machine: &mut Machine<'_, S, D>,
     boot: Option<&mut dyn BootWriter>,
 ) -> i32 {
-    let journal_path = match &options.journal {
-        Some(value) => value,
-        None => {
-            eprintln!("--journal <file> is required");
-            return EXIT_USAGE;
-        }
-    };
-    let serial = match &options.confirm_serial {
-        Some(value) => value,
-        None => {
-            eprintln!("--confirm-serial <serial> is required");
-            return EXIT_USAGE;
-        }
-    };
-    let destroy = match &options.confirm_destroy {
-        Some(value) => value,
-        None => {
-            eprintln!("--confirm-destroy \"ERASE <serial>\" is required");
-            return EXIT_USAGE;
-        }
+    resume_cancellable(
+        options,
+        machine,
+        &CancelToken::new(),
+        &Progress::default(),
+        boot,
+    )
+}
+
+pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
+    options: &Options,
+    machine: &mut Machine<'_, S, D>,
+    cancel: &CancelToken,
+    progress: &Progress,
+    boot: Option<&mut dyn BootWriter>,
+) -> i32 {
+    let (journal_path, serial, destroy) = match resume_arguments(options) {
+        Ok(value) => value,
+        Err(stop) => return stop.report(),
     };
     let destination_serial = machine.destination.info().serial.clone();
     if let Err(error) = check_destroy_confirmation(destroy, &destination_serial) {
@@ -987,7 +1011,7 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
         &Request {
             source_index: machine.source_facts.disk.index,
             destination_index: machine.destination_facts.index,
-            destination_serial_expected: serial.clone(),
+            destination_serial_expected: serial.to_string(),
             evidence_on_source_or_destination: false,
             run_lock_held: false,
         },
@@ -1020,23 +1044,22 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
     }
     let config = RunConfig {
         run_id: store.run_id().to_string(),
-        typed_serial: serial.clone(),
-        confirm_destroy: destroy.clone(),
+        typed_serial: serial.to_string(),
+        confirm_destroy: destroy.to_string(),
         chunk_bytes: graft_engine::CHUNK_BYTES,
         seed: seed_from(&options.seed),
         evidence_dir: Some(root),
         failpoint: None,
         windows_build: machine.source_facts.windows_build,
         destination_model: machine.destination_facts.model.clone(),
-        progress: graft_engine::Progress::default(),
+        progress: progress.clone(),
     };
-    let cancel = CancelToken::new();
     let outcome = resume(
         request,
         machine.source,
         machine.destination,
         &config,
-        Some(&cancel),
+        Some(cancel),
         Some(&store),
         boot,
     );

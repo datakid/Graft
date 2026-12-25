@@ -5,6 +5,9 @@ use graft_engine::device::{BlockDevice, CancelToken};
 use graft_engine::mock::MockDevice;
 use graft_engine::Progress;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+static ONE_MIGRATION: Mutex<()> = Mutex::new(());
 
 const SERIAL: &str = "DST-SYNTH-001";
 
@@ -124,6 +127,7 @@ struct Migrated {
     run: PathBuf,
     plan: LayoutPlan,
     destination: MockDevice,
+    _memory: MutexGuard<'static, ()>,
 }
 
 impl Migrated {
@@ -150,6 +154,7 @@ impl Drop for Migrated {
 }
 
 fn migrated(tag: &str, esp: Option<&[u8]>) -> Migrated {
+    let memory = ONE_MIGRATION.lock().unwrap_or_else(PoisonError::into_inner);
     let directory = scratch(tag);
     let options = run_options(&directory);
     let source_facts = graft_cli::source_for(&options);
@@ -207,6 +212,7 @@ fn migrated(tag: &str, esp: Option<&[u8]>) -> Migrated {
         run,
         plan,
         destination,
+        _memory: memory,
     }
 }
 

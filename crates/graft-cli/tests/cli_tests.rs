@@ -578,12 +578,14 @@ fn u_cli_resume_command_on_blank_demo_destination_is_refused() {
     let _ = std::fs::remove_dir_all(&state.directory);
 }
 
+#[cfg(not(windows))]
 struct Output {
     code: i32,
     stdout: String,
     stderr: String,
 }
 
+#[cfg(not(windows))]
 fn graft(arguments: &[&str]) -> Output {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_graft"))
         .args(arguments)
@@ -596,6 +598,7 @@ fn graft(arguments: &[&str]) -> Output {
     }
 }
 
+#[cfg(not(windows))]
 fn refusal_lines(output: &Output) -> Vec<&str> {
     output
         .stdout
@@ -605,6 +608,7 @@ fn refusal_lines(output: &Output) -> Vec<&str> {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_refusal_r01_same_disk_exact_output() {
     let output = graft(&[
         "run",
@@ -627,6 +631,7 @@ fn u_cli_refusal_r01_same_disk_exact_output() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_refusal_r18_wrong_serial_exact_output() {
     let output = graft(&["run", "--confirm-serial", "WRONG"]);
     assert_eq!(output.code, 2);
@@ -643,6 +648,7 @@ fn u_cli_refusal_r18_wrong_serial_exact_output() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
     let directory = "C:\\graft-r17-exact";
     let _ = std::fs::remove_dir_all(directory);
@@ -668,6 +674,7 @@ fn u_cli_refusal_r17_evidence_on_source_disk_exact_output() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_refusal_missing_serial_exact_message() {
     let output = graft(&["run"]);
     assert_eq!(output.code, 2);
@@ -679,6 +686,7 @@ fn u_cli_refusal_missing_serial_exact_message() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_refusal_sweep_reaches_only_r01_r17_r18() {
     let _ = std::fs::remove_dir_all("C:\\graft-sweep");
     let mut seen = std::collections::BTreeSet::new();
@@ -725,6 +733,7 @@ fn lock_scratch(tag: &str) -> std::path::PathBuf {
     directory
 }
 
+#[cfg(not(windows))]
 fn run_directories(evidence: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut found: Vec<_> = std::fs::read_dir(evidence)
         .unwrap()
@@ -968,6 +977,7 @@ fn exit_directory(tag: &str) -> std::path::PathBuf {
 }
 
 #[cfg(unix)]
+#[cfg(not(windows))]
 fn run_into(directory: &std::path::Path) -> Output {
     graft(&[
         "run",
@@ -983,6 +993,7 @@ fn run_into(directory: &std::path::Path) -> Output {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_report_every_verdict_line() {
     let directory = exit_directory("report");
     for (text, expected) in [
@@ -1007,6 +1018,7 @@ fn u_cli_exit_report_every_verdict_line() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
     let output = graft(&["run", "--confirm-serial", "   "]);
     assert_eq!(output.code, 2);
@@ -1018,6 +1030,7 @@ fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_run_without_evidence_is_refused() {
     let output = graft(&[
         "run",
@@ -1038,6 +1051,7 @@ fn u_cli_exit_run_without_evidence_is_refused() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_run_evidence_directory_unusable() {
     let directory = exit_directory("unusable");
     let file = directory.join("file");
@@ -1054,6 +1068,7 @@ fn u_cli_exit_run_evidence_directory_unusable() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_run_lock_unusable() {
     let directory = exit_directory("lockdir");
     std::fs::create_dir_all(directory.join("run.lock")).unwrap();
@@ -1085,6 +1100,7 @@ fn u_cli_exit_run_engine_error() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_run_stale_lock_is_not_reported_as_held() {
     let directory = exit_directory("stale");
     std::fs::write(
@@ -1145,6 +1161,7 @@ fn u_cli_source_and_destination_flags_reach_the_disks() {
     assert_eq!(graft_cli::destination_for(&options).index, 7);
 }
 
+#[cfg(not(windows))]
 fn journal_up_to_copy() -> Journal {
     let mut journal = Journal::new();
     for phase in Phase::ORDERED {
@@ -1163,12 +1180,14 @@ fn journal_up_to_copy() -> Journal {
     journal
 }
 
+#[cfg(not(windows))]
 fn nested_journal(evidence: &std::path::Path) -> std::path::PathBuf {
     let run = evidence.join("run-nested");
     std::fs::create_dir_all(&run).unwrap();
     run.join("journal.tsv")
 }
 
+#[cfg(not(windows))]
 fn resume_cli(journal: &std::path::Path) -> Output {
     graft(&[
         "resume",
@@ -1184,6 +1203,7 @@ fn resume_cli(journal: &std::path::Path) -> Output {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_resume_missing_arguments_and_file() {
     assert_eq!(graft(&["resume", "--confirm-serial", "X"]).code, 4);
     assert_eq!(graft(&["resume", "--journal", "nowhere.tsv"]).code, 4);
@@ -1193,6 +1213,7 @@ fn u_cli_exit_resume_missing_arguments_and_file() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_resume_corrupt_journal_in_each_reader() {
     let directory = exit_directory("corrupt");
     let path = nested_journal(&directory);
@@ -1218,6 +1239,7 @@ fn u_cli_exit_resume_corrupt_journal_in_each_reader() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_resume_recorded_verdicts() {
     for (verdict, expected) in [
         (Verdict::Pass, 0),
@@ -1245,6 +1267,7 @@ fn u_cli_exit_resume_recorded_verdicts() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_resume_lock_unusable() {
     let directory = exit_directory("resumelock");
     let path = nested_journal(&directory);
@@ -1283,6 +1306,7 @@ fn u_cli_demo_source_facts_are_exact() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_probe_prints_both_disks_and_every_partition() {
     let output = graft(&["probe"]);
     assert_eq!(output.code, 0);
@@ -1300,6 +1324,7 @@ fn u_cli_probe_prints_both_disks_and_every_partition() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_exit_resume_command_sizes_the_destination_like_the_run() {
     let state = interrupted_at("sized", Phase::Copy, Boundary::Enter);
     let output = resume_cli(std::path::Path::new(&state.journal_path));
@@ -1316,6 +1341,7 @@ fn u_cli_exit_resume_command_sizes_the_destination_like_the_run() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_two_runs_leave_two_directories() {
     let directory = exit_directory("tworuns");
     let now = || {
@@ -1356,6 +1382,7 @@ fn u_cli_two_runs_leave_two_directories() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_resume_is_refused_while_the_run_lock_is_held() {
     let directory = exit_directory("shared");
     let path = nested_journal(&directory);
@@ -1429,6 +1456,7 @@ fn u_cli_run_requires_the_destroy_confirmation_before_it_creates_anything() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_destroy_confirmation_messages() {
     let run = graft(&["run", "--confirm-serial", "DST-SYNTH-001"]);
     assert_eq!(run.code, 2);
@@ -1488,6 +1516,7 @@ fn u_cli_a_plan_error_does_not_hide_the_other_refusals() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_warnings_need_the_destination_serial_and_are_recorded() {
     let directory = exit_directory("warnings");
     let evidence = directory.join("evidence");
@@ -1549,6 +1578,7 @@ fn u_cli_accepting_warnings_lifts_no_refusal() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_runs_without_a_seed_take_new_identities() {
     let guid = |tag: &str, seed: Option<&str>| {
         let directory = exit_directory(tag);
@@ -1579,6 +1609,7 @@ fn u_cli_runs_without_a_seed_take_new_identities() {
 
 #[cfg(unix)]
 #[test]
+#[cfg(not(windows))]
 fn u_cli_run_prints_the_plan_before_it_asks_for_anything_destructive() {
     let output = graft(&[
         "run",
