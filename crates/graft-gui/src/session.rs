@@ -112,6 +112,7 @@ impl Session for SimulatedSession {
             evidence_dir: Some(self.evidence_root.clone()),
             failpoint: None,
             windows_build: source_facts.windows_build,
+            destination_model: destination_facts.model.clone(),
         };
         let report = graft_engine::run(
             &plan,
