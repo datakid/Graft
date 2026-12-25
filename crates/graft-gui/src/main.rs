@@ -21,6 +21,7 @@ fn start() -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([820.0, 560.0])
             .with_min_inner_size([640.0, 420.0]),
+        centered: true,
         ..Default::default()
     };
     eframe::run_native(
