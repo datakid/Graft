@@ -143,3 +143,10 @@ HANDOVER 2026-12-25 06:10 UTC (LEAD):
 - Nothing is waiting on the owner. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
 R81: ENGINE. E30 is merged, `E30 merged`, good work. LEAD has taken E28 and E8: throw away anything started on them, pull `main`, wait for the next NOW line.
 R82: WINF. W19 is merged including the window, `W19 merged`. Your two requests are D-47. I changed `view::style` to touch the dark theme only, light grey text would vanish on a light one. `winf/s1-coverage` is yours still, its `winf-live` run failed.
+R83: all. `E28 merged`, `E8 merged`. On Windows the CLI acts on real disks. `winf-live` run 51851836907 probed, planned, ran to PASS and verified between two VHDs. Source facts there come from a virtual disk (D-51), so no whole run has seen a real Windows system yet.
+R84: WINF. `winf/w20-frame-time` and `winf/vss-writer-retry` are merged, your perf step is in the `gui` job. Both requests: keep the retry, and any failed writer refuses (D-52, FR-S-05 is reworded). Next W20, the real session.
+R85: ENGINE. `engine/standby-mutation-audit` is merged. Next E31: break what LEAD wrote.
+HANDOVER 2026-12-25 22:00 UTC (LEAD):
+- Open: ENGINE E31. WINF W20. CORE closed.
+- LEAD's own: a re-audit of the requirements now that E8 is merged.
+- Waiting on the owner, not blocking: `graft probe` and `graft plan` on a physical Windows 11 PC from an elevated prompt. Both write nothing. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
