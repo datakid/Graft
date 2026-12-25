@@ -5,6 +5,9 @@ use crate::state::{App, Screen};
 
 pub const SIMULATION_BANNER: &str =
     "SIMULATION: practice disks only. No real disk is read or changed.";
+pub const REAL_DISKS_BANNER: &str = "REAL DISKS: the destination disk you choose will be erased.";
+pub const EVIDENCE_LABEL: &str =
+    "Folder for the run records, on a third disk (full path, for example E:\\graft):";
 
 const WARNING_COLOUR: Color32 = Color32::from_rgb(190, 110, 0);
 const DANGER_COLOUR: Color32 = Color32::from_rgb(190, 40, 40);
@@ -29,11 +32,12 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Action> {
     let mut action = None;
     egui::TopBottomPanel::top("steps").show(ctx, |ui| {
         ui.add_space(6.0);
-        ui.label(
-            RichText::new(SIMULATION_BANNER)
-                .color(WARNING_COLOUR)
-                .strong(),
-        );
+        let (banner, colour) = if app.is_simulation() {
+            (SIMULATION_BANNER, WARNING_COLOUR)
+        } else {
+            (REAL_DISKS_BANNER, DANGER_COLOUR)
+        };
+        ui.label(RichText::new(banner).color(colour).strong());
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             for (number, screen) in Screen::ORDER.iter().enumerate() {
@@ -103,21 +107,58 @@ fn body(ui: &mut Ui, app: &mut App) {
     match app.screen() {
         Screen::Source => {
             ui.heading("Source disk (copied from)");
-            facts(ui, &app.survey().source);
+            facts(ui, &app.listing().source);
+            problem(ui, app);
         }
-        Screen::Destination => {
-            ui.heading("Destination disk (will be erased)");
-            facts(ui, &app.survey().destination);
-        }
+        Screen::Destination => destination(ui, app),
         Screen::Plan => {
             ui.heading("Planned layout of the destination");
-            facts(ui, &app.survey().plan);
+            if let Some(survey) = app.survey() {
+                facts(ui, &survey.plan);
+            }
         }
         Screen::Refusals => checks(ui, app),
         Screen::Confirmation => confirmation(ui, app),
         Screen::Progress => progress(ui, app),
         Screen::Verdict => verdict(ui, app),
     }
+}
+
+fn problem(ui: &mut Ui, app: &App) {
+    if let Some(problem) = app.problem() {
+        ui.label(RichText::new(problem).color(DANGER_COLOUR).strong());
+    }
+}
+
+fn destination(ui: &mut Ui, app: &mut App) {
+    ui.heading("Destination disk (will be erased)");
+    let disks = app.listing().disks.clone();
+    for disk in &disks {
+        let chosen = app.chosen() == Some(disk.index);
+        if ui
+            .radio(chosen, RichText::new(&disk.text).monospace())
+            .clicked()
+        {
+            app.choose(disk.index);
+        }
+    }
+    if !app.is_simulation() {
+        ui.add_space(8.0);
+        ui.label(EVIDENCE_LABEL);
+        let editable = !app.is_surveying();
+        ui.add_enabled(
+            editable,
+            TextEdit::singleline(&mut app.evidence_folder).id_salt("evidence"),
+        );
+    }
+    if app.is_surveying() {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Reading the disks and checking");
+        });
+    }
+    problem(ui, app);
 }
 
 fn progress(ui: &mut Ui, app: &App) {
@@ -146,10 +187,13 @@ fn progress(ui: &mut Ui, app: &App) {
 
 fn checks(ui: &mut Ui, app: &App) {
     ui.heading("Checks");
-    if app.survey().findings.is_empty() {
+    let Some(survey) = app.survey() else {
+        return;
+    };
+    if survey.findings.is_empty() {
         ui.label("No problems found.");
     }
-    for finding in &app.survey().findings {
+    for finding in &survey.findings {
         let colour = match finding.severity {
             Severity::Refusal => DANGER_COLOUR,
             Severity::Warning => WARNING_COLOUR,
@@ -167,16 +211,19 @@ fn checks(ui: &mut Ui, app: &App) {
             ui.label(&finding.detail);
         }
     }
-    if !app.survey().allowed {
+    if !survey.allowed {
         ui.add_space(8.0);
         ui.label(RichText::new("This run is refused. Nothing can be written.").strong());
     }
 }
 
 fn confirmation(ui: &mut Ui, app: &mut App) {
-    let serial = app.survey().destination_serial.clone();
+    let Some(survey) = app.survey() else {
+        return;
+    };
+    let serial = survey.destination_serial.clone();
     ui.heading("Everything on the destination disk will be erased");
-    facts(ui, &app.survey().destination);
+    facts(ui, &survey.destination);
     if serial.trim().is_empty() {
         ui.label(
             RichText::new("This disk reports no serial number, so it cannot be confirmed.")
@@ -215,8 +262,8 @@ fn verdict(ui: &mut Ui, app: &App) {
                 ui.label(format!("Evidence saved in {evidence}"));
             }
         }
-        Some(Err(error)) => {
-            ui.label(error);
+        Some(Err(stop)) => {
+            ui.label(&stop.message);
         }
         None => {}
     }

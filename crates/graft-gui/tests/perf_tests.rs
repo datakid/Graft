@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use graft_cli::Stop;
 use graft_core::facts::{
     BusType, DiskFacts, Firmware, PartitionKind, PartitionStyle, SourceFacts, SourcePartition,
 };
@@ -19,7 +20,7 @@ use graft_engine::Progress;
 use graft_gui::fonts::system_fonts;
 use graft_gui::session::Session;
 use graft_gui::shell::Shell;
-use graft_gui::state::{Confirmation, Finished, Screen, Survey};
+use graft_gui::state::{Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
 use graft_gui::view::Action;
 
 const SEED: [u8; 32] = [0x35u8; 32];
@@ -176,9 +177,24 @@ struct LargeCopy {
 }
 
 impl Session for LargeCopy {
-    fn survey(&self) -> Result<Survey, String> {
-        Ok(Survey {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(Listing {
             source: "300 GB practice source".to_string(),
+            disks: vec![Candidate {
+                index: 1,
+                text: "practice destination".to_string(),
+            }],
+        })
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(Survey {
+            choice: choice.clone(),
+            seed: "seed".to_string(),
             destination: "practice destination".to_string(),
             destination_serial: "PERF-DST".to_string(),
             plan: "plan".to_string(),
@@ -192,15 +208,15 @@ impl Session for LargeCopy {
         confirmation: &Confirmation,
         cancel: &CancelToken,
         progress: &Progress,
-    ) -> Result<Finished, String> {
+    ) -> Result<Finished, Stop> {
         let facts = source_facts();
         let destination_facts = disk(1, "PERF-DST", DESTINATION_BYTES);
-        let plan =
-            build_plan(&facts, &destination_facts, &SEED).map_err(|error| format!("{error:?}"))?;
+        let plan = build_plan(&facts, &destination_facts, &SEED)
+            .map_err(|error| Stop::aborted(format!("{error:?}")))?;
         let mut source = SparseDevice::new("source", "PERF-SRC", SOURCE_BYTES);
         let mut destination = SparseDevice::new("destination", "PERF-DST", DESTINATION_BYTES);
         let store = Evidence::create_new(&self.evidence_root, "frames")
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| Stop::aborted(error.to_string()))?;
         let config = RunConfig {
             run_id: store.run_id().to_string(),
             typed_serial: confirmation.serial.clone(),
@@ -218,7 +234,7 @@ impl Session for LargeCopy {
             Some(&store),
             None,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Stop::aborted(error.to_string()))?;
         Ok(Finished {
             verdict: report.verdict,
             segments_total: report.outcome.segments_total,
@@ -251,12 +267,18 @@ fn m_gui_04_frames_stay_under_100_ms_during_a_300_gb_copy() {
     let session = Arc::new(LargeCopy {
         evidence_root: root.clone(),
     });
-    let mut shell = Shell::new(session).expect("shell");
+    let mut shell = Shell::new(session);
     let ctx = egui::Context::default();
     ctx.set_fonts(system_fonts().expect("system fonts"));
-    for _ in 0..4 {
-        shell.act(Action::Next, &ctx);
+    shell.act(Action::Next, &ctx);
+    shell.app().choose(1);
+    shell.act(Action::Next, &ctx);
+    while shell.app().is_surveying() {
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
     }
+    shell.act(Action::Next, &ctx);
+    shell.act(Action::Next, &ctx);
     shell.app().typed_serial = "PERF-DST".to_string();
     shell.app().typed_destroy = "ERASE PERF-DST".to_string();
     frame(&ctx, &mut shell);

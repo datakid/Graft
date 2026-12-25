@@ -4,13 +4,15 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use graft_cli::{demo_source, Stop, EXIT_REFUSED};
 use graft_core::journal::Phase;
 use graft_core::policy::{Code, Finding, Severity};
 use graft_core::verdict::Verdict;
 use graft_engine::device::CancelToken;
 use graft_engine::{Progress, ProgressSnapshot};
-use graft_gui::session::{Session, SimulatedSession};
-use graft_gui::state::{App, Confirmation, Finished, Screen, Survey};
+use graft_gui::request::{listing as list_disks, run_options, source_disk, survey_options};
+use graft_gui::session::{default_session, Session, SimulatedSession};
+use graft_gui::state::{App, Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
 use graft_gui::worker::Worker;
 
 struct Scratch(PathBuf);
@@ -29,9 +31,29 @@ impl Drop for Scratch {
     }
 }
 
+fn listing() -> Listing {
+    Listing {
+        source: "source".to_string(),
+        disks: vec![
+            Candidate {
+                index: 1,
+                text: "first".to_string(),
+            },
+            Candidate {
+                index: 2,
+                text: "second".to_string(),
+            },
+        ],
+    }
+}
+
 fn survey() -> Survey {
     Survey {
-        source: "source".to_string(),
+        choice: Choice {
+            destination: 1,
+            evidence: None,
+        },
+        seed: "seed".to_string(),
         destination: "destination".to_string(),
         destination_serial: "DST-1".to_string(),
         plan: "plan".to_string(),
@@ -40,11 +62,19 @@ fn survey() -> Survey {
     }
 }
 
+fn surveyed(survey: Survey) -> App {
+    let mut app = App::new(true, Ok(listing()));
+    app.advance();
+    app.choose(1);
+    assert_eq!(app.advance(), Some(survey.choice.clone()));
+    app.surveyed(Ok(survey));
+    app
+}
+
 fn at_confirmation(survey: Survey) -> App {
-    let mut app = App::new(survey);
-    for _ in 0..4 {
-        app.next();
-    }
+    let mut app = surveyed(survey);
+    app.advance();
+    app.advance();
     assert_eq!(app.screen(), Screen::Confirmation);
     app
 }
@@ -65,7 +95,7 @@ fn finished(verdict: Verdict, total: u64, verified: u64, mismatches: usize) -> F
     }
 }
 
-fn wait(worker: &Worker) -> Result<Finished, String> {
+fn wait(worker: &Worker) -> Result<Finished, Stop> {
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         if let Some(result) = worker.poll() {
@@ -78,10 +108,16 @@ fn wait(worker: &Worker) -> Result<Finished, String> {
 
 #[test]
 fn m_gui_01_screens_appear_in_the_required_order() {
-    let mut app = App::new(survey());
+    let mut app = App::new(true, Ok(listing()));
     let mut seen = vec![app.screen()];
+    app.advance();
+    seen.push(app.screen());
+    app.choose(1);
+    app.advance();
+    app.surveyed(Ok(survey()));
+    seen.push(app.screen());
     while app.can_next() {
-        app.next();
+        app.advance();
         seen.push(app.screen());
     }
     typed(&mut app);
@@ -99,9 +135,9 @@ fn m_gui_01_a_refusal_stops_at_the_checks_screen() {
     let mut refused = survey();
     refused.allowed = false;
     refused.findings.push(Finding::new(Code::R18));
-    let mut app = App::new(refused);
+    let mut app = surveyed(refused);
     for _ in 0..10 {
-        app.next();
+        app.advance();
     }
     assert_eq!(app.screen(), Screen::Refusals);
     typed(&mut app);
@@ -132,6 +168,8 @@ fn m_gui_02_only_the_typed_serial_confirms() {
     assert_eq!(
         app.start(),
         Some(Confirmation {
+            choice: survey().choice,
+            seed: "seed".to_string(),
             serial: "DST-1".to_string(),
             destroy: "ERASE DST-1".to_string(),
             accepted_warnings: None,
@@ -164,21 +202,43 @@ fn m_gui_02_a_disk_without_a_serial_is_never_confirmed() {
     assert_eq!(app.start(), None);
 }
 
+fn simulated_confirmation(session: &SimulatedSession) -> Confirmation {
+    simulated_survey(session).1
+}
+
+fn simulated_survey(session: &SimulatedSession) -> (Survey, Confirmation) {
+    let disks = session.disks().expect("disks").disks;
+    assert_eq!(disks.len(), 1);
+    let choice = Choice {
+        destination: disks[0].index,
+        evidence: None,
+    };
+    let survey = session.survey(&choice).expect("survey");
+    let serial = survey.destination_serial.clone();
+    let confirmation = Confirmation {
+        choice,
+        seed: survey.seed.clone(),
+        destroy: format!("ERASE {serial}"),
+        accepted_warnings: Some(serial.clone()),
+        serial,
+    };
+    (survey, confirmation)
+}
+
 #[test]
 fn m_gui_02_the_session_refuses_warnings_nobody_accepted() {
     let scratch = Scratch::new("unaccepted");
     let session = SimulatedSession::new(scratch.0.clone());
-    let serial = session.survey().expect("survey").destination_serial;
-    let refused = session.run(
-        &Confirmation {
-            destroy: format!("ERASE {serial}"),
-            serial,
-            accepted_warnings: None,
-        },
-        &CancelToken::new(),
-        &Progress::default(),
+    let mut confirmation = simulated_confirmation(&session);
+    confirmation.accepted_warnings = None;
+    let refused = session.run(&confirmation, &CancelToken::new(), &Progress::default());
+    let stop = refused.expect_err("refusal");
+    assert_eq!(stop.code, EXIT_REFUSED);
+    assert!(
+        stop.message.contains("--accept-warnings"),
+        "{}",
+        stop.message
     );
-    assert!(refused.expect_err("refusal").contains("--accept-warnings"));
 }
 
 #[test]
@@ -186,21 +246,25 @@ fn m_gui_02_going_back_forgets_what_was_typed() {
     let mut app = at_confirmation(survey());
     typed(&mut app);
     app.back();
-    app.next();
+    app.advance();
     assert_eq!(app.screen(), Screen::Confirmation);
     assert_eq!(app.confirmation(), None);
 }
 
 #[test]
 fn m_gui_03_no_success_before_verification_completes() {
-    let mut app = App::new(survey());
+    let mut app = App::new(true, Ok(listing()));
     for _ in 0..4 {
         assert!(!app.is_success());
         assert_eq!(app.headline(), None);
         app.finish(Ok(finished(Verdict::Pass, 1, 1, 0)));
         assert_eq!(app.result(), None);
-        app.next();
+        app.choose(1);
+        if app.advance().is_some() {
+            app.surveyed(Ok(survey()));
+        }
     }
+    assert_eq!(app.screen(), Screen::Confirmation);
     typed(&mut app);
     assert!(app.start().is_some());
     assert!(!app.is_success());
@@ -231,20 +295,29 @@ fn m_gui_03_only_a_verified_pass_reads_as_success() {
     let mut app = at_confirmation(survey());
     typed(&mut app);
     assert!(app.start().is_some());
-    app.finish(Err("boom".to_string()));
+    app.finish(Err(Stop::aborted("boom")));
     assert!(!app.is_success());
     assert_eq!(app.headline(), Some("STOPPED: the run ended with an error"));
+    let mut app = at_confirmation(survey());
+    typed(&mut app);
+    assert!(app.start().is_some());
+    app.finish(Err(Stop::refused("no")));
+    assert!(!app.is_success());
+    assert_eq!(app.headline(), Some("REFUSED: the run was not allowed"));
 }
 
 #[test]
 fn w19_the_simulated_run_goes_through_the_engine_and_is_not_a_pass() {
     let scratch = Scratch::new("run");
     let session = Arc::new(SimulatedSession::new(scratch.0.clone()));
-    let mut app = App::new(session.survey().expect("survey"));
-    for _ in 0..4 {
-        app.next();
-    }
-    let serial = app.survey().destination_serial.clone();
+    let mut app = App::new(true, session.disks());
+    app.advance();
+    app.choose(app.listing().disks[0].index);
+    let choice = app.advance().expect("a survey is wanted");
+    app.surveyed(session.survey(&choice));
+    app.advance();
+    app.advance();
+    let serial = app.survey().expect("survey").destination_serial.clone();
     app.typed_serial = serial.clone();
     app.typed_destroy = format!("ERASE {serial}");
     app.typed_warnings = serial;
@@ -280,21 +353,24 @@ struct Held {
 }
 
 impl Session for Held {
-    fn survey(&self) -> Result<Survey, String> {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(listing())
+    }
+
+    fn survey(&self, _: &Choice) -> Result<Survey, Stop> {
         Ok(survey())
     }
 
-    fn run(
-        &self,
-        _: &Confirmation,
-        cancel: &CancelToken,
-        _: &Progress,
-    ) -> Result<Finished, String> {
+    fn run(&self, _: &Confirmation, cancel: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
         self.release
             .lock()
             .expect("lock")
             .recv()
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| Stop::aborted(error.to_string()))?;
         let verdict = if cancel.is_cancelled() {
             Verdict::Aborted
         } else {
@@ -306,6 +382,8 @@ impl Session for Held {
 
 fn confirmation() -> Confirmation {
     Confirmation {
+        choice: survey().choice,
+        seed: survey().seed,
         serial: "DST-1".to_string(),
         destroy: "ERASE DST-1".to_string(),
         accepted_warnings: None,
@@ -340,19 +418,11 @@ fn w19_a_run_that_dies_is_reported_as_stopped() {
 fn w19_a_cancelled_simulated_run_ends_aborted() {
     let scratch = Scratch::new("cancel");
     let session = SimulatedSession::new(scratch.0.clone());
-    let serial = session.survey().expect("survey").destination_serial;
+    let confirmation = simulated_confirmation(&session);
     let cancel = CancelToken::new();
     cancel.cancel();
     let result = session
-        .run(
-            &Confirmation {
-                serial: serial.clone(),
-                destroy: format!("ERASE {serial}"),
-                accepted_warnings: Some(serial),
-            },
-            &cancel,
-            &Progress::default(),
-        )
+        .run(&confirmation, &cancel, &Progress::default())
         .expect("run");
     assert_eq!(result.verdict, Verdict::Aborted, "{}", result.report);
     assert_eq!(result.segments_verified, 0);
@@ -392,4 +462,217 @@ fn w19_progress_counts_both_passes_and_only_while_running() {
         assert!(!app.is_success());
         assert_eq!(app.headline(), None);
     }
+}
+
+fn real_choice(folder: &str) -> Option<Choice> {
+    let mut app = App::new(false, Ok(listing()));
+    app.advance();
+    app.choose(2);
+    app.evidence_folder = folder.to_string();
+    app.choice()
+}
+
+#[test]
+fn m_gui_02_no_disk_is_chosen_until_the_operator_chooses_one() {
+    let mut app = App::new(true, Ok(listing()));
+    app.choose(1);
+    assert_eq!(app.chosen(), None);
+    app.advance();
+    assert_eq!(app.chosen(), None);
+    assert!(!app.can_next());
+    assert_eq!(app.advance(), None);
+    assert!(!app.is_surveying());
+    app.choose(7);
+    assert_eq!(app.chosen(), None);
+    app.choose(2);
+    assert_eq!(
+        app.advance(),
+        Some(Choice {
+            destination: 2,
+            evidence: None,
+        })
+    );
+    assert!(app.is_surveying());
+    assert!(!app.can_next() && !app.can_back());
+    app.choose(1);
+    assert_eq!(app.chosen(), Some(2));
+}
+
+#[test]
+fn m_gui_02_a_real_run_needs_a_full_path_for_the_records() {
+    for folder in ["", "   ", "records", "./records"] {
+        assert_eq!(real_choice(folder), None, "{folder:?}");
+    }
+    let full = std::env::temp_dir().display().to_string();
+    assert_eq!(
+        real_choice(&format!("  {full}  ")),
+        Some(Choice {
+            destination: 2,
+            evidence: Some(full.trim().to_string()),
+        })
+    );
+}
+
+#[test]
+fn m_gui_01_a_failed_check_stays_on_the_destination_with_the_reason() {
+    let mut app = App::new(true, Ok(listing()));
+    app.advance();
+    app.choose(1);
+    app.advance();
+    app.surveyed(Err(Stop::refused("refused: no")));
+    assert_eq!(app.screen(), Screen::Destination);
+    assert_eq!(app.problem(), Some("refused: no"));
+    assert!(app.survey().is_none());
+    assert!(app.can_next() && app.can_back());
+    app.surveyed(Ok(survey()));
+    assert_eq!(app.screen(), Screen::Destination);
+}
+
+#[test]
+fn m_gui_01_going_back_from_the_plan_drops_the_old_checks() {
+    let mut app = surveyed(survey());
+    app.back();
+    assert_eq!(app.screen(), Screen::Destination);
+    assert!(app.survey().is_none());
+    app.choose(2);
+    assert_eq!(app.advance().map(|choice| choice.destination), Some(2));
+}
+
+#[test]
+fn m_gui_01_a_machine_that_cannot_be_read_offers_nothing() {
+    let mut app = App::new(false, Err(Stop::refused("refused: not an administrator")));
+    assert_eq!(app.problem(), Some("refused: not an administrator"));
+    assert!(!app.can_next());
+    assert_eq!(app.advance(), None);
+    assert_eq!(app.screen(), Screen::Source);
+}
+
+#[test]
+fn m_gui_02_the_source_disk_is_never_offered_as_a_destination() {
+    let source = demo_source();
+    let mut other = source.disk.clone();
+    other.index = 3;
+    other.system_flag = false;
+    let listed = list_disks(&source, &[other, source.disk.clone()]);
+    let indexes: Vec<u32> = listed.disks.iter().map(|disk| disk.index).collect();
+    assert_eq!(indexes, [3]);
+    let mut system = source.disk.clone();
+    system.index = 5;
+    system.system_flag = true;
+    let mut plain = system.clone();
+    plain.index = 4;
+    plain.system_flag = false;
+    let disks = [plain, system];
+    assert_eq!(source_disk(None, &disks), Ok(5));
+    assert_eq!(source_disk(Some(4), &disks), Ok(4));
+    assert!(source_disk(None, &disks[..1]).is_err());
+}
+
+#[test]
+fn m_gui_02_the_run_is_built_from_what_was_shown_and_typed() {
+    let choice = Choice {
+        destination: 2,
+        evidence: Some("/records".to_string()),
+    };
+    let shown = survey_options(None, &choice, "abc");
+    assert_eq!(shown.accept_warnings, None);
+    assert_eq!(shown.confirm_destroy, None);
+    let confirmation = Confirmation {
+        choice,
+        seed: "abc".to_string(),
+        serial: "DST-9".to_string(),
+        destroy: "ERASE DST-9".to_string(),
+        accepted_warnings: Some("DST-9".to_string()),
+    };
+    let run = run_options(None, &confirmation);
+    assert_eq!(run.command, "run");
+    assert_eq!(run.destination, Some(2));
+    assert_eq!(run.source, None);
+    assert_eq!(run.evidence, shown.evidence);
+    assert_eq!(run.seed, shown.seed);
+    assert_eq!(run.confirm_serial.as_deref(), Some("DST-9"));
+    assert_eq!(run.confirm_destroy.as_deref(), Some("ERASE DST-9"));
+    assert_eq!(run.accept_warnings.as_deref(), Some("DST-9"));
+}
+
+#[test]
+fn m_gui_01_the_plan_shown_is_the_plan_run() {
+    let scratch = Scratch::new("same-plan");
+    let session = SimulatedSession::new(scratch.0.clone());
+    let (shown, confirmation) = simulated_survey(&session);
+    let other = session.survey(&confirmation.choice).expect("survey");
+    assert_ne!(other.seed, shown.seed);
+    assert_ne!(other.plan, shown.plan);
+    let result = session
+        .run(&confirmation, &CancelToken::new(), &Progress::default())
+        .expect("run");
+    let evidence = result.evidence.expect("evidence");
+    let written = std::fs::read_to_string(std::path::Path::new(&evidence).join("plan.txt"))
+        .expect("plan.txt");
+    assert_eq!(written.trim(), shown.plan.trim());
+}
+
+struct Stubborn {
+    finished: Arc<AtomicBool>,
+}
+
+impl Session for Stubborn {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(listing())
+    }
+
+    fn survey(&self, _: &Choice) -> Result<Survey, Stop> {
+        Ok(survey())
+    }
+
+    fn run(&self, _: &Confirmation, cancel: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !cancel.is_cancelled() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(cancel.is_cancelled());
+        std::thread::sleep(Duration::from_millis(100));
+        self.finished.store(true, Ordering::SeqCst);
+        Err(Stop::aborted("cancelled"))
+    }
+}
+
+#[test]
+fn m_gui_05_dropping_the_window_cancels_and_waits_for_the_run() {
+    let done = Arc::new(AtomicBool::new(false));
+    let session = Arc::new(Stubborn {
+        finished: done.clone(),
+    });
+    let worker = Worker::start(session, confirmation(), || {});
+    drop(worker);
+    assert!(done.load(Ordering::SeqCst));
+}
+
+#[test]
+fn m_gui_05_windows_never_gets_the_simulation() {
+    let session = default_session().expect("a session");
+    assert_eq!(session.is_simulation(), !cfg!(windows));
+}
+
+#[cfg(windows)]
+#[test]
+fn m_gui_05_the_real_session_lists_this_machine_without_its_own_disk() {
+    let session = default_session().expect("a session");
+    let listed = session.disks().expect("this machine");
+    assert!(listed.source.contains("source"), "{}", listed.source);
+    let system = graft_winf::enumerate_disk_facts()
+        .expect("disks")
+        .into_iter()
+        .find(|disk| disk.system_flag)
+        .expect("a system disk");
+    assert!(listed.disks.iter().all(|disk| disk.index != system.index));
+}
+
+#[test]
+fn m_gui_05_no_release_build_reads_a_virtual_disk_as_the_machine() {
+    assert!(!include_str!("../Cargo.toml").contains("live-vhd"));
 }

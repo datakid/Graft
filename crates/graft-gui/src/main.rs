@@ -1,18 +1,22 @@
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use eframe::egui;
 use graft_gui::fonts::system_fonts;
-use graft_gui::session::SimulatedSession;
+use graft_gui::session::default_session;
 use graft_gui::shell::Shell;
 use graft_gui::view;
 
 fn start() -> Result<(), String> {
     let fonts = system_fonts()?;
-    let evidence = std::env::temp_dir().join("graft-gui-simulation");
-    let shell = Shell::new(Arc::new(SimulatedSession::new(evidence)))?;
+    let session = default_session().map_err(|stop| stop.message)?;
+    let title = if session.is_simulation() {
+        "GRAFT (simulation)"
+    } else {
+        "GRAFT"
+    };
+    let shell = Shell::new(session);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([820.0, 560.0])
@@ -20,7 +24,7 @@ fn start() -> Result<(), String> {
         ..Default::default()
     };
     eframe::run_native(
-        "GRAFT (simulation)",
+        title,
         options,
         Box::new(move |creation| {
             creation.egui_ctx.set_fonts(fonts);

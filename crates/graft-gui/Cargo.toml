@@ -24,6 +24,9 @@ eframe = { version = "=0.31.1", default-features = false, features = ["wgpu"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "=0.31.1", default-features = false, features = ["x11"] }
 
+[target.'cfg(windows)'.dependencies]
+graft-winf = { path = "../graft-winf", version = "0.1.0" }
+
 [target.'cfg(windows)'.dependencies.wgpu]
 version = "=24.0.5"
 default-features = false
