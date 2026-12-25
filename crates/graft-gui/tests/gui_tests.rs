@@ -642,7 +642,7 @@ impl Session for Stubborn {
 }
 
 #[test]
-fn m_gui_05_dropping_the_window_cancels_and_waits_for_the_run() {
+fn u_gui_dropping_the_window_cancels_and_waits_for_the_run() {
     let done = Arc::new(AtomicBool::new(false));
     let session = Arc::new(Stubborn {
         finished: done.clone(),
@@ -653,14 +653,14 @@ fn m_gui_05_dropping_the_window_cancels_and_waits_for_the_run() {
 }
 
 #[test]
-fn m_gui_05_windows_never_gets_the_simulation() {
+fn u_gui_windows_never_gets_the_simulation() {
     let session = default_session().expect("a session");
     assert_eq!(session.is_simulation(), !cfg!(windows));
 }
 
 #[cfg(windows)]
 #[test]
-fn m_gui_05_the_real_session_lists_this_machine_without_its_own_disk() {
+fn u_gui_the_real_session_lists_this_machine_without_its_own_disk() {
     let session = default_session().expect("a session");
     let listed = session.disks().expect("this machine");
     assert!(listed.source.contains("source"), "{}", listed.source);
@@ -673,6 +673,6 @@ fn m_gui_05_the_real_session_lists_this_machine_without_its_own_disk() {
 }
 
 #[test]
-fn m_gui_05_no_release_build_reads_a_virtual_disk_as_the_machine() {
+fn u_gui_no_release_build_reads_a_virtual_disk_as_the_machine() {
     assert!(!include_str!("../Cargo.toml").contains("live-vhd"));
 }
