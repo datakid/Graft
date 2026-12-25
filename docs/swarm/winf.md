@@ -262,3 +262,4 @@ NOTE: S3, stacked on winf/w19-rebuild to keep this file free of conflicts. Alrea
 READY: winf/s3-pure-tests b752b55 run 51783574704 only `release` red until the build-release request above; contains winf/w19-rebuild
 NOTE: the `build-release.ps1` request above is withdrawn. `lead/gui-member` 424c140 (run 51775024471, all green) already fixes T-REL-03 by making graft-gui a workspace member. The wrapper is deleted, merge that branch instead.
 NOTE: winf/w19-dx12-member is winf/w19-dx12 and winf/s3-pure-tests on top of lead/gui-member 424c140, so both merge without a conflict in `graft-gui/Cargo.toml` or the deleted gui lock. The root lock gains the same four crates at the same versions. Its `ownership` job stays red until lead/gui-member is on main.
+READY: winf/w19-dx12-member d806c8a run 51786220529 only `ownership` red (the lead commit under it), `release` green. Merge lead/gui-member first.
