@@ -14,7 +14,7 @@ $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x6
 if (-not $dumpbin) { throw "dumpbin not found" }
 
 $failures = @()
-foreach ($binary in "target\release\graft.exe", "crates\graft-gui\target\release\graft-gui.exe") {
+foreach ($binary in "target\release\graft.exe", "target\release\graft-gui.exe") {
     $copies = @($directories | ForEach-Object { Join-Path $_ $binary })
     $imports = & $dumpbin /nologo /dependents $copies[0]
     if ($LASTEXITCODE -ne 0) { throw "dumpbin failed for $binary" }
