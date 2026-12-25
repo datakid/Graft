@@ -37,7 +37,14 @@ impl Session for MachineSession {
         }
         let disks = enumerate_disk_facts().map_err(|error| failed(&error))?;
         let index = source_disk(self.source, &disks)?;
+        #[cfg(not(feature = "probe-vhd"))]
         let source = read_source_facts(index).map_err(|error| failed(&error))?;
+        #[cfg(feature = "probe-vhd")]
+        let source = match std::env::var("GRAFT_LIVE_SOURCE_ROOT") {
+            Ok(root) => graft_winf::read_vhd_source_facts(index, &root),
+            Err(_) => read_source_facts(index),
+        }
+        .map_err(|error| failed(&error))?;
         Ok(listing(&source, &disks))
     }
 
