@@ -239,3 +239,9 @@ NOTE: a resume run stopped before Copy leaves a journal that is Restartable or U
 NOTE: graft resume on the mock destination always refuses with a table mismatch, the blank device holds no table; the copy path is tested through resume_with until E8 brings real devices
 NOTE: cargo-mutants 27.1.0 over the E23 diff: 59 mutants, every one caught or unviable
 READY: engine/e23-resume
+DONE: E30 D-44: the CancelToken is tested before each Copy and Verify segment and before BootConfig; a cancelled run ends ABORTED with journal, manifest, verdict, environment and log written and can be resumed; RunConfig.progress publishes the phase and the total, written and verified bytes
+DONE: E30 class B: a cancel before the table write now writes manifest, environment and log too; copy_partition takes CopyOptions, verify_records takes the token and the progress value
+NOTE: WINF W19: graft_engine::Progress is cloneable, read() returns ProgressSnapshot {phase, total_bytes, written_bytes, verified_bytes}; written counts every segment Copy has passed, including the ones resume leaves unchanged
+NOTE: a cancel before BootConfig leaves Verify open in the journal so resume accepts it; BootConfig and Report do not look at the token
+NOTE: cargo-mutants 27.1.0 over the E30 diff: 40 mutants, the first run missed 4 (Stage::cancel and the mark_verified match), tests added, all 4 caught on rerun, the rest caught or unviable
+READY: engine/e30-cancel
