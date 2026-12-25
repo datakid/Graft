@@ -15,10 +15,11 @@ required. If this file and any other document disagree, this file is correct.
 |---|---|---|
 | Specification, gates, test plan, refusal register | Complete | Reviewed by reading |
 | `graft-core` | Written, builds, suite runs in CI | `ubuntu-24.04` and `windows-2022`, pinned 1.83.0 and stable. Parsers are checked against bytes captured from Windows (`diskpart`) and `sgdisk` |
-| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices only | Never run against a physical disk |
-| Windows device layer (`graft-winf`) | Partly written: error mapping, aligned buffers, handles, privilege, disk and volume queries, volume lock and dismount, raw disk handles | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job. Never run against a physical disk. Not wired into the CLI |
+| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks | Never run against a physical disk |
+| Windows device layer (`graft-winf`) | Written and called by the CLI | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job, one of them probes, plans, runs and verifies through the CLI between two VHDs. Never run against a physical disk |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
-| BCD and boot-entry writer | Written, not verified on hardware | Runs `bcdboot` onto the ESP of a scratch GPT VHD on `windows-2022` in the `winf-live` job and reads the store back through `bcdedit`. The CLI does not call it yet. Never booted a machine |
+| BCD and boot-entry writer | Written, not verified on hardware | Runs `bcdboot` onto the ESP of a GPT VHD on `windows-2022` in the `winf-live` job and reads the store back through `bcdedit`. Never booted a machine |
+| Graphical interface (`graft-gui`) | Screens written, drives a simulation only | Tests run in the `gui` job |
 | Reference vectors | 8 of 8 captured and locked | Windows, `sgdisk`, and the partition table of one Windows 11 machine with its identifiers replaced |
 | Physical hardware qualification | Not started | |
 | Independent boot verification | Not started | |
@@ -54,8 +55,8 @@ The provider is written. The interface is declared by hand from `docs/WINF-VSS-A
 
 ### The boot configuration writer
 
-Interface and mock exist in `graft-engine`, and `graft-winf` implements it. The writer is not called by the CLI yet, and nothing it wrote has booted a machine. This is the difference between a copy and a
-migration.
+`run` and `resume` call it on Windows. Nothing it wrote has booted a machine. This is the difference
+between a copy and a migration.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.
@@ -65,10 +66,11 @@ A `bcdboot` and `bcdedit` capture from `windows-2022` is in `fixtures/bcd/`. It 
 `\EFI\Boot\bootx64.efi`. GRAFT therefore writes no firmware variable (SWARM-PLAN D-23): a
 destination is started from the firmware boot menu.
 
-### Wiring `graft-winf` into `graft-cli`
+### The command line on a real Windows 11 machine
 
-The CLI runs against a synthetic backend. It cannot touch a real disk. `run` and `resume` take
-the run lock in the evidence directory.
+The whole run through the CLI has been done between two virtual disks, with source facts read from a
+virtual disk (SWARM-PLAN D-51). A run whose source is the running system of a physical PC, with its
+VSS writers, its drivers and its firmware, has not been made.
 
 ---
 
@@ -107,8 +109,9 @@ The synthetic run, `graft run --confirm-serial DST-SYNTH-001`, ends `INCOMPLETE`
 
 ## Honest next steps, in order
 
-1. Finish the Windows layer: snapshot capture and the boot writer, each with live tests on a VHD.
-2. Wire `graft-winf` into the CLI behind `cfg(windows)`, read-only commands first.
+1. On a physical Windows 11 PC, run `graft probe` and `graft plan`, which write nothing, and check the
+   output against Disk Management.
+2. Drive the real session from the graphical interface.
 3. Run the whole path against an expendable physical disk and close G3 to G10.
 4. Buying or borrowing the hardware in `docs/ENVIRONMENT.md` section 4.2 is the entry price for
    G11 to G13.

@@ -132,6 +132,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-49 | Replaces the workspace part of D-45: `graft-gui` is a member of the root workspace, left out of `default-members`, and shares the root `Cargo.lock` and `deny.toml`. A separate workspace hashed the absolute path of `graft-core`, `graft-engine` and `graft-cli` into every symbol, so T-REL-03 failed. Build and test it with `-p graft-gui`. |
 | D-50 | A console interrupt, close, logoff or shutdown cancels the run through its `CancelToken` (D-44) so that the snapshot, the volume locks and the previous automount setting are released on the way out. `windows-sys` feature `Win32_System_Console` is allowed for it. |
 | D-51 | For the live step only, `graft-winf` feature `live-vhd` reads source facts from a virtual disk file: the disk at `GRAFT_LIVE_SOURCE_DISK` with its Windows volume at `GRAFT_LIVE_SOURCE_ROOT` is treated as the running system, build 22631, UEFI, virtual machine. It refuses any bus other than virtual. The CI image is Windows build 20348 and runs from a disk the test may not touch. No release build contains it. |
+| D-52 | A failure of any VSS writer refuses the run. Windows has no writer named NTFS, so FR-S-05 cannot be read narrowly. `VSS_E_WRITERERROR_RETRYABLE` alone gets a new snapshot set, three attempts, 10 s apart. |
 
 ## 5. Ownership
 

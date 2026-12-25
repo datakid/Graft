@@ -138,7 +138,7 @@ Declared refusals, not bugs. Each returns a policy refusal code and stops before
 | FR-S-02 | Refuse to continue if snapshot creation fails; never fall back to live-volume reads. | T-SNAP-02 |
 | FR-S-03 | Abort if snapshot creation exceeds the configured timeout. | T-SNAP-03 |
 | FR-S-04 | Release every snapshot on all exit paths, including panic and cancellation. | T-SNAP-04 |
-| FR-S-05 | Detect VSS writer failure for the NTFS writer and refuse. | T-SNAP-05 |
+| FR-S-05 | Detect failure of any VSS writer and refuse, naming the writer. | T-SNAP-05 |
 
 ### 4.5 Destructive write — FR-W
 

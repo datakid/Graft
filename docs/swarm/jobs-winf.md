@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W19, then W20. W14, W15, W17 and W18 are DONE and merged.
+NOW: W20, the real session, `E8 merged`. W14, W15, W17, W18 and W19 are DONE and merged, so is `m_gui_04`.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -40,7 +40,7 @@ NOW: W19, then W20. W14, W15, W17 and W18 are DONE and merged.
 | W18 | `read_source_facts(index) -> SourceFacts`: every field from the running machine, any failed query is an error, never a default (FR-D-07). Pure parsing with `u_` tests on Linux. Also `os_random(&mut [u8]) -> Result<(), WinError>` per SWARM-PLAN D-33, with a test that two calls differ. Also SWARM-PLAN D-38 in `enumerate.rs`, with a `u_assemble_` or `u_enum_` test. `index` follows D-39. `kind` is `classify` then `reclassify_as_windows` (D-40), the test asserts exactly one `Windows` partition and needs `K25 merged`. `boot.rs` and `mount.rs` keep accepting drive roots only. | live test on the runner's system disk |
 | W17 | After W14, W16 and `E25 merged`. One live test that calls `graft_engine::runner::run` from a source VHD (ESP, NTFS volume with enough of `\Windows` for `bcdboot`) to a destination VHD with `WinDisk`, the snapshot source, `AutoMountGuard`, volume locks and the boot writer. Nobody has yet shown that Windows lets the engine write the copy after the new table is on the disk. Report what blocks as a `BLOCKED` line with the error code. | verdict PASS on the VHD |
 | W19 | After W17. SWARM-PLAN D-45 on the mock backend: the state type, the egui shell, the run on a worker thread, a cancel button through `CancelToken`, progress from D-44 once `E30 merged`. `m_gui_01` to `m_gui_03` are T-GUI-01 to T-GUI-03. Use the newest `eframe` that builds on the pinned 1.83.0, do not raise the toolchain. The `gui` CI job and the second licence step start when `crates/graft-gui/Cargo.toml` exists. A dependency that needs another licence is a `REQUEST`, `deny.toml` stays as it is. | `gui` and `licenses and bans` green |
-| W20 | After `E8 merged` and W19. The GUI drives the real session that E8 exposes in `graft_cli`, never a mock on Windows. `m_gui_04` is T-GUI-04: a 300 GB mock copy with frame time under 100 ms, measured. | tests green |
+| W20 | `E8 merged`, `m_gui_04` is merged. On Windows the GUI uses a `Session` over `graft_cli`, never the simulation: the operator picks the destination from `graft_winf::enumerate_disk_facts`, nothing preselected; the survey is `graft_cli::windows::machine_facts` then `graft_cli::check`; the run is `graft_cli::windows::run_on_this_machine(options, cancel, progress)`. Put one seed in `options.seed` at the survey so the plan shown is the plan run. Warnings reach the run as `options.accept_warnings`, the typed serial. Closing the window during a run cancels and waits for the worker, it never exits under held locks or a snapshot. A `Stop` is shown with its message and is never a success state. The `graft-winf` feature `live-vhd` must not be on in a release build. Keep the choice of disk and the options built from it in portable code with `m_gui_` tests. | `gui` and `clippy-windows` green, each new test fails under a mutation |
 
 ## STANDBY
 
