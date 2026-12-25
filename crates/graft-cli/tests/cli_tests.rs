@@ -251,6 +251,8 @@ fn resume_to<D: graft_engine::device::BlockDevice>(
         typed,
         "--confirm-destroy",
         &erase,
+        "--accept-warnings",
+        typed,
     ]))
     .unwrap();
     let mut source = MockDevice::new(
@@ -748,6 +750,8 @@ fn run_options(directory: &std::path::Path) -> graft_cli::Options {
         &erase_demo(),
         "--evidence",
         directory.to_str().unwrap(),
+        "--accept-warnings",
+        &demo_serial(),
     ]))
     .unwrap()
 }
@@ -973,32 +977,32 @@ fn run_into(directory: &std::path::Path) -> Output {
         "ERASE DST-SYNTH-001",
         "--evidence",
         directory.to_str().unwrap(),
+        "--accept-warnings",
+        "DST-SYNTH-001",
     ])
 }
 
 #[test]
-fn u_cli_exit_report_and_verify_every_verdict_line() {
+fn u_cli_exit_report_every_verdict_line() {
     let directory = exit_directory("report");
-    for command in ["report", "verify"] {
-        for (text, expected) in [
-            ("PASS\n", 0),
-            ("FAIL\n", 1),
-            ("REFUSED\n", 2),
-            ("ABORTED\n", 3),
-            ("INCOMPLETE\n", 3),
-            ("SOMETHING\n", 4),
-            ("", 4),
-        ] {
-            std::fs::write(directory.join("verdict.txt"), text).unwrap();
-            let output = graft(&[command, "--evidence", directory.to_str().unwrap()]);
-            assert_eq!(output.code, expected, "{command} {text:?}");
-            assert_eq!(output.stdout, text);
-        }
-        assert_eq!(graft(&[command]).code, 4);
-        let absent = directory.join("absent");
-        let output = graft(&[command, "--evidence", absent.to_str().unwrap()]);
-        assert_eq!(output.code, 4);
+    for (text, expected) in [
+        ("PASS\n", 0),
+        ("FAIL\n", 1),
+        ("REFUSED\n", 2),
+        ("ABORTED\n", 3),
+        ("INCOMPLETE\n", 3),
+        ("SOMETHING\n", 4),
+        ("", 4),
+    ] {
+        std::fs::write(directory.join("verdict.txt"), text).unwrap();
+        let output = graft(&["report", "--evidence", directory.to_str().unwrap()]);
+        assert_eq!(output.code, expected, "{text:?}");
+        assert_eq!(output.stdout, text);
     }
+    assert_eq!(graft(&["report"]).code, 4);
+    let absent = directory.join("absent");
+    let output = graft(&["report", "--evidence", absent.to_str().unwrap()]);
+    assert_eq!(output.code, 4);
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -1014,16 +1018,22 @@ fn u_cli_exit_run_blank_serial_stops_at_the_first_check() {
 }
 
 #[test]
-fn u_cli_exit_run_without_evidence_is_incomplete() {
+fn u_cli_exit_run_without_evidence_is_refused() {
     let output = graft(&[
         "run",
         "--confirm-serial",
         "DST-SYNTH-001",
         "--confirm-destroy",
         "ERASE DST-SYNTH-001",
+        "--accept-warnings",
+        "DST-SYNTH-001",
     ]);
-    assert_eq!(output.code, 3);
-    assert!(output.stdout.contains("source_serial SRC-SYNTH-001\n"));
+    assert_eq!(output.code, 2);
+    assert_eq!(
+        output.stderr,
+        "refused: --evidence <dir> is required, without it no journal reaches disk\n"
+    );
+    assert!(!output.stdout.contains("source_serial"));
 }
 
 #[cfg(unix)]
@@ -1168,6 +1178,8 @@ fn resume_cli(journal: &std::path::Path) -> Output {
         "DST-SYNTH-001",
         "--confirm-destroy",
         "ERASE DST-SYNTH-001",
+        "--accept-warnings",
+        "DST-SYNTH-001",
     ])
 }
 
@@ -1449,4 +1461,142 @@ fn u_cli_destroy_confirmation_messages() {
     );
     assert!(!directory.join("run.lock").exists());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_exit_unknown_command_is_usage() {
+    let options = parse(&args(&["frobnicate"])).unwrap();
+    assert_eq!(execute(&options), EXIT_USAGE);
+}
+
+#[test]
+fn u_cli_a_plan_error_does_not_hide_the_other_refusals() {
+    let options = parse(&args(&["plan"])).unwrap();
+    let source = graft_cli::source_for(&options);
+    let mut destination = graft_cli::destination_for(&options);
+    destination.capacity_bytes = 64 * 1024 * 1024;
+    destination.system_flag = true;
+    let (plan, decision) = graft_cli::check(&options, &source, &destination, &[7u8; 32]);
+    assert!(plan.is_err());
+    assert!(decision.has(graft_core::policy::Code::R04));
+    assert!(decision.has(graft_core::policy::Code::R05));
+    assert_eq!(
+        graft_cli::plan_command(&options, &source, &destination),
+        EXIT_REFUSED
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_warnings_need_the_destination_serial_and_are_recorded() {
+    let directory = exit_directory("warnings");
+    let evidence = directory.join("evidence");
+    let base = [
+        "run",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
+        "--evidence",
+        evidence.to_str().unwrap(),
+    ];
+    for extra in [None, Some("SRC-SYNTH-001")] {
+        let mut arguments = base.to_vec();
+        if let Some(serial) = extra {
+            arguments.extend(["--accept-warnings", serial]);
+        }
+        let output = graft(&arguments);
+        assert_eq!(output.code, 2, "{extra:?}");
+        assert_eq!(
+            output.stderr,
+            "refused: warnings W03, W06 need --accept-warnings <destination serial>\n"
+        );
+        assert!(output.stdout.contains("W03") && output.stdout.contains("W06"));
+        assert!(!evidence.exists(), "{extra:?}");
+    }
+    let mut arguments = base.to_vec();
+    arguments.extend(["--accept-warnings", "DST-SYNTH-001"]);
+    graft(&arguments);
+    let runs = run_directories(&evidence);
+    let recorded = std::fs::read_to_string(runs[0].join("warnings.txt")).unwrap();
+    for code in ["W03", "W06"] {
+        assert!(
+            recorded.contains(&format!("accepted {code} by typing DST-SYNTH-001: ")),
+            "{recorded}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_accepting_warnings_lifts_no_refusal() {
+    let options = parse(&args(&[
+        "run",
+        "--source",
+        "0",
+        "--destination",
+        "0",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+        "--confirm-destroy",
+        "ERASE DST-SYNTH-001",
+        "--accept-warnings",
+        "DST-SYNTH-001",
+    ]))
+    .unwrap();
+    assert_eq!(execute(&options), EXIT_REFUSED);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_runs_without_a_seed_take_new_identities() {
+    let guid = |tag: &str, seed: Option<&str>| {
+        let directory = exit_directory(tag);
+        let mut arguments = vec![
+            "run",
+            "--confirm-serial",
+            "DST-SYNTH-001",
+            "--confirm-destroy",
+            "ERASE DST-SYNTH-001",
+            "--accept-warnings",
+            "DST-SYNTH-001",
+            "--evidence",
+            directory.to_str().unwrap(),
+        ];
+        if let Some(text) = seed {
+            arguments.extend(["--seed", text]);
+        }
+        graft(&arguments);
+        let run = run_directories(&directory).remove(0);
+        let text = std::fs::read_to_string(run.join("plan.json")).unwrap();
+        let guid = LayoutPlan::parse_json(&text).unwrap().disk_guid;
+        let _ = std::fs::remove_dir_all(&directory);
+        guid
+    };
+    assert_ne!(guid("fresh-a", None), guid("fresh-b", None));
+    assert_eq!(guid("fixed-a", Some("s")), guid("fixed-b", Some("s")));
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_run_prints_the_plan_before_it_asks_for_anything_destructive() {
+    let output = graft(&[
+        "run",
+        "--seed",
+        "shown",
+        "--confirm-serial",
+        "DST-SYNTH-001",
+    ]);
+    assert_eq!(output.code, 2);
+    let options = parse(&args(&["plan", "--seed", "shown"])).unwrap();
+    let plan = graft_cli::plan_for(&options).unwrap().render_text();
+    assert!(output.stdout.starts_with(&plan), "{}", output.stdout);
+}
+
+#[cfg(windows)]
+#[test]
+fn u_cli_a_relative_evidence_directory_is_checked_as_an_absolute_path() {
+    let found = graft_cli::resolved_path(std::path::Path::new(r"graft-not-there\evidence"));
+    assert!(found.is_absolute(), "{}", found.display());
+    assert!(found.ends_with(r"graft-not-there\evidence"));
 }

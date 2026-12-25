@@ -165,6 +165,23 @@ fn m_gui_02_a_disk_without_a_serial_is_never_confirmed() {
 }
 
 #[test]
+fn m_gui_02_the_session_refuses_warnings_nobody_accepted() {
+    let scratch = Scratch::new("unaccepted");
+    let session = SimulatedSession::new(scratch.0.clone());
+    let serial = session.survey().expect("survey").destination_serial;
+    let refused = session.run(
+        &Confirmation {
+            destroy: format!("ERASE {serial}"),
+            serial,
+            accepted_warnings: None,
+        },
+        &CancelToken::new(),
+        &Progress::default(),
+    );
+    assert!(refused.expect_err("refusal").contains("--accept-warnings"));
+}
+
+#[test]
 fn m_gui_02_going_back_forgets_what_was_typed() {
     let mut app = at_confirmation(survey());
     typed(&mut app);

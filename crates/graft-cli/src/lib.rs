@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod platform;
+#[cfg(windows)]
+pub mod windows;
 
 use graft_core::error::GraftError;
 use graft_core::facts::{
@@ -9,15 +11,19 @@ use graft_core::facts::{
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
+use graft_core::manifest::Manifest;
 use graft_core::policy::{evaluate, Decision, Request};
 use graft_engine::boot::BootWriter;
 use graft_engine::device::{BlockDevice, CancelToken};
 use graft_engine::evidence::{refuse_evidence_on_target, run_id_at, Evidence};
 use graft_engine::guarded::check_destroy_confirmation;
+use graft_engine::lock::RunLock;
 use graft_engine::mock::MockDevice;
+use graft_engine::recheck::{recheck, Outcome};
 use graft_engine::runner::{environment_text, write_full_environment, RunConfig, RunReport};
-use graft_engine::{resume, run, Resume};
+use graft_engine::{resume, run, Progress, Resume};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 pub const RUN_LOCK: &str = "run.lock";
 
@@ -37,9 +43,11 @@ usage:
   graft probe
   graft plan   [--source <n>] [--destination <n>] [--seed <text>]
   graft run    [--source <n>] [--destination <n>] --confirm-serial <serial>
-               --confirm-destroy \"ERASE <serial>\" [--evidence <dir>]
+               --confirm-destroy \"ERASE <serial>\" --evidence <dir>
+               [--accept-warnings <serial>] [--seed <text>]
   graft resume --journal <file> --confirm-serial <serial> --confirm-destroy \"ERASE <serial>\"
-  graft verify --evidence <run dir>
+               [--accept-warnings <serial>]
+  graft verify --evidence <run dir> [--destination <n>]
   graft report --evidence <run dir>
   graft selfcheck
 
@@ -62,6 +70,34 @@ pub struct Options {
     pub evidence: Option<String>,
     pub journal: Option<String>,
     pub seed: Option<String>,
+    pub accept_warnings: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stop {
+    pub code: i32,
+    pub message: String,
+}
+
+impl Stop {
+    pub fn refused(message: impl Into<String>) -> Stop {
+        Stop {
+            code: EXIT_REFUSED,
+            message: message.into(),
+        }
+    }
+
+    pub fn aborted(message: impl Into<String>) -> Stop {
+        Stop {
+            code: EXIT_ABORTED,
+            message: message.into(),
+        }
+    }
+
+    pub fn report(&self) -> i32 {
+        eprintln!("{}", self.message);
+        self.code
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,16 +127,19 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
         evidence: None,
         journal: None,
         seed: None,
+        accept_warnings: None,
     };
     let mut index = 1usize;
     while index < args.len() {
         let flag = args[index].clone();
         let value = match flag.as_str() {
             "--source" | "--destination" | "--confirm-serial" | "--confirm-destroy"
-            | "--evidence" | "--journal" | "--seed" => match args.get(index + 1) {
-                Some(found) => found.clone(),
-                None => return Err(ParseError::new(format!("{flag} requires a value"))),
-            },
+            | "--evidence" | "--journal" | "--seed" | "--accept-warnings" => {
+                match args.get(index + 1) {
+                    Some(found) => found.clone(),
+                    None => return Err(ParseError::new(format!("{flag} requires a value"))),
+                }
+            }
             _ => String::new(),
         };
         match flag.as_str() {
@@ -137,6 +176,10 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
                 options.seed = Some(value);
                 index += 2;
             }
+            "--accept-warnings" => {
+                options.accept_warnings = Some(value);
+                index += 2;
+            }
             "--help" | "-h" => {
                 options.command = "help".to_string();
                 index += 1;
@@ -152,6 +195,28 @@ pub fn seed_from(text: &Option<String>) -> [u8; 32] {
         Some(value) => *blake3::hash(value.as_bytes()).as_bytes(),
         None => [0u8; 32],
     }
+}
+
+#[cfg(windows)]
+fn os_random(buffer: &mut [u8]) -> Result<(), String> {
+    graft_winf::os_random(buffer).map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+fn os_random(buffer: &mut [u8]) -> Result<(), String> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(buffer))
+        .map_err(|error| format!("/dev/urandom: {error}"))
+}
+
+pub fn run_seed(options: &Options) -> Result<[u8; 32], String> {
+    if options.seed.is_some() {
+        return Ok(seed_from(&options.seed));
+    }
+    let mut seed = [0u8; 32];
+    os_random(&mut seed)?;
+    Ok(seed)
 }
 
 pub fn demo_disk(index: u32, model: &str, serial: &str, capacity: u64, bus: BusType) -> DiskFacts {
@@ -302,12 +367,12 @@ pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
     out
 }
 
-fn request_for(options: &Options) -> Request {
+pub fn request_for(options: &Options, source: &SourceFacts, destination: &DiskFacts) -> Request {
     Request {
-        source_index: options.source.unwrap_or(0),
-        destination_index: options.destination.unwrap_or(1),
+        source_index: options.source.unwrap_or(source.disk.index),
+        destination_index: options.destination.unwrap_or(destination.index),
         destination_serial_expected: options.confirm_serial.clone().unwrap_or_default(),
-        evidence_on_source_or_destination: evidence_on_target(options),
+        evidence_on_source_or_destination: evidence_on(options, &source.disk, destination),
         run_lock_held: run_lock_is_held(options),
     }
 }
@@ -339,20 +404,35 @@ fn run_lock_is_held(options: &Options) -> bool {
     }
 }
 
-pub fn evidence_on_target(options: &Options) -> bool {
-    match &options.evidence {
-        Some(directory) => {
-            let path = std::path::Path::new(directory);
-            let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-            graft_engine::evidence::refuse_evidence_on_target(
-                &resolved,
-                &source_for(options).disk,
-                &destination_for(options),
-            )
-            .is_err()
+pub fn resolved_path(directory: &Path) -> PathBuf {
+    let absolute = match std::env::current_dir() {
+        Ok(current) if cfg!(windows) => current.join(directory),
+        _ => directory.to_path_buf(),
+    };
+    for ancestor in absolute.ancestors() {
+        if let Ok(found) = std::fs::canonicalize(ancestor) {
+            return match absolute.strip_prefix(ancestor) {
+                Ok(rest) if !rest.as_os_str().is_empty() => found.join(rest),
+                _ => found,
+            };
         }
-        None => false,
     }
+    absolute
+}
+
+fn evidence_on(options: &Options, source: &DiskFacts, destination: &DiskFacts) -> bool {
+    options.evidence.as_ref().is_some_and(|directory| {
+        refuse_evidence_on_target(&resolved_path(Path::new(directory)), source, destination)
+            .is_err()
+    })
+}
+
+pub fn evidence_on_target(options: &Options) -> bool {
+    evidence_on(
+        options,
+        &source_for(options).disk,
+        &destination_for(options),
+    )
 }
 
 pub fn source_for(options: &Options) -> SourceFacts {
@@ -377,13 +457,272 @@ pub fn plan_for(options: &Options) -> Result<LayoutPlan, String> {
 }
 
 pub fn decide(options: &Options) -> Decision {
-    let plan = plan_for(options).ok();
-    evaluate(
+    check(
+        options,
         &source_for(options),
         &destination_for(options),
-        &request_for(options),
-        plan.as_ref(),
+        &seed_from(&options.seed),
     )
+    .1
+}
+
+pub fn check(
+    options: &Options,
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    seed: &[u8; 32],
+) -> (Result<LayoutPlan, String>, Decision) {
+    let plan = build_plan(source, destination, seed).map_err(|error| error.to_string());
+    let decision = evaluate(
+        source,
+        destination,
+        &request_for(options, source, destination),
+        plan.as_ref().ok(),
+    );
+    (plan, decision)
+}
+
+pub fn warnings_accepted(
+    decision: &Decision,
+    accepted: Option<&str>,
+    destination_serial: &str,
+) -> Result<(), String> {
+    let codes: Vec<&str> = decision
+        .warnings()
+        .iter()
+        .map(|finding| finding.code.as_str())
+        .collect();
+    if codes.is_empty() {
+        return Ok(());
+    }
+    match accepted {
+        Some(typed) if typed.eq_ignore_ascii_case(destination_serial) => Ok(()),
+        _ => Err(format!(
+            "warnings {} need --accept-warnings <destination serial>",
+            codes.join(", ")
+        )),
+    }
+}
+
+pub fn record_accepted_warnings(
+    store: &Evidence,
+    decision: &Decision,
+    typed_serial: &str,
+) -> Result<(), GraftError> {
+    for finding in decision.warnings() {
+        store.append_line(
+            "warnings.txt",
+            &format!(
+                "accepted {} by typing {typed_serial}: {}",
+                finding.code.as_str(),
+                finding.title
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct Preflight {
+    pub plan: LayoutPlan,
+    pub decision: Decision,
+    pub seed: [u8; 32],
+    pub serial: String,
+    pub destroy: String,
+}
+
+pub fn preflight(
+    options: &Options,
+    source: &SourceFacts,
+    destination: &DiskFacts,
+) -> Result<Preflight, Stop> {
+    let serial = match &options.confirm_serial {
+        Some(value) if !value.trim().is_empty() => value.clone(),
+        _ => {
+            return Err(Stop::refused(
+                "refused: --confirm-serial <destination serial> is required",
+            ))
+        }
+    };
+    let seed = run_seed(options)
+        .map_err(|error| Stop::refused(format!("refused: no random seed: {error}")))?;
+    let (plan, decision) = check(options, source, destination, &seed);
+    if let Ok(plan) = &plan {
+        print!("{}", plan.render_text());
+        println!();
+    }
+    print!("{}", decision.render_text());
+    let plan = plan.map_err(|error| {
+        Stop::refused(format!("refused: {error}\nrefused: no device was written"))
+    })?;
+    if !decision.allowed {
+        return Err(Stop::refused("refused: no device was written"));
+    }
+    let destroy = options.confirm_destroy.clone().unwrap_or_default();
+    check_destroy_confirmation(&destroy, &destination.serial)
+        .map_err(|error| Stop::refused(error.to_string()))?;
+    if options.evidence.is_none() {
+        return Err(Stop::refused(
+            "refused: --evidence <dir> is required, without it no journal reaches disk",
+        ));
+    }
+    warnings_accepted(
+        &decision,
+        options.accept_warnings.as_deref(),
+        &destination.serial,
+    )
+    .map_err(|message| Stop::refused(format!("refused: {message}")))?;
+    Ok(Preflight {
+        plan,
+        decision,
+        seed,
+        serial,
+        destroy,
+    })
+}
+
+pub struct Transferred {
+    pub outcome: Result<RunReport, GraftError>,
+    pub store: Evidence,
+    pub lock: RunLock,
+}
+
+fn locked(path: &Path, refused: &str) -> Result<RunLock, Stop> {
+    match platform::acquire_run_lock(path) {
+        Ok(lock) => Ok(lock),
+        Err(GraftError::Refused(reasons)) => {
+            Err(Stop::refused(format!("{refused}: {}", reasons.join("; "))))
+        }
+        Err(error) => Err(Stop::aborted(format!("run lock unusable: {error}"))),
+    }
+}
+
+fn run_id_now() -> String {
+    let started = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    run_id_at(started, std::process::id())
+}
+
+pub fn transfer<S: BlockDevice, D: BlockDevice>(
+    options: &Options,
+    checked: &Preflight,
+    machine: &mut Machine<'_, S, D>,
+    cancel: &CancelToken,
+    progress: &Progress,
+    boot: Option<&mut dyn BootWriter>,
+) -> Result<Transferred, Stop> {
+    let (Some(root), Some(lock_path)) = (&options.evidence, run_lock_path(options)) else {
+        return Err(Stop::refused("refused: --evidence <dir> is required"));
+    };
+    let root = PathBuf::from(root);
+    let unusable = |error: &dyn std::fmt::Display| {
+        Stop::aborted(format!("evidence directory unusable: {error}"))
+    };
+    std::fs::create_dir_all(&root).map_err(|error| unusable(&error))?;
+    let lock = locked(&lock_path, "refused")?;
+    let store = Evidence::create_new(&root, &run_id_now()).map_err(|error| unusable(&error))?;
+    let typed = options.accept_warnings.clone().unwrap_or_default();
+    record_accepted_warnings(&store, &checked.decision, &typed)
+        .map_err(|error| Stop::aborted(format!("warnings not recorded: {error}")))?;
+    let config = RunConfig {
+        run_id: store.run_id().to_string(),
+        typed_serial: checked.serial.clone(),
+        confirm_destroy: checked.destroy.clone(),
+        chunk_bytes: graft_engine::CHUNK_BYTES,
+        seed: checked.seed,
+        evidence_dir: Some(root),
+        failpoint: None,
+        windows_build: machine.source_facts.windows_build,
+        destination_model: machine.destination_facts.model.clone(),
+        progress: progress.clone(),
+    };
+    let outcome = run(
+        &checked.plan,
+        machine.source,
+        machine.destination,
+        &config,
+        Some(cancel),
+        Some(&store),
+        boot,
+    );
+    Ok(Transferred {
+        outcome,
+        store,
+        lock,
+    })
+}
+
+#[derive(Debug, Clone)]
+pub struct RunRecord {
+    pub plan: LayoutPlan,
+    pub manifest: Manifest,
+    pub destination_serial: String,
+}
+
+pub fn load_run_record(directory: &Path) -> Result<RunRecord, String> {
+    let read = |name: &str| {
+        std::fs::read_to_string(directory.join(name)).map_err(|error| format!("{name}: {error}"))
+    };
+    let plan = LayoutPlan::parse_json(&read("plan.json")?).map_err(|error| error.to_string())?;
+    let manifest = Manifest::parse(&read("manifest.tsv")?).map_err(|error| error.to_string())?;
+    let destination_serial = read("environment.txt")?
+        .lines()
+        .find_map(|line| line.strip_prefix("destination_serial "))
+        .map(str::to_string)
+        .filter(|serial| !serial.trim().is_empty())
+        .ok_or("environment.txt names no destination serial")?;
+    Ok(RunRecord {
+        plan,
+        manifest,
+        destination_serial,
+    })
+}
+
+fn cannot_verify(reason: &str) -> i32 {
+    eprintln!("verify cannot be made: {reason}");
+    EXIT_ABORTED
+}
+
+pub fn verify_destination<D: BlockDevice>(record: &RunRecord, destination: &mut D) -> i32 {
+    let info = destination.info().clone();
+    if !info.serial.eq_ignore_ascii_case(&record.destination_serial) {
+        return cannot_verify(&format!(
+            "disk serial {} is not {} that the run wrote",
+            info.serial, record.destination_serial
+        ));
+    }
+    let needed = record.plan.destination_sectors * u64::from(record.plan.sector_size);
+    if info.sector_size != record.plan.sector_size || info.capacity_bytes < needed {
+        return cannot_verify("the disk does not have the size the plan was made for");
+    }
+    let checks = recheck(
+        destination,
+        &record.plan,
+        &record.manifest,
+        graft_engine::CHUNK_BYTES,
+    );
+    let mut failed = false;
+    let mut not_made = false;
+    for check in &checks {
+        let word = match check.outcome {
+            Outcome::Holds => "ok",
+            Outcome::Fails => "FAILED",
+            Outcome::NotMade => "not made",
+        };
+        failed |= check.outcome == Outcome::Fails;
+        not_made |= check.outcome == Outcome::NotMade;
+        println!("{word:<8}  {}: {}", check.name, check.detail);
+    }
+    let (summary, code) = if failed {
+        ("a check failed", EXIT_FAIL)
+    } else if not_made {
+        ("a check could not be made", EXIT_ABORTED)
+    } else {
+        ("all checks hold", EXIT_PASS)
+    };
+    println!("verify: {summary}");
+    code
 }
 
 pub fn execute(options: &Options) -> i32 {
@@ -396,28 +735,14 @@ pub fn execute(options: &Options) -> i32 {
             print!("{}", probe_report(&demo_source(), &demo_destination()));
             EXIT_PASS
         }
-        "plan" => match plan_for(options) {
-            Ok(plan) => {
-                print!("{}", plan.render_text());
-                println!();
-                print!("{}", decide(options).render_text());
-                if decide(options).allowed {
-                    EXIT_PASS
-                } else {
-                    EXIT_REFUSED
-                }
-            }
-            Err(error) => {
-                eprintln!("plan refused: {error}");
-                EXIT_REFUSED
-            }
-        },
+        "plan" => plan_command(options, &source_for(options), &destination_for(options)),
         "run" => execute_run(options),
         "selfcheck" => {
             print!("{}", selfcheck());
             EXIT_PASS
         }
-        "verify" | "report" => report_command(options),
+        "verify" => verify_command(options),
+        "report" => report_command(options),
         "resume" => resume_command(options),
         other => {
             eprintln!("unknown command `{other}`\n");
@@ -427,7 +752,38 @@ pub fn execute(options: &Options) -> i32 {
     }
 }
 
-fn report_command(options: &Options) -> i32 {
+pub fn plan_command(options: &Options, source: &SourceFacts, destination: &DiskFacts) -> i32 {
+    let seed = match run_seed(options) {
+        Ok(seed) => seed,
+        Err(error) => return Stop::refused(format!("refused: no random seed: {error}")).report(),
+    };
+    let (plan, decision) = check(options, source, destination, &seed);
+    if let Ok(plan) = &plan {
+        print!("{}", plan.render_text());
+        println!();
+    }
+    print!("{}", decision.render_text());
+    match plan {
+        Ok(_) if decision.allowed => EXIT_PASS,
+        Ok(_) => EXIT_REFUSED,
+        Err(error) => Stop::refused(format!("plan refused: {error}")).report(),
+    }
+}
+
+fn verify_command(options: &Options) -> i32 {
+    let Some(directory) = &options.evidence else {
+        eprintln!("--evidence <run dir> is required");
+        return EXIT_USAGE;
+    };
+    match load_run_record(Path::new(directory)) {
+        Ok(_) => {
+            cannot_verify("this build has no device access, so it cannot read the destination")
+        }
+        Err(reason) => cannot_verify(&reason),
+    }
+}
+
+pub fn report_command(options: &Options) -> i32 {
     let directory = match &options.evidence {
         Some(value) => value,
         None => {
@@ -459,6 +815,40 @@ pub struct Machine<'a, S, D> {
     pub destination_facts: DiskFacts,
     pub source: &'a mut S,
     pub destination: &'a mut D,
+}
+
+pub fn completed_resume(options: &Options) -> Option<i32> {
+    let journal_path = options.journal.as_ref()?;
+    let text = std::fs::read_to_string(journal_path).ok()?;
+    let journal = graft_core::journal::Journal::parse(&text).ok()?;
+    if graft_engine::runner::classify_journal(&journal).ok()?
+        != graft_engine::runner::RunClass::Complete
+    {
+        return None;
+    }
+    let verdict_path = Path::new(journal_path).with_file_name("verdict.txt");
+    let verdict_text = match std::fs::read_to_string(&verdict_path) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("cannot read {}: {error}", verdict_path.display());
+            return Some(EXIT_ABORTED);
+        }
+    };
+    Some(
+        match graft_engine::runner::recorded_verdict_text(&journal, &verdict_text) {
+            Ok(verdict) => {
+                println!(
+                    "run already complete; recorded verdict {}",
+                    verdict.as_str()
+                );
+                verdict.exit_code()
+            }
+            Err(error) => {
+                eprintln!("recorded verdict unreadable: {error}");
+                EXIT_ABORTED
+            }
+        },
+    )
 }
 
 fn resume_command(options: &Options) -> i32 {
@@ -539,39 +929,12 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
         }
     };
     if class == graft_engine::runner::RunClass::Complete {
-        let verdict_path = std::path::Path::new(journal_path).with_file_name("verdict.txt");
-        let verdict_text = match std::fs::read_to_string(&verdict_path) {
-            Ok(value) => value,
-            Err(error) => {
-                eprintln!("cannot read {}: {error}", verdict_path.display());
-                return EXIT_ABORTED;
-            }
-        };
-        return match graft_engine::runner::recorded_verdict_text(&journal, &verdict_text) {
-            Ok(verdict) => {
-                println!(
-                    "run already complete; recorded verdict {}",
-                    verdict.as_str()
-                );
-                verdict.exit_code()
-            }
-            Err(error) => {
-                eprintln!("recorded verdict unreadable: {error}");
-                EXIT_ABORTED
-            }
-        };
+        return completed_resume(options).unwrap_or(EXIT_ABORTED);
     }
     let lock_path = resume_lock_path(std::path::Path::new(journal_path));
-    let _run_lock = match platform::acquire_run_lock(&lock_path) {
+    let _run_lock = match locked(&lock_path, "resume refused") {
         Ok(lock) => lock,
-        Err(GraftError::Refused(reasons)) => {
-            eprintln!("resume refused: {}", reasons.join("; "));
-            return EXIT_REFUSED;
-        }
-        Err(error) => {
-            eprintln!("run lock unusable: {error}");
-            return EXIT_ABORTED;
-        }
+        Err(stop) => return stop.report(),
     };
     if !destination_serial.eq_ignore_ascii_case(serial) {
         eprintln!(
@@ -630,21 +993,31 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
         },
         Some(&earlier.plan),
     );
+    print!("{}", decision.render_text());
     if !decision.allowed {
-        print!("{}", decision.render_text());
         eprintln!("resume refused: no device was written");
         return EXIT_REFUSED;
     }
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    let store = match Evidence::create_new(&root, &run_id_at(started, std::process::id())) {
+    if let Err(message) = warnings_accepted(
+        &decision,
+        options.accept_warnings.as_deref(),
+        &destination_serial,
+    ) {
+        eprintln!("resume refused: {message}");
+        return EXIT_REFUSED;
+    }
+    let store = match Evidence::create_new(&root, &run_id_now()) {
         Ok(value) => value,
         Err(error) => {
             eprintln!("evidence directory unusable: {error}");
             return EXIT_ABORTED;
         }
     };
+    let typed = options.accept_warnings.clone().unwrap_or_default();
+    if let Err(error) = record_accepted_warnings(&store, &decision, &typed) {
+        eprintln!("warnings not recorded: {error}");
+        return EXIT_ABORTED;
+    }
     let config = RunConfig {
         run_id: store.run_id().to_string(),
         typed_serial: serial.clone(),
@@ -677,42 +1050,15 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
 }
 
 fn execute_run(options: &Options) -> i32 {
-    let serial = match &options.confirm_serial {
-        Some(value) if !value.trim().is_empty() => value.clone(),
-        _ => {
-            eprintln!("refused: --confirm-serial <destination serial> is required");
-            return EXIT_REFUSED;
-        }
-    };
     let source_facts = source_for(options);
     let destination_facts = destination_for(options);
-    let seed = seed_from(&options.seed);
-    let plan = match build_plan(&source_facts, &destination_facts, &seed) {
-        Ok(plan) => plan,
-        Err(error) => {
-            eprintln!("refused: {error}");
-            return EXIT_REFUSED;
-        }
+    let checked = match preflight(options, &source_facts, &destination_facts) {
+        Ok(value) => value,
+        Err(stop) => return stop.report(),
     };
-    let decision = evaluate(
-        &source_facts,
-        &destination_facts,
-        &request_for(options),
-        Some(&plan),
-    );
-    if !decision.allowed {
-        print!("{}", decision.render_text());
-        eprintln!("refused: no device was written");
-        return EXIT_REFUSED;
-    }
-    let destroy = options.confirm_destroy.clone().unwrap_or_default();
-    if let Err(error) = check_destroy_confirmation(&destroy, &destination_facts.serial) {
-        eprintln!("{error}");
-        return EXIT_REFUSED;
-    }
-    let sector = plan.sector_size;
-    let source_capacity = (plan.source_last_used_lba + 1) * sector as u64;
-    let destination_capacity = plan.destination_sectors * sector as u64;
+    let sector = checked.plan.sector_size;
+    let source_capacity = (checked.plan.source_last_used_lba + 1) * sector as u64;
+    let destination_capacity = checked.plan.destination_sectors * sector as u64;
     let mut source = MockDevice::new("source", &source_facts.disk.serial, source_capacity, sector);
     let mut destination = MockDevice::new(
         "destination",
@@ -721,72 +1067,32 @@ fn execute_run(options: &Options) -> i32 {
         sector,
     );
     source.fill(0x9A);
-    let _run_lock = match run_lock_path(options) {
-        Some(path) => {
-            if let Some(Err(error)) = path.parent().map(std::fs::create_dir_all) {
-                eprintln!("evidence directory unusable: {error}");
-                return EXIT_ABORTED;
-            }
-            match platform::acquire_run_lock(&path) {
-                Ok(lock) => Some(lock),
-                Err(GraftError::Refused(reasons)) => {
-                    eprintln!("refused: {}", reasons.join("; "));
-                    return EXIT_REFUSED;
-                }
-                Err(error) => {
-                    eprintln!("run lock unusable: {error}");
-                    return EXIT_ABORTED;
-                }
-            }
-        }
-        None => None,
+    let mut machine = Machine {
+        source_facts,
+        destination_facts,
+        source: &mut source,
+        destination: &mut destination,
     };
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
-    let run_id = run_id_at(started, std::process::id());
-    let evidence_dir = options.evidence.as_ref().map(std::path::PathBuf::from);
-    let store = match &evidence_dir {
-        Some(root) => match Evidence::create_new(root, &run_id) {
-            Ok(value) => Some(value),
-            Err(error) => {
-                eprintln!("evidence directory unusable: {error}");
-                return EXIT_ABORTED;
-            }
-        },
-        None => None,
-    };
-    let config = RunConfig {
-        run_id: store
-            .as_ref()
-            .map_or(run_id, |store| store.run_id().to_string()),
-        typed_serial: serial,
-        confirm_destroy: destroy,
-        chunk_bytes: graft_engine::CHUNK_BYTES,
-        seed,
-        evidence_dir,
-        failpoint: None,
-        windows_build: source_facts.windows_build,
-        destination_model: destination_facts.model.clone(),
-        progress: graft_engine::Progress::default(),
-    };
-    let cancel = CancelToken::new();
-    let outcome = run(
-        &plan,
-        &mut source,
-        &mut destination,
-        &config,
-        Some(&cancel),
-        store.as_ref(),
+    let done = match transfer(
+        options,
+        &checked,
+        &mut machine,
+        &CancelToken::new(),
+        &Progress::default(),
         None,
+    ) {
+        Ok(value) => value,
+        Err(stop) => return stop.report(),
+    };
+    let code = end_run(
+        done.outcome,
+        Some(&done.store),
+        &machine.source_facts.disk,
+        &machine.destination_facts,
+        machine.source_facts.windows_build,
     );
-    end_run(
-        outcome,
-        store.as_ref(),
-        &source_facts.disk,
-        &destination_facts,
-        config.windows_build,
-    )
+    drop(done.lock);
+    code
 }
 
 pub fn end_run(
