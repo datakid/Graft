@@ -6005,3 +6005,35 @@ fn u_perf_cancel_after_a_mismatch_still_ends_in_fail() {
     assert!(store.read("verdict.txt").unwrap().starts_with("FAIL\n"));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn u_cancel_check_fails_only_after_cancel() {
+    let token = graft_engine::device::CancelToken::new();
+    let shared = token.clone();
+    assert!(token.check().is_ok());
+    shared.cancel();
+    assert!(matches!(token.check(), Err(DeviceError::Cancelled)));
+}
+
+#[test]
+fn u_evid_exists_is_true_only_for_a_written_file() {
+    let directory = evidence_directory("exists");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    assert!(!store.exists("log.txt"));
+    store.write_log("line\n").unwrap();
+    assert!(store.exists("log.txt"));
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
+#[test]
+fn u_evid_dot_dot_is_resolved_before_the_disk_check() {
+    let on = |mount: &str, path: &str| {
+        let disk = disk_with_volume(destination_disk(), mount);
+        graft_engine::evidence::path_is_on_disk(std::path::Path::new(path), &disk)
+    };
+    assert!(on("D:\\a\\x", "D:\\a\\b\\..\\x\\evidence"));
+    assert!(on("D:\\a\\x", "D:/a/./x/evidence"));
+    assert!(!on("D:\\a\\x", "D:\\a\\x\\..\\evidence"));
+    assert!(on("E:\\", "E:\\..\\evidence"));
+    assert!(on("E:\\", "E:\\a\\..\\..\\evidence"));
+}

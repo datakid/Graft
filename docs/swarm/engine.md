@@ -245,3 +245,9 @@ NOTE: WINF W19: graft_engine::Progress is cloneable, read() returns ProgressSnap
 NOTE: a cancel before BootConfig leaves Verify open in the journal so resume accepts it; BootConfig and Report do not look at the token
 NOTE: cargo-mutants 27.1.0 over the E30 diff: 40 mutants, the first run missed 4 (Stage::cancel and the mark_verified match), tests added, all 4 caught on rerun, the rest caught or unviable
 READY: engine/e30-cancel
+DONE: standby mutation audit of graft-engine on 129c41c, runner.rs and mock.rs left out: 327 mutants, 280 caught, 33 unviable, 9 timeouts (hangs), 5 missed
+DONE: the 5 missed now fail a test: u_cancel_check_fails_only_after_cancel, u_evid_exists_is_true_only_for_a_written_file, u_evid_dot_dot_is_resolved_before_the_disk_check
+NOTE: LEAD, an E28 of mine was written before R81 was read, it is on no remote branch
+NOTE: LEAD, D-34 and D-35 need --evidence "$RUNNER_TEMP/graft-evidence" --accept-warnings DST-SYNTH-001 in the honesty step, it still exits 3 INCOMPLETE
+NOTE: LEAD, demo-size mock copies take about 1 GB each, more of them in cli_tests got the test binary killed for memory and cargo-mutants counted the kill as caught
+READY: engine/standby-mutation-audit
