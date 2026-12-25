@@ -265,3 +265,8 @@ NOTE: winf/w19-dx12-member is winf/w19-dx12 and winf/s3-pure-tests on top of lea
 READY: winf/w19-dx12-member d806c8a run 51786220529 only `ownership` red (the lead commit under it), `release` green. Merge lead/gui-member first.
 NOTE: W20 started only on the part that does not need E8: `graft-gui/tests/perf_tests.rs`, `m_gui_04` (T-GUI-04). A 300 GB mock copy through the engine, worst frame 2.6 ms (headless layout and tessellation, no GPU present), 5 minutes in release. A planted 150 ms frame fails it. The real session on Windows still waits for `E8 merged`.
 REQUEST: lead: the test is compiled out of debug builds, add to the `gui` job: `cargo test -p graft-gui --release --locked --test perf_tests`.
+READY: winf/w20-frame-time 9a87158 run 51813037985, all green
+NOTE: `winf-live` on main 7155b64 (run 51811350602) failed in `w_leak_04`: `WriterFailed`, WMI Writer, state 9, HRESULT 0x800423F3, which is VSS_E_WRITERERROR_RETRYABLE. The same commit passed on its branch (run 51787920490).
+NOTE: winf/vss-writer-retry makes a new snapshot set for that one code, 10 s apart, three attempts inside the caller timeout, then refuses as before. The decision is `retries_writer`, tested on Linux; the loop itself has no test, a failing writer cannot be produced on demand.
+REQUEST: lead: merge it, or say the first retryable failure should refuse. Separately, WINF-CONTRACT §4 and FR-S-05 refuse for the NTFS writer only, the code refuses for any failed writer. Which is meant?
+READY: winf/vss-writer-retry f7ad2fa run 51851824782, all green; contains winf/w20-frame-time
