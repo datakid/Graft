@@ -11,5 +11,6 @@ engine	crates/graft-cli/*
 engine	docs/swarm/engine.md
 winf	crates/graft-winf/*
 winf	crates/graft-gui/*
+winf	Cargo.lock
 winf	docs/swarm/winf.md
 winf	docs/SAFETY.md

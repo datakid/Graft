@@ -129,6 +129,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-46 | A destination without a serial number is refused (R18): there is nothing to type. A source without one is allowed. No release build invents a serial. For the live step only, the `graft-cli` feature `live-vhd` gives a disk the serial `LIVEVHD<index>`, in its facts and in its device, when the serial is empty, the bus is `FileBackedVirtual` and index and capacity equal `GRAFT_LIVE_VHD_DISK` and `GRAFT_LIVE_VHD_BYTES`. The feature is never a default and only the live CI step enables it. Answers the WINF W17 request, extends D-15. |
 | D-47 | Per-crate licence exceptions for the GUI tree: `Unicode-3.0` for `unicode-ident`, `BSL-1.0` for `clipboard-win` and `error-code`, both permissive. RUSTSEC-2026-0257 is ignored: the flaw is in Unix code of `webbrowser`, which `eframe` pulls in, the GUI ships for Windows and opens no link, and the fixed version needs Rust 1.85. Remove the ignore when the toolchain moves. Answers the WINF W19 requests. |
 | D-48 | Cancelling never hides a failure: a cancel that arrives after verification has found a mismatch ends `FAIL`, not `ABORTED`. Narrows D-44. |
+| D-49 | Replaces the workspace part of D-45: `graft-gui` is a member of the root workspace, left out of `default-members`, and shares the root `Cargo.lock` and `deny.toml`. A separate workspace hashed the absolute path of `graft-core`, `graft-engine` and `graft-cli` into every symbol, so T-REL-03 failed. Build and test it with `-p graft-gui`. |
 
 ## 5. Ownership
 

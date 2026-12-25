@@ -19,21 +19,12 @@ path = "src/main.rs"
 graft-core = { path = "../graft-core", version = "0.1.0" }
 graft-engine = { path = "../graft-engine", version = "0.1.0" }
 graft-cli = { path = "../graft-cli", version = "0.1.0" }
-eframe = { version = "=0.31.1", default-features = false, features = ["glow"] }
+eframe = { version = "=0.31.1", default-features = false, features = ["wgpu"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "=0.31.1", default-features = false, features = ["x11"] }
 
-[workspace]
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-panic = "unwind"
-overflow-checks = true
-debug-assertions = false
-strip = "symbols"
-
-[profile.dev]
-overflow-checks = true
+[target.'cfg(windows)'.dependencies.wgpu]
+version = "=24.0.5"
+default-features = false
+features = ["dx12", "wgsl"]
