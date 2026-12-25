@@ -99,7 +99,7 @@ impl std::fmt::Display for GraftError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GraftError::TooShort { needed, got } => write!(f, "buffer too short: needed {needed}, got {got}"),
-            GraftError::BadSignature => write!(f, "bad GPT signature"),
+            GraftError::BadSignature => write!(f, "bad signature: not the expected GPT, MBR or FAT32 structure"),
             GraftError::UnsupportedRevision(r) => write!(f, "unsupported GPT revision 0x{r:08X}"),
             GraftError::InvalidHeaderSize(s) => write!(f, "invalid GPT header size {s}"),
             GraftError::HeaderCrc { stored, computed } => write!(f, "GPT header CRC mismatch: stored {stored:08X}, computed {computed:08X}"),
