@@ -250,3 +250,11 @@ NOTE: S2, Windows calls and how failure is read. Audit of `graft-winf` found no 
 | status other than ERROR_SUCCESS | RegGetValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegEnumValueW, RegEnumKeyExW |
 | negative NTSTATUS | BCryptGenRandom |
 | failed HRESULT | CoInitializeEx, CoInitializeSecurity, VSS methods |
+NOTE: W19 follow-up. `release` is red on main 129c41c (run 51750528916): T-REL-03, the two builds of `graft-gui.exe` differ, `graft.exe` does not. Cause: graft-gui is its own workspace, so cargo puts the absolute folder of graft-core, engine and cli into their `-C metadata`. Reproduced on Linux too.
+NOTE: `crates/graft-gui/tools/stable_ids.rs` is a rustc wrapper that fixes that value for `graft_*` crates. With it both exes are identical and `release` is green: probe/gui-rebuild f407979 run 51780044055, which includes winf/w19-dx12.
+REQUEST: lead: `scripts/build-release.ps1`, only around the graft-gui build: compile the wrapper with `rustc --edition 2021 -O` into `target\stable_ids.exe`, set `$env:RUSTC_WRAPPER` to it, remove it after. The 5 lines are the diff on probe/gui-rebuild. The other way is graft-gui as a root workspace member, which puts eframe in the root lock and under msrv.
+NOTE: W19 the glow window exits on windows-2022 (`egui_glow requires opengl 2.0+`). winf/w19-dx12 draws with wgpu on DirectX 12 and opens there (probe run 51774907219). Adds `gpu-allocator`, `presser`, `range-alloc`, `pollster`, no new licence exception.
+REQUEST: lead: merge winf/w19-dx12.
+READY: winf/w19-dx12 15a4e1c run 51776256179 only `release` red, as on main
+READY: winf/s1-coverage 7ee05dc run 51775417258 only `release` red, as on main
+READY: winf/w19-rebuild 76fce1e run 51780896766 only `release` red until the request above; contains s1-coverage
