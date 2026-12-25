@@ -1,0 +1,27 @@
+[package]
+name = "graft-gui"
+description = "Graphical interface for GRAFT."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.83"
+license = "MIT"
+publish = false
+
+[lib]
+name = "graft_gui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "graft-gui"
+path = "src/main.rs"
+
+[dependencies]
+graft-core = { path = "../graft-core", version = "0.1.0" }
+graft-engine = { path = "../graft-engine", version = "0.1.0" }
+graft-cli = { path = "../graft-cli", version = "0.1.0" }
+eframe = { version = "=0.31.1", default-features = false, features = ["glow"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["x11"] }
+
+[workspace]

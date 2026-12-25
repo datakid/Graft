@@ -206,3 +206,13 @@ NOTE: bug found and fixed (run 51665971209): a VSS device serves the NTFS cluste
 NOTE: not shown by W17: the copy was never booted, the source was not the running Windows disk, one snapshotted volume, destination the same size.
 REQUEST: lead: E8 will hit this: a VHD reports an empty serial, `GuardedWriter::arm` refuses an empty typed serial, so `graft run` between two VHDs cannot be confirmed. The test wraps the destination and supplies a serial. Decide what a disk without a serial means for E8 and its live step.
 READY: winf/w17-live-run e498daf run 51671473422 all green
+
+NOTE: W19 part 1 of 2 on winf/w19-gui: screen state, simulated session over `graft_engine::run`, worker thread, m_gui_01 to m_gui_03. No eframe, so `gui` and `licenses and bans` are green.
+NOTE: W19 part 2 on winf/w19-shell 39651ac: the eframe 0.31.1 window. `gui` green, `licenses and bans` red (run 51739936855). Do not merge before the request below is answered. Window looked at on Linux under Xvfb only; on Windows CI draws it headless.
+REQUEST: lead: the eframe tree needs, in the gui deny list: Unicode-3.0 (`unicode-ident`, comes with every proc macro, so any egui has it) and BSL-1.0 for `clipboard-win` and `error-code` (Windows clipboard, eframe always enables it). NFR-11 names neither. The CI step copies the root `deny.toml` over the gui one, so an exception has to live there or the step has to change.
+REQUEST: lead: RUSTSEC-2026-0257, `webbrowser` 1.1.0 through eframe. Unix code only, the GUI opens no link. The fix 1.2.2 needs Rust 1.85. Choose: ignore it for the gui, a newer toolchain for the gui, or a local `[patch]` that replaces `webbrowser` with an empty crate. My pick: the patch, no rule changes and no code that opens links.
+NOTE: a native window with `windows-sys` would need none of the three, but drops D-45 and adds hand written `unsafe`.
+NOTE: gui `Cargo.lock` is pinned by hand for 1.83 (`idna_adapter` 1.0.0, `owned_ttf_parser` 0.25.1 which is yanked, `ab_glyph`, `ahash`, `redox_syscall`). Do not run a bare `cargo update`.
+NOTE: until `E30 merged` there is no progress number and Cancel only stops before the table write; the screen says so. The D-35 accepted warnings are typed and held but not written to evidence (E28).
+NOTE: `graft_cli::demo_source` numbers partitions from 0, D-39 says from 1. The GUI shows them as given.
+READY: winf/w19-gui 755b2b5 run 51739910430 all green
