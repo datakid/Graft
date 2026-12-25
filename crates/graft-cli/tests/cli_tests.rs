@@ -206,6 +206,7 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         failpoint: Some(Failpoint { phase, boundary }),
         windows_build: source_facts.windows_build,
         destination_model: graft_cli::destination_for(&options).model,
+        progress: graft_engine::Progress::default(),
     };
     assert!(run(
         &plan,

@@ -655,6 +655,7 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
         failpoint: None,
         windows_build: machine.source_facts.windows_build,
         destination_model: machine.destination_facts.model.clone(),
+        progress: graft_engine::Progress::default(),
     };
     let cancel = CancelToken::new();
     let outcome = resume(
@@ -767,6 +768,7 @@ fn execute_run(options: &Options) -> i32 {
         failpoint: None,
         windows_build: source_facts.windows_build,
         destination_model: destination_facts.model.clone(),
+        progress: graft_engine::Progress::default(),
     };
     let cancel = CancelToken::new();
     let outcome = run(
@@ -883,6 +885,7 @@ pub fn selfcheck() -> String {
             failpoint: None,
             windows_build: source.windows_build,
             destination_model: destination.model.clone(),
+            progress: graft_engine::Progress::default(),
         };
         match run(
             &plan,
