@@ -251,3 +251,7 @@ NOTE: LEAD, an E28 of mine was written before R81 was read, it is on no remote b
 NOTE: LEAD, D-34 and D-35 need --evidence "$RUNNER_TEMP/graft-evidence" --accept-warnings DST-SYNTH-001 in the honesty step, it still exits 3 INCOMPLETE
 NOTE: LEAD, demo-size mock copies take about 1 GB each, more of them in cli_tests got the test binary killed for memory and cargo-mutants counted the kill as caught
 READY: engine/standby-mutation-audit
+DONE: standby mutation audit of runner.rs on 7155b64: 182 mutants, 154 caught, 20 unviable, 2 timeouts (hangs), 6 missed, all 6 now fail a test
+DONE: the tests are u_boot_windows_entry_must_match_the_plan_exactly, u_esp_a_read_that_ends_at_the_partition_end_is_allowed, u_verify_reads_a_record_longer_than_one_chunk
+NOTE: the audit ran before E8 was merged, E31 covers what E8 changed
+READY: engine/standby-runner-audit
