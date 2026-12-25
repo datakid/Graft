@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Shape};
 use graft_engine::device::CancelToken;
+use graft_engine::Progress;
 use graft_gui::fonts::system_fonts;
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::shell::Shell;
@@ -135,7 +136,7 @@ impl Session for Held {
         })
     }
 
-    fn run(&self, _: &Confirmation, _: &CancelToken) -> Result<Finished, String> {
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, String> {
         self.release
             .lock()
             .expect("lock")
@@ -173,5 +174,9 @@ fn w19_closing_the_window_during_a_run_cancels_and_keeps_it_open() {
         "{commands:?}"
     );
     assert!(shell.app().cancel_requested());
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Preparing"), "{texts:?}");
+    assert!(contains(&texts, "Cancel requested"), "{texts:?}");
+    assert!(!contains(&texts, "PASS"));
     release.send(()).expect("release");
 }

@@ -115,18 +115,32 @@ fn body(ui: &mut Ui, app: &mut App) {
         }
         Screen::Refusals => checks(ui, app),
         Screen::Confirmation => confirmation(ui, app),
-        Screen::Progress => {
-            ui.heading("Copying and verifying");
-            ui.spinner();
-            ui.label("Keep this window open.");
-            if app.cancel_requested() {
-                ui.label(
-                    "Cancel requested. This version can only stop before the first write; \
-                     a copy already running will finish.",
-                );
-            }
-        }
+        Screen::Progress => progress(ui, app),
         Screen::Verdict => verdict(ui, app),
+    }
+}
+
+fn progress(ui: &mut Ui, app: &App) {
+    ui.heading("Copying and verifying");
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(app.activity());
+    });
+    ui.add(egui::ProgressBar::new(app.fraction()).show_percentage());
+    if let Some(progress) = app.progress() {
+        ui.label(format!(
+            "Copied {} of {} MB, checked {} MB",
+            progress.written_bytes / 1_000_000,
+            progress.total_bytes / 1_000_000,
+            progress.verified_bytes / 1_000_000
+        ));
+    }
+    ui.label("Keep this window open.");
+    if app.cancel_requested() {
+        ui.label(
+            "Cancel requested. The run stops after the current block. \
+             The last steps after the check cannot be stopped.",
+        );
     }
 }
 

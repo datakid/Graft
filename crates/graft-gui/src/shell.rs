@@ -55,7 +55,11 @@ impl Shell {
     }
 
     pub fn poll(&mut self) {
-        if let Some(result) = self.worker.as_ref().and_then(Worker::poll) {
+        let Some(worker) = &self.worker else {
+            return;
+        };
+        self.app.update_progress(worker.progress());
+        if let Some(result) = worker.poll() {
             self.app.finish(result);
             self.worker = None;
         }
