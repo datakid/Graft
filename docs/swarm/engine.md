@@ -255,3 +255,71 @@ DONE: standby mutation audit of runner.rs on 7155b64: 182 mutants, 154 caught, 2
 DONE: the tests are u_boot_windows_entry_must_match_the_plan_exactly, u_esp_a_read_that_ends_at_the_partition_end_is_allowed, u_verify_reads_a_record_longer_than_one_chunk
 NOTE: the audit ran before E8 was merged, E31 covers what E8 changed
 READY: engine/standby-runner-audit
+
+## E31: attack on E28 and E8
+
+REQUEST: lead: graft-cli/src/lib.rs:959 resume takes the run lock, which creates a file beside the journal, before the typed serial check (963) and the R17 check (1000), so a refused resume can write on the source disk
+REQUEST: lead: graft-cli/src/windows.rs:336 resume takes the VSS snapshot, locks the destination volumes and opens it for writing before policy and --accept-warnings are settled (lib.rs:1008, 1025), run settles them first
+REQUEST: lead: graft-cli/src/windows.rs:274 the boot writer always compares SourceStore::System, with --source naming another disk the source BCD check reads the running PC's store and never the source's
+REQUEST: lead: graft-cli/src/windows.rs:58 Disk::new overwrites the serial read from the handle with the enumerated one, so open_reading (202) and the serial check in verify_destination never compare the disk that was opened
+REQUEST: lead: graft-cli/src/windows.rs:254 AutoMountGuard is restored only by Drop, which discards the error, so automount can stay off with no message
+REQUEST: lead: graft-engine/src/recheck.rs:198 the content check holds when it re-hashed nothing (a plan with no WinRE or data partition), and verify exits 0
+REQUEST: lead: graft-engine/src/runner.rs:1198 resume compares source index and bounds only (D-29), another source disk with the same bounds is accepted now that disks are real
+NOTE: no path found where run writes a partition before every refusal, confirmation and warning is settled; the snapshot is released on early returns by Drop
+NOTE: findings are from reading the code, windows.rs was not run, this machine is Linux
+
+DONE: E31 mutation audit, 49 viable mutants (23 in recheck.rs, 26 in the named lib.rs functions), 7 survived, none open, 9 more were unviable
+
+| file | line | mutation | result |
+| --- | --- | --- | --- |
+| graft-cli/src/lib.rs | 545 | delete ! in preflight | killed |
+| graft-cli/src/lib.rs | 545 | replace match guard !value.trim().is_empty() with false in preflight | killed |
+| graft-cli/src/lib.rs | 545 | replace match guard !value.trim().is_empty() with true in preflight | killed |
+| graft-cli/src/lib.rs | 563 | delete ! in preflight | killed |
+| graft-cli/src/lib.rs | 678 | delete ! in load_run_record | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with -1 | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with 0 | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with 1 | killed |
+| graft-cli/src/lib.rs | 694 | delete ! in verify_destination | killed |
+| graft-cli/src/lib.rs | 700 | replace * with + in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 700 | replace * with / in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 701 | replace != with == in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with <= in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with == in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with > in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 701 | replace \|\| with && in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 718 | replace == with != in verify_destination | killed |
+| graft-cli/src/lib.rs | 718 | replace \|= with &= in verify_destination | killed |
+| graft-cli/src/lib.rs | 719 | replace == with != in verify_destination | killed |
+| graft-cli/src/lib.rs | 719 | replace \|= with &= in verify_destination | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with -1 | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with 0 | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with 1 | killed |
+| graft-cli/src/lib.rs | 955 | replace == with != in resume_cancellable | killed |
+| graft-cli/src/lib.rs | 963 | delete ! in resume_cancellable | killed |
+| graft-cli/src/lib.rs | 1021 | delete ! in resume_cancellable | killed |
+| graft-engine/src/recheck.rs | 44 | replace recheck -> Vec<Check> with vec![] | killed |
+| graft-engine/src/recheck.rs | 75 | replace != with == in table_check | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 100 | replace copied -> impl Iterator<Item =&TargetPartition> with ::std::iter::empty() | killed |
+| graft-engine/src/recheck.rs | 102 | replace == with != in copied | killed |
+| graft-engine/src/recheck.rs | 106 | replace * with + in planned | killed |
+| graft-engine/src/recheck.rs | 106 | replace * with / in planned | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(0, 0)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(0, 1)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(1, 0)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(1, 1)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![] | killed |
+| graft-engine/src/recheck.rs | 109 | replace + with * in planned | killed |
+| graft-engine/src/recheck.rs | 109 | replace + with - in planned | killed |
+| graft-engine/src/recheck.rs | 118 | replace += with *= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 118 | replace += with -= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 119 | delete ! in manifest_check | killed |
+| graft-engine/src/recheck.rs | 120 | replace += with *= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 120 | replace += with -= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 124 | replace == with != in manifest_check | killed |
+| graft-engine/src/recheck.rs | 126 | replace == with != in manifest_check | killed |
+| graft-engine/src/recheck.rs | 142 | replace label -> String with "xyzzy".into() | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 142 | replace label -> String with String::new() | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 183 | replace != with == in content_check | killed |
+
+READY: engine/e31-attack
