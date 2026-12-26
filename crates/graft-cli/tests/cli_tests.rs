@@ -155,6 +155,7 @@ use graft_cli::{EXIT_ABORTED, EXIT_FAIL, EXIT_PASS};
 use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::LayoutPlan;
 use graft_core::verdict::{RunOutcome, Verdict};
+use graft_engine::device::BlockDevice as _;
 use graft_engine::mock::{MockBootWriter, MockDevice};
 use graft_engine::runner::{run, Boundary, Failpoint, RunConfig};
 use graft_engine::Evidence;
@@ -206,6 +207,7 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         failpoint: Some(Failpoint { phase, boundary }),
         windows_build: source_facts.windows_build,
         destination_model: graft_cli::destination_for(&options).model,
+        source_model: source_facts.disk.model.clone(),
         progress: graft_engine::Progress::default(),
     };
     assert!(run(
@@ -415,7 +417,15 @@ fn u_cli_resume_refused_when_typed_serial_differs() {
 fn u_cli_resume_refused_when_destination_serial_changed() {
     let mut state = interrupted_at("serial", Phase::Copy, Boundary::Enter);
     state.destination.set_serial("OTHER-DISK");
-    let code = resume_on(&state.journal_path, "OTHER-DISK", &mut state.destination);
+    let mut facts = demo_facts();
+    facts.1.serial = "OTHER-DISK".to_string();
+    let code = resume_to(
+        &state.journal_path,
+        "OTHER-DISK",
+        &mut state.destination,
+        facts,
+        None,
+    );
     assert_eq!(code, EXIT_REFUSED);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -1630,4 +1640,114 @@ fn u_cli_a_relative_evidence_directory_is_checked_as_an_absolute_path() {
     let found = graft_cli::resolved_path(std::path::Path::new(r"graft-not-there\evidence"));
     assert!(found.is_absolute(), "{}", found.display());
     assert!(found.ends_with(r"graft-not-there\evidence"));
+}
+
+fn resume_gate_reaches_devices(
+    journal_path: &str,
+    typed: &str,
+    erase: &str,
+    accept: Option<&str>,
+    facts: (graft_core::facts::SourceFacts, graft_core::facts::DiskFacts),
+) -> (bool, i32) {
+    let mut words = vec![
+        "resume",
+        "--journal",
+        journal_path,
+        "--confirm-serial",
+        typed,
+        "--confirm-destroy",
+        erase,
+    ];
+    if let Some(value) = accept {
+        words.extend(["--accept-warnings", value]);
+    }
+    let options = parse(&args(&words)).unwrap();
+    let mut reached = false;
+    let result = graft_cli::after_resume_preflight(&options, &facts.0, &facts.1, || {
+        reached = true;
+        Ok(EXIT_PASS)
+    });
+    (reached, result.unwrap_or_else(|stop| stop.code))
+}
+
+#[test]
+fn u_cli_resume_opens_no_device_until_every_refusal_is_settled() {
+    let state = interrupted_at("gate", Phase::Copy, Boundary::Enter);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let journal = state.journal_path.as_str();
+    let lock_path = graft_cli::resume_lock_path(std::path::Path::new(journal));
+    let good = Some(serial.as_str());
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, good, demo_facts()),
+        (true, EXIT_PASS)
+    );
+    let refused = (false, EXIT_REFUSED);
+    assert_eq!(
+        resume_gate_reaches_devices(journal, "WRONG", &erase, good, demo_facts()),
+        refused
+    );
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, "ERASE WRONG", good, demo_facts()),
+        refused
+    );
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, None, demo_facts()),
+        refused
+    );
+    let mut evidence_on_source = demo_facts();
+    evidence_on_source.0.disk.volumes[0].mount_point =
+        Some(lock_path.parent().unwrap().display().to_string());
+    let mut not_elevated = demo_facts();
+    not_elevated.0.elevated = false;
+    let mut other_source = demo_facts();
+    other_source.0.disk.serial = "ANOTHER-SOURCE".to_string();
+    let mut other_model = demo_facts();
+    other_model.0.disk.model = "another model".to_string();
+    for facts in [evidence_on_source, not_elevated, other_source, other_model] {
+        assert_eq!(
+            resume_gate_reaches_devices(journal, &serial, &erase, good, facts),
+            refused
+        );
+    }
+    assert!(!lock_path.exists());
+    let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, good, demo_facts()),
+        refused
+    );
+    drop(held);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_disk_that_reports_another_serial_is_refused() {
+    let device = || MockDevice::new("opened", "OWN-1", 1 << 20, 512);
+    let mismatch = graft_cli::Named::new(device(), "OTHER-2", false)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(mismatch.code, EXIT_REFUSED);
+    assert!(mismatch.message.contains("OWN-1") && mismatch.message.contains("OTHER-2"));
+    assert!(graft_cli::Named::new(device(), "OTHER-2", true).is_err());
+    let same = graft_cli::Named::new(device(), "own-1", false).unwrap();
+    assert_eq!(same.info().serial, "own-1");
+    let blank = || MockDevice::new("virtual", "", 1 << 20, 512);
+    assert!(graft_cli::Named::new(blank(), "LIVEVHD3", false).is_err());
+    assert!(graft_cli::Named::new(blank(), "LIVEVHD3", true).is_ok());
+}
+
+#[test]
+fn u_cli_failed_automount_restore_names_the_command() {
+    let mut said = Vec::new();
+    drop(graft_cli::RestoreOnDrop::new(
+        || Ok(()),
+        |message| said.push(message.to_string()),
+    ));
+    assert!(said.is_empty());
+    drop(graft_cli::RestoreOnDrop::new(
+        || Err("access denied".to_string()),
+        |message| said.push(message.to_string()),
+    ));
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("access denied") && said[0].contains("mountvol /E"));
 }

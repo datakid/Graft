@@ -1,12 +1,12 @@
 use crate::{
-    completed_resume, end_run, load_run_record, plan_command, preflight, probe_report,
-    report_command, resume_arguments, resume_cancellable, selfcheck, source_report, transfer,
-    verify_destination, Machine, Options, Stop, Transferred, EXIT_PASS, EXIT_USAGE,
+    after_resume_preflight, completed_resume, end_run, load_run_record, plan_command, preflight,
+    probe_report, report_command, resume_arguments, resume_cancellable, selfcheck, source_report,
+    transfer, verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
+    EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
-use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
-use graft_engine::guarded::check_destroy_confirmation;
+use graft_engine::device::CancelToken;
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::Progress;
 use graft_winf::{
@@ -47,36 +47,7 @@ Keep the evidence directory on a third disk. Keep the source disk until the
 destination has started Windows on its own.
 ";
 
-struct Disk {
-    inner: WinDisk,
-    info: DeviceInfo,
-}
-
-impl Disk {
-    fn new(inner: WinDisk, serial: &str) -> Disk {
-        let mut info = inner.info().clone();
-        info.serial = serial.to_string();
-        Disk { inner, info }
-    }
-}
-
-impl BlockDevice for Disk {
-    fn info(&self) -> &DeviceInfo {
-        &self.info
-    }
-
-    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
-        self.inner.read_at(offset, buffer)
-    }
-
-    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
-        self.inner.write_at(offset, data)
-    }
-
-    fn flush(&mut self) -> Result<(), DeviceError> {
-        self.inner.flush()
-    }
-}
+type Disk = Named<WinDisk>;
 
 #[cfg(feature = "live-vhd")]
 mod live {
@@ -199,26 +170,41 @@ fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
         .collect()
 }
 
+#[cfg(feature = "live-vhd")]
+fn stand_in(index: u32, serial: &str) -> bool {
+    serial == format!("LIVEVHD{index}")
+}
+
+#[cfg(not(feature = "live-vhd"))]
+fn stand_in(_: u32, _: &str) -> bool {
+    false
+}
+
 fn open_reading(index: u32, serial: &str) -> Result<Disk, Stop> {
-    Ok(Disk::new(open_source(index).map_err(aborted)?, serial))
+    Named::new(
+        open_source(index).map_err(aborted)?,
+        serial,
+        stand_in(index, serial),
+    )
 }
 
 #[cfg(feature = "live-vhd")]
 fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
-    let opened = if destination.serial == format!("LIVEVHD{}", destination.index) {
+    let stands_in = stand_in(destination.index, &destination.serial);
+    let opened = if stands_in {
         graft_winf::open_destination_vhd(destination.index, destination.capacity_bytes)
     } else {
         open_destination(destination.index, &destination.serial)
     };
     let disk = opened.map_err(|error| Stop::refused(format!("refused: {error}")))?;
-    Ok(Disk::new(disk, &destination.serial))
+    Named::new(disk, &destination.serial, stands_in)
 }
 
 #[cfg(not(feature = "live-vhd"))]
 fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
     let disk = open_destination(destination.index, &destination.serial)
         .map_err(|error| Stop::refused(format!("refused: {error}")))?;
-    Ok(Disk::new(disk, &destination.serial))
+    Named::new(disk, &destination.serial, false)
 }
 
 fn lock_volumes(destination: &DiskFacts) -> Result<Vec<VolumeLock>, Stop> {
@@ -251,7 +237,11 @@ where
         ));
     }
     let _privilege = enable_manage_volume().map_err(aborted)?;
-    let _automount = AutoMountGuard::disable().map_err(aborted)?;
+    let automount = AutoMountGuard::disable().map_err(aborted)?;
+    let _automount = RestoreOnDrop::new(
+        move || automount.restore().map_err(|error| error.to_string()),
+        |message| eprintln!("{message}"),
+    );
     let volumes = mounted_copies(source);
     if volumes.is_empty() {
         return Err(aborted("no mounted source volume to snapshot"));
@@ -323,30 +313,24 @@ pub fn resume_on_this_machine(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<i32, Stop> {
-    let (_, serial, destroy) = resume_arguments(options)?;
+    resume_arguments(options)?;
     let (source, destination) = machine_facts(options)?;
-    if !serial.eq_ignore_ascii_case(&destination.serial) {
-        return Err(Stop::refused(format!(
-            "resume refused: typed serial {serial} does not match destination {}",
-            destination.serial
-        )));
-    }
-    check_destroy_confirmation(destroy, &destination.serial)
-        .map_err(|error| Stop::refused(format!("resume {error}")))?;
-    with_devices(&source, &destination, |reader, writer, boot| {
-        let mut machine = Machine {
-            source_facts: source.clone(),
-            destination_facts: destination.clone(),
-            source: reader,
-            destination: writer,
-        };
-        Ok(resume_cancellable(
-            options,
-            &mut machine,
-            cancel,
-            progress,
-            Some(boot),
-        ))
+    after_resume_preflight(options, &source, &destination, || {
+        with_devices(&source, &destination, |reader, writer, boot| {
+            let mut machine = Machine {
+                source_facts: source.clone(),
+                destination_facts: destination.clone(),
+                source: reader,
+                destination: writer,
+            };
+            Ok(resume_cancellable(
+                options,
+                &mut machine,
+                cancel,
+                progress,
+                Some(boot),
+            ))
+        })
     })
 }
 
