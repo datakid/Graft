@@ -156,7 +156,7 @@ use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::LayoutPlan;
 use graft_core::verdict::{RunOutcome, Verdict};
 use graft_engine::device::BlockDevice as _;
-use graft_engine::mock::{MockBootWriter, MockDevice};
+use graft_engine::mock::{MockBootWriter, MockDevice, MockFault};
 use graft_engine::runner::{run, Boundary, Failpoint, RunConfig};
 use graft_engine::Evidence;
 
@@ -1763,4 +1763,65 @@ fn u_cli_failed_automount_restore_names_the_command() {
     ));
     assert_eq!(said.len(), 1);
     assert!(said[0].contains("access denied") && said[0].contains("mountvol /E"));
+}
+
+#[test]
+fn u_evid_stopped_run_keeps_the_environment_and_a_log() {
+    let directory = std::env::temp_dir().join(format!("graft-cli-stopped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let options = parse(&args(&[
+        "run",
+        "--destination",
+        "1",
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let checked = graft_cli::preflight(&options, &facts.0, &facts.1)
+        .map_err(|stop| stop.message)
+        .unwrap();
+    let sector = checked.plan.sector_size;
+    let source_bytes = (checked.plan.source_last_used_lba + 1) * u64::from(sector);
+    let destination_bytes = checked.plan.destination_sectors * u64::from(sector);
+    let mut filled = MockDevice::new("source", &facts.0.disk.serial, source_bytes, sector);
+    filled.fill(0x9A);
+    let mut source = filled.with_fault(MockFault::ReadErrorAt(
+        checked.plan.partitions[0].source_first_lba * u64::from(sector),
+    ));
+    let mut destination =
+        MockDevice::new("destination", &facts.1.serial, destination_bytes, sector);
+    let model = facts.1.model.clone();
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let done = graft_cli::transfer(
+        &options,
+        &checked,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+    )
+    .map_err(|stop| stop.message)
+    .unwrap();
+    assert!(done.outcome.is_err());
+    let environment = done.store.read("environment.txt").unwrap();
+    assert!(environment.contains(&format!("destination_model {model}")));
+    assert!(environment.contains("source_capacity "));
+    let log = done.store.read("log.txt").unwrap();
+    assert!(log.starts_with("stopped: ") && log.contains("mock read error"));
+    drop(done.lock);
+    let _ = std::fs::remove_dir_all(&directory);
 }

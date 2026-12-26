@@ -630,6 +630,13 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
     let typed = options.accept_warnings.clone().unwrap_or_default();
     record_accepted_warnings(&store, &checked.decision, &typed)
         .map_err(|error| Stop::aborted(format!("warnings not recorded: {error}")))?;
+    store
+        .write_environment(&environment_text(
+            &machine.source_facts.disk,
+            &machine.destination_facts,
+            machine.source_facts.windows_build,
+        ))
+        .map_err(|error| unusable(&error))?;
     let config = RunConfig {
         run_id: store.run_id().to_string(),
         typed_serial: checked.serial.clone(),
@@ -1168,6 +1175,14 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
     let typed = options.accept_warnings.clone().unwrap_or_default();
     if let Err(error) = record_accepted_warnings(&store, &decision, &typed) {
         eprintln!("warnings not recorded: {error}");
+        return EXIT_ABORTED;
+    }
+    if let Err(error) = store.write_environment(&environment_text(
+        &machine.source_facts.disk,
+        &machine.destination_facts,
+        machine.source_facts.windows_build,
+    )) {
+        eprintln!("evidence directory unusable: {error}");
         return EXIT_ABORTED;
     }
     let config = RunConfig {

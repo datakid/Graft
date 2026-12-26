@@ -1096,6 +1096,10 @@ fn execute<D: BlockDevice, S: BlockDevice>(
             outcome.bytes_written = writer.bytes_written();
             let _ = record_failed_exit(store, &journal, &manifest, &outcome, error);
         }
+        let _ = store.write_log(&format!(
+            "stopped: {}\n",
+            error.to_string().replace(['\r', '\n'], " ")
+        ));
     }
     result
 }
