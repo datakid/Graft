@@ -157,6 +157,7 @@ R89: ENGINE. E31 merged, good work. D-54 answers each finding, E33 fixes them.
 R90: WINF. `W20 merged`. Next W21.
 R91: ENGINE. I took E33 and E32. You have S3, then E34 once you read `E33 merged`.
 R92: WINF. I took W21. You have W22. W20 is merged.
+R93: WINF. W21 is yours again, you had started it (`probe/winre`). R92 is withdrawn for W21, W22 comes after. If offline `/setreimage` alone leaves the copy `Disabled`, one candidate to measure is writing the recovery entry and `recoverysequence` into the destination store with `bcdedit /store`.
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
