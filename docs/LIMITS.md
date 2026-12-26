@@ -90,7 +90,7 @@ matter that GRAFT does not influence and does not address.
 - Copy, flush, verify and report phases are resumable.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
   interruption in those phases requires a full re-run.
-- A resume is refused if the destination identity changed, the journal is inconsistent, or a
+- A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 
 The boot step gives the destination ESP and Windows volume temporary drive letters and removes them on every exit path. A process that is killed removes nothing, the letters stay until they are removed by hand or the destination disk is unplugged.
