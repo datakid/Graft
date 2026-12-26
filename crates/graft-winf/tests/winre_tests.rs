@@ -178,6 +178,7 @@ fn u_winre_writes_both_entries_and_points_the_default_loader_at_them() {
         format!("/set|{l}|nx|OptIn"),
         format!("/set|{l}|bootmenupolicy|Standard"),
         format!("/set|{l}|winpe|yes"),
+        format!("/set|{l}|custom:46000010|yes"),
         format!("/set|{l}|locale|en-us"),
         format!("/set|{{default}}|recoverysequence|{l}"),
         "/set|{default}|recoveryenabled|yes".to_string(),

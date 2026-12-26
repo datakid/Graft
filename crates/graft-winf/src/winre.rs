@@ -148,6 +148,7 @@ pub fn recovery_commands(store: &str, entries: &RecoveryEntries) -> Vec<Vec<Stri
         ("nx", "OptIn"),
         ("bootmenupolicy", "Standard"),
         ("winpe", "yes"),
+        ("custom:46000010", "yes"),
     ] {
         commands.push(vec!["/set", &loader, element, text]);
     }
