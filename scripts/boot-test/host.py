@@ -1,0 +1,215 @@
+import argparse
+import pathlib
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+GIB = 1024 ** 3
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
+OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
+DESTINATION_BYTES = 80 * GIB
+
+
+def sh(*command):
+    subprocess.run([str(part) for part in command], check=True)
+
+
+def say(text):
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
+def prepare(work, exe):
+    sh("qemu-img", "create", "-q", "-f", "qcow2", work / "src.qcow2", "64G")
+    sh("qemu-img", "create", "-q", "-f", "qcow2", work / "dst.qcow2", str(DESTINATION_BYTES))
+    evidence = work / "evidence.img"
+    sh("truncate", "-s", "2G", evidence)
+    sh("parted", "-s", evidence, "mklabel", "msdos", "mkpart", "primary", "fat32", "1MiB", "100%")
+    sh("mkfs.vfat", "-F", "32", "-n", "GRAFTEV", "--offset", "2048", evidence, str(2 * 1024 * 1024 - 1024))
+    mode = work / "mode.txt"
+    mode.write_text("migrate\n")
+    sh("mcopy", "-i", f"{evidence}@@1M", mode, "::mode.txt")
+    config = work / "config"
+    config.mkdir()
+    for item in SCRIPTS.iterdir():
+        if item.suffix in (".ps1", ".cmd", ".xml"):
+            shutil.copy(item, config / item.name)
+    shutil.copy(exe, config / "graft.exe")
+    sh("genisoimage", "-quiet", "-J", "-r", "-V", "CONFIG", "-o", work / "config.iso", config)
+
+
+class Monitor:
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX)
+        for _ in range(100):
+            try:
+                self.socket.connect(str(path))
+                break
+            except OSError:
+                time.sleep(0.2)
+        self.socket.settimeout(1)
+        self.drain()
+
+    def drain(self):
+        try:
+            while self.socket.recv(4096):
+                pass
+        except OSError:
+            pass
+
+    def send(self, command):
+        try:
+            self.socket.sendall((command + "\n").encode())
+        except OSError:
+            return
+        self.drain()
+
+
+def screenshot(monitor, out, name):
+    ppm = out / f"{name}.ppm"
+    monitor.send(f"screendump {ppm}")
+    time.sleep(1)
+    if ppm.exists():
+        subprocess.run(["convert", str(ppm), str(out / f"{name}.png")], check=False)
+        ppm.unlink()
+
+
+def drive(work, name, identifier, extra=""):
+    return ["-drive", f"file={work / name},if=none,id={identifier},{extra}"]
+
+
+def nvme(work, identifier, serial, boot=None):
+    device = f"nvme,drive={identifier},serial={serial}"
+    if boot is not None:
+        device += f",bootindex={boot}"
+    return drive(work, f"{identifier}.qcow2", identifier, "format=qcow2,cache=unsafe,discard=unmap") + ["-device", device]
+
+
+def cd(path, identifier, port, boot=None):
+    device = f"ide-cd,drive={identifier},bus=ide.{port}"
+    if boot is not None:
+        device += f",bootindex={boot}"
+    return ["-drive", f"file={path},if=none,id={identifier},media=cdrom,readonly=on", "-device", device]
+
+
+def evidence_disk(work):
+    return drive(work, "evidence.img", "evidence", "format=raw,cache=writethrough") + ["-device", "ide-hd,drive=evidence,bus=ide.2,serial=GRAFTEVD"]
+
+
+def phase(work, out, name, devices, minutes, press_key=False):
+    say(f"phase {name} starts")
+    state = work / f"tpm-{name}"
+    state.mkdir()
+    tpm_socket = state / "sock"
+    tpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={state}", "--ctrl", f"type=unixio,path={tpm_socket}", "--terminate"])
+    for _ in range(50):
+        if tpm_socket.exists():
+            break
+        time.sleep(0.2)
+    variables = work / f"vars-{name}.fd"
+    shutil.copy(OVMF_VARS, variables)
+    serial = out / f"serial-{name}.log"
+    monitor_socket = work / f"mon-{name}.sock"
+    command = [
+        "qemu-system-x86_64",
+        "-machine", "q35,accel=kvm,smm=on",
+        "-cpu", "host",
+        "-smp", "4",
+        "-m", "8G",
+        "-rtc", "base=localtime",
+        "-global", "driver=cfi.pflash01,property=secure,value=on",
+        "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={OVMF_CODE}",
+        "-drive", f"if=pflash,format=raw,unit=1,file={variables}",
+        "-chardev", f"socket,id=chrtpm,path={tpm_socket}",
+        "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+        "-device", "tpm-crb,tpmdev=tpm0",
+        "-vga", "std",
+        "-display", "none",
+        "-nic", "none",
+        "-serial", f"file:{serial}",
+        "-monitor", f"unix:{monitor_socket},server,nowait",
+    ] + devices
+    machine = subprocess.Popen(command)
+    monitor = Monitor(monitor_socket)
+    started = time.monotonic()
+    if press_key:
+        while time.monotonic() - started < 40 and machine.poll() is None:
+            monitor.send("sendkey ret")
+            time.sleep(1)
+    seen = 0
+    shots = 0
+    next_shot = started + 60
+    while machine.poll() is None:
+        time.sleep(5)
+        if serial.exists():
+            data = serial.read_bytes()
+            cut = data.rfind(b"\n") + 1
+            for line in data[seen:cut].decode("utf-8", "replace").splitlines():
+                if "GRAFT-" in line:
+                    say(line[line.index("GRAFT-"):])
+            seen = max(seen, cut)
+        if time.monotonic() >= next_shot:
+            shots += 1
+            screenshot(monitor, out, f"{name}-{shots:03d}")
+            next_shot += 120
+        if time.monotonic() - started > minutes * 60:
+            screenshot(monitor, out, f"{name}-timeout")
+            machine.kill()
+            machine.wait()
+            tpm.kill()
+            raise SystemExit(f"::error::phase {name} did not finish in {minutes} minutes")
+    tpm.kill()
+    say(f"phase {name} ended after {int(time.monotonic() - started)} s, exit {machine.returncode}")
+    return serial.read_bytes().decode("utf-8", "replace") if serial.exists() else ""
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(f"::error::{message}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--iso", required=True)
+    parser.add_argument("--exe", required=True)
+    parser.add_argument("--work", required=True)
+    parser.add_argument("--out", required=True)
+    arguments = parser.parse_args()
+    work = pathlib.Path(arguments.work).resolve()
+    out = pathlib.Path(arguments.out).resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
+    prepare(work, arguments.exe)
+
+    try:
+        install = phase(
+            work, out, "install",
+            nvme(work, "src", "GRAFTSRC", boot=1)
+            + cd(pathlib.Path(arguments.iso).resolve(), "windows", 0, boot=0)
+            + cd(work / "config.iso", "config", 1),
+            100, press_key=True,
+        )
+        require("GRAFT-INSTALLED" in install, "Windows did not finish installing")
+
+        migrate = phase(
+            work, out, "migrate",
+            nvme(work, "src", "GRAFTSRC", boot=1) + nvme(work, "dst", "GRAFTDST") + evidence_disk(work),
+            60,
+        )
+        require("GRAFT-MIGRATED run=0 verify=0" in migrate, "the migration did not pass")
+
+        boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)
+        require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
+        require(f"GRAFT-BOOT size={DESTINATION_BYTES} " in boot, "Windows did not run from the destination")
+        require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
+        say("::notice::the copy booted alone and its files match")
+    finally:
+        files = out / "evidence"
+        files.mkdir(exist_ok=True)
+        subprocess.run(["mcopy", "-s", "-n", "-i", f"{work / 'evidence.img'}@@1M", "::", str(files)], check=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

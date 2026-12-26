@@ -1,0 +1,62 @@
+name: boot-test
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lead/boot-test"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: boot-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: build the command line
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p graft-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: graft-exe
+          path: target/release/graft.exe
+          if-no-files-found: error
+
+  boot:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: graft-exe
+          path: ${{ runner.temp }}/exe
+      - name: free disk and install the virtual machine tools
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache /usr/local/.ghcup /usr/share/swift
+          sudo docker image prune -af >/dev/null || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf swtpm genisoimage mtools dosfstools parted imagemagick >/dev/null
+          sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
+          sudo chmod 666 /dev/kvm
+          df -h /
+      - name: download the Windows 11 Enterprise evaluation from Microsoft
+        run: |
+          curl -sSL --fail --retry 3 -o "$RUNNER_TEMP/windows.iso" "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"
+          echo "::notice::iso $(stat -c %s "$RUNNER_TEMP/windows.iso") bytes"
+          test "$(stat -c %s "$RUNNER_TEMP/windows.iso")" -gt 4000000000
+      - name: install, migrate, boot the copy
+        run: python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-test-results
+          path: ${{ runner.temp }}/out
+          if-no-files-found: warn
