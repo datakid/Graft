@@ -2,7 +2,7 @@ use crate::{
     after_resume_preflight, completed_resume, end_run, load_run_record, plan_command, preflight,
     probe_report, report_command, resume_arguments, resume_cancellable, selfcheck, source_report,
     transfer, verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
-    EXIT_PASS, EXIT_USAGE,
+    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -315,23 +315,29 @@ pub fn resume_on_this_machine(
 ) -> Result<i32, Stop> {
     resume_arguments(options)?;
     let (source, destination) = machine_facts(options)?;
-    after_resume_preflight(options, &source, &destination, || {
-        with_devices(&source, &destination, |reader, writer, boot| {
-            let mut machine = Machine {
-                source_facts: source.clone(),
-                destination_facts: destination.clone(),
-                source: reader,
-                destination: writer,
-            };
-            Ok(resume_cancellable(
-                options,
-                &mut machine,
-                cancel,
-                progress,
-                Some(boot),
-            ))
-        })
-    })
+    after_resume_preflight(
+        options,
+        &source,
+        &destination,
+        || completed_resume(options).unwrap_or(EXIT_ABORTED),
+        || {
+            with_devices(&source, &destination, |reader, writer, boot| {
+                let mut machine = Machine {
+                    source_facts: source.clone(),
+                    destination_facts: destination.clone(),
+                    source: reader,
+                    destination: writer,
+                };
+                Ok(resume_cancellable(
+                    options,
+                    &mut machine,
+                    cancel,
+                    progress,
+                    Some(boot),
+                ))
+            })
+        },
+    )
 }
 
 fn with_progress<T>(work: impl FnOnce(&CancelToken, &Progress) -> T) -> Result<T, Stop> {

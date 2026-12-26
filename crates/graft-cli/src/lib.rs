@@ -1030,10 +1030,13 @@ pub fn after_resume_preflight<T>(
     options: &Options,
     source: &SourceFacts,
     destination: &DiskFacts,
+    already_complete: impl FnOnce() -> T,
     open_devices: impl FnOnce() -> Result<T, Stop>,
 ) -> Result<T, Stop> {
-    resume_preflight(options, source, destination)?;
-    open_devices()
+    match resume_preflight(options, source, destination)? {
+        ResumeChecked::Complete => Ok(already_complete()),
+        ResumeChecked::Ready(_) => open_devices(),
+    }
 }
 
 pub struct Named<D> {

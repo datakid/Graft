@@ -1664,10 +1664,16 @@ fn resume_gate_reaches_devices(
     }
     let options = parse(&args(&words)).unwrap();
     let mut reached = false;
-    let result = graft_cli::after_resume_preflight(&options, &facts.0, &facts.1, || {
-        reached = true;
-        Ok(EXIT_PASS)
-    });
+    let result = graft_cli::after_resume_preflight(
+        &options,
+        &facts.0,
+        &facts.1,
+        || EXIT_PASS,
+        || {
+            reached = true;
+            Ok(EXIT_PASS)
+        },
+    );
     (reached, result.unwrap_or_else(|stop| stop.code))
 }
 
@@ -1718,6 +1724,12 @@ fn u_cli_resume_opens_no_device_until_every_refusal_is_settled() {
         refused
     );
     drop(held);
+    let (complete, directory) = completed_journal("gate-done", Some(Verdict::Pass));
+    assert_eq!(
+        resume_gate_reaches_devices(&complete, &serial, &erase, good, demo_facts()),
+        (false, EXIT_PASS)
+    );
+    let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
 
