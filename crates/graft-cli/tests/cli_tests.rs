@@ -209,6 +209,7 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         destination_model: graft_cli::destination_for(&options).model,
         source_model: source_facts.disk.model.clone(),
         progress: graft_engine::Progress::default(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     assert!(run(
         &plan,

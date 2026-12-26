@@ -642,6 +642,7 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
         destination_model: machine.destination_facts.model.clone(),
         source_model: machine.source_facts.disk.model.clone(),
         progress: progress.clone(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     let outcome = run(
         &checked.plan,
@@ -1178,6 +1179,7 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
         destination_model: machine.destination_facts.model.clone(),
         source_model: machine.source_facts.disk.model.clone(),
         progress: progress.clone(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     let outcome = resume(
         request,
@@ -1341,6 +1343,7 @@ pub fn selfcheck() -> String {
             destination_model: destination.model.clone(),
             source_model: source.disk.model.clone(),
             progress: graft_engine::Progress::default(),
+            clock: graft_engine::runner::monotonic_millis,
         };
         match run(
             &plan,

@@ -29,6 +29,13 @@ pub struct RunConfig {
     pub destination_model: String,
     pub source_model: String,
     pub progress: Progress,
+    pub clock: fn() -> u64,
+}
+
+pub fn monotonic_millis() -> u64 {
+    static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let elapsed = STARTED.get_or_init(std::time::Instant::now).elapsed();
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 impl Default for RunConfig {
@@ -45,6 +52,7 @@ impl Default for RunConfig {
             destination_model: String::new(),
             source_model: String::new(),
             progress: Progress::default(),
+            clock: monotonic_millis,
         }
     }
 }
@@ -907,7 +915,8 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     manifest.record(record);
                     Ok(())
                 };
-                match copy_partition(
+                let started = (config.clock)();
+                let copied = copy_partition(
                     &mut writer,
                     destination,
                     source,
@@ -918,7 +927,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         cancel,
                     },
                     &mut completed,
-                ) {
+                );
+                outcome.copy_millis = (config.clock)().saturating_sub(started);
+                match copied {
                     Ok(()) => {
                         outcome.bytes_written = writer.bytes_written();
                         stage.close(format!("{} segments", manifest.records().len()))?;
@@ -945,12 +956,14 @@ fn execute<D: BlockDevice, S: BlockDevice>(
 
             {
                 let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
+                let started = (config.clock)();
                 let checked =
                     verify_records(&mut writer, destination, &records, cancel, &config.progress)
                         .and_then(|report| {
                             verify_table_regions(&mut writer, destination, plan)
                                 .map(|table| (report, table))
                         });
+                outcome.verify_millis = (config.clock)().saturating_sub(started);
                 match checked {
                     Ok((report, table_mismatches)) => {
                         outcome.segments_total = report.segments.len() as u64;

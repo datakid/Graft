@@ -158,6 +158,7 @@ fn config() -> RunConfig {
         destination_model: "Destination NVMe".to_string(),
         source_model: source_disk().model,
         progress: graft_engine::Progress::default(),
+        clock: graft_engine::runner::monotonic_millis,
     }
 }
 
@@ -6207,4 +6208,51 @@ fn u_boot_recheck_that_hashed_nothing_is_not_made() {
     let none = content(&rewritten, &mut destination);
     assert_eq!(none.outcome, Outcome::NotMade, "{}", none.detail);
     let _ = std::fs::remove_dir_all(&store_root);
+}
+
+fn ticking() -> u64 {
+    static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NOW.fetch_add(250, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn u_run_report_times_copy_and_verify_on_run_and_resume() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (mut source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.clock = ticking;
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (report.outcome.copy_millis, report.outcome.verify_millis),
+        (250, 250)
+    );
+    let mut stopped = stopped_at("timed", Phase::Copy, Boundary::Enter);
+    let (mut source, _destination, _plan) = devices();
+    let (result, _store) = resume_in(
+        &stopped.earlier,
+        &mut source,
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-t",
+        &settings,
+    );
+    let resumed = result.unwrap();
+    assert_eq!(
+        (resumed.outcome.copy_millis, resumed.outcome.verify_millis),
+        (250, 250)
+    );
+    let first = graft_engine::runner::monotonic_millis();
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(graft_engine::runner::monotonic_millis() >= first + 5);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
 }
