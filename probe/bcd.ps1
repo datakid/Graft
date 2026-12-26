@@ -6,6 +6,15 @@ $xml = 'C:\Windows\System32\Recovery\ReAgent.xml'
 function State($tag) {
     Out2 $tag { reagentc.exe /info }
 }
+$wim = 'C:\Windows\System32\Recovery\Winre.wim'
+State 'P0'
+Out2 'FIND' { Get-ChildItem C:\Windows\System32\Recovery, C:\Recovery -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Length) $($_.FullName)" } }
+if (-not ((reagentc.exe /info) -match 'status:\s+Enabled') -and -not (Test-Path $wim)) {
+    Out2 'ADK' { choco install windows-adk-winpe -y --no-progress | Select-Object -Last 8 }
+    $pe = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Assessment and Deployment Kit\Windows Preinstallation Environment' -Recurse -Filter winpe.wim -ErrorAction SilentlyContinue | Sort-Object { $_.FullName -notmatch $env:PROCESSOR_ARCHITECTURE.ToLower() } | Select-Object -First 1
+    if ($pe) { New-Item -ItemType Directory -Force (Split-Path $wim) | Out-Null; Copy-Item $pe.FullName $wim -Force; Write-Host "ADK using $($pe.FullName)" }
+    Out2 'ADK' { reagentc.exe /setreimage /path C:\Windows\System32\Recovery }
+}
 State 'S0'
 Out2 'PART' { Get-Partition | Format-Table DiskNumber, PartitionNumber, DriveLetter, Offset, Size, Type -AutoSize | Out-String -Width 200 }
 if (-not ((reagentc.exe /info) -match 'status:\s+Enabled')) {
