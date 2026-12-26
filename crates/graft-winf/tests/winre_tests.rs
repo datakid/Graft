@@ -113,6 +113,15 @@ fn u_winre_on_another_disk_or_an_uncopied_partition_is_not_followed() {
     let copied = plan(vec![part(PartitionKind::WinRe, source_lba, 4096, 512)]);
     let elsewhere = guid("11111111-2222-3333-4444-555555555555");
     assert_eq!(copied_partition(&found, &copied, elsewhere), None);
+    let at_a_copy = Recovery {
+        disk: elsewhere,
+        offset_bytes: 4096 * 512,
+        ..found.clone()
+    };
+    assert_eq!(
+        copied_partition(&at_a_copy, &copied, guid(SOURCE_DISK)),
+        None
+    );
     for partition in [
         part(PartitionKind::WinRe, source_lba, 4096, 0),
         part(PartitionKind::Other, source_lba, 4096, 512),
