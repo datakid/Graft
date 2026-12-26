@@ -1764,3 +1764,73 @@ fn u_cli_failed_automount_restore_names_the_command() {
     assert_eq!(said.len(), 1);
     assert!(said[0].contains("access denied") && said[0].contains("mountvol /E"));
 }
+
+#[test]
+fn u_cli_resume_refusals_come_before_the_run_lock_is_taken() {
+    let mut state = interrupted_at("before-lock", Phase::Copy, Boundary::Enter);
+    let lock = graft_cli::resume_lock_path(std::path::Path::new(&state.journal_path));
+    std::fs::create_dir_all(&lock).unwrap();
+    let serial = demo_serial();
+    let mut resume = |phrase: &str| {
+        let options = parse(&args(&[
+            "resume",
+            "--journal",
+            &state.journal_path,
+            "--confirm-serial",
+            &serial,
+            "--confirm-destroy",
+            phrase,
+            "--accept-warnings",
+            &serial,
+        ]))
+        .unwrap();
+        let facts = demo_facts();
+        let mut source = MockDevice::new("source", &facts.0.disk.serial, 8 * 1024 * 1024, 512);
+        let mut machine = graft_cli::Machine {
+            source_facts: facts.0,
+            destination_facts: facts.1,
+            source: &mut source,
+            destination: &mut state.destination,
+        };
+        graft_cli::resume_with(&options, &mut machine, None)
+    };
+    assert_eq!(resume("ERASE SOMETHING-ELSE"), EXIT_REFUSED);
+    assert_eq!(resume(&erase_demo()), EXIT_ABORTED);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+struct Unflushable(graft_engine::device::DeviceInfo);
+
+impl graft_engine::device::BlockDevice for Unflushable {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        &self.0
+    }
+
+    fn read_at(&mut self, _: u64, _: &mut [u8]) -> Result<(), graft_engine::device::DeviceError> {
+        Ok(())
+    }
+
+    fn write_at(&mut self, _: u64, _: &[u8]) -> Result<(), graft_engine::device::DeviceError> {
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        Err(graft_engine::device::DeviceError::ShortWrite {
+            wanted: 1,
+            wrote: 0,
+        })
+    }
+}
+
+#[test]
+fn u_cli_a_named_disk_passes_reads_writes_and_flushes_to_the_disk_it_wraps() {
+    let device = MockDevice::new("opened", "OWN-1", 1 << 20, 512);
+    let info = device.info().clone();
+    let mut named = graft_cli::Named::new(device, "OWN-1", false).unwrap();
+    named.write_at(512, &[9u8; 512]).unwrap();
+    let mut back = [0u8; 512];
+    named.read_at(512, &mut back).unwrap();
+    assert_eq!(back, [9u8; 512]);
+    let mut failing = graft_cli::Named::new(Unflushable(info), "OWN-1", false).unwrap();
+    assert!(failing.flush().is_err());
+}
