@@ -10,6 +10,8 @@ foreach ($line in Get-Content C:\graft-test\payload.sha256) {
 Say "PAYLOAD good=$good bad=$bad"
 try { Say "SECUREBOOT $(Confirm-SecureBootUEFI)" } catch { Say "SECUREBOOT unknown $_" }
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "WINRE $_" } }
+Show "XML" { Get-Content C:\Windows\System32\Recovery\ReAgent.xml }
+Show "BCDALL" { bcdedit.exe /enum all }
 bcdedit.exe /enum "{current}" 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "BCD $_" } }
 chkdsk.exe C: /scan 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "CHKDSK $_" } }
 Say "CHKDSKEXIT $LASTEXITCODE"

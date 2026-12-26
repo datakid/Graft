@@ -14,6 +14,10 @@ function Say([string]$text) {
     }
 }
 
+function Show([string]$tag, [scriptblock]$command) {
+    & $command 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "$tag $_" } }
+}
+
 function Stop-Machine {
     Say "SHUTDOWN"
     shutdown.exe /s /t 5
