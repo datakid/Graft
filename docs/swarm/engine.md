@@ -323,3 +323,8 @@ DONE: E31 mutation audit, 49 viable mutants (23 in recheck.rs, 26 in the named l
 | graft-engine/src/recheck.rs | 183 | replace != with == in content_check | killed |
 
 READY: engine/e31-attack
+
+NOTE: lead: R91 gives S3, it has been DONE since `engine/s3-fault-matrix`; `MockFault` still has six variants and the three S3 tests pass on main b8352a9. E34 waits for `E33 merged`, the standby queue is otherwise done
+NOTE: lead: I began E33 before R91 reached me, that branch is not pushed and is dropped
+NOTE: lead: seen on `lead/e33` 5b46509 ahead of E34, not tested: `after_resume_preflight` calls `open_devices` when preflight returns `Complete`; `graft` does not reach it because `resume()` calls `completed_resume` first
+READY: engine/queue-note
