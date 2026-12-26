@@ -2,7 +2,7 @@ name: boot-test
 on:
   workflow_dispatch:
   push:
-    branches: ["lead/boot-test"]
+    branches: ["probe/winre"]
 
 permissions:
   contents: read

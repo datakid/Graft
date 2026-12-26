@@ -36,6 +36,9 @@ if (-not ($found -match "serial (.+)$")) { Say "ERROR no serial in the probe out
 $serial = $Matches[1].Trim()
 Say "SERIAL $serial"
 
+. C:\graft-test\winre-probe.ps1
+Show-State "SOURCE"
+Get-Partition | ForEach-Object { Say "PART disk=$($_.DiskNumber) number=$($_.PartitionNumber) guid=$($_.Guid) offset=$($_.Offset)" }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
 $verify = -1
@@ -43,5 +46,6 @@ $record = Get-ChildItem "$($Letter):\evidence" -Recurse -Filter manifest.tsv -Er
 if ($record) {
     $verify = @(Graft "verify" @("verify", "--evidence", $record.DirectoryName, "--destination", $number))[-1]
 }
+Offline-Probe
 Copy-Item C:\graft-test\agent.log "$out\agent.log" -Force
 Say "MIGRATED run=$run verify=$verify"

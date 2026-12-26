@@ -13,4 +13,9 @@ reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "WINRE $_" } }
 bcdedit.exe /enum "{current}" 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "BCD $_" } }
 chkdsk.exe C: /scan 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "CHKDSK $_" } }
 Say "CHKDSKEXIT $LASTEXITCODE"
+. C:\graft-test\winre-probe.ps1
+Show-State "COPY"
+Show "ENABLE" (reagentc.exe /enable 2>&1)
+Say "ENABLE-EXIT $LASTEXITCODE"
+Show-State "ENABLED"
 Say "DONE-BOOT"
