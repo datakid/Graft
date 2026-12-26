@@ -133,6 +133,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-50 | A console interrupt, close, logoff or shutdown cancels the run through its `CancelToken` (D-44) so that the snapshot, the volume locks and the previous automount setting are released on the way out. `windows-sys` feature `Win32_System_Console` is allowed for it. |
 | D-51 | For the live step only, `graft-winf` feature `live-vhd` reads source facts from a virtual disk file: the disk at `GRAFT_LIVE_SOURCE_DISK` with its Windows volume at `GRAFT_LIVE_SOURCE_ROOT` is treated as the running system, build 22631, UEFI, virtual machine. It refuses any bus other than virtual. The CI image is Windows build 20348 and runs from a disk the test may not touch. No release build contains it. |
 | D-52 | A failure of any VSS writer refuses the run. Windows has no writer named NTFS, so FR-S-05 cannot be read narrowly. `VSS_E_WRITERERROR_RETRYABLE` alone gets a new snapshot set, three attempts, 10 s apart. |
+| D-53 | The destination ESP is a copy of the source ESP, so it arrives with the source boot store. `bcdboot` adds to an existing store, and the copy of a real Windows 11 then holds three Windows loaders and fails FR-B-03 (boot-test run 51902565243). The boot writer deletes `BCD` and its `.LOG` files on the destination ESP before `bcdboot`, which builds a fresh store from the template. Settings the user changed in the source store are not carried over (LIMITS). |
 
 ## 5. Ownership
 

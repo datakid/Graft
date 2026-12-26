@@ -22,6 +22,12 @@ use windows_sys::Win32::Foundation::ERROR_INVALID_NAME;
 const BOOT_MANAGER: &str = r"EFI\Microsoft\Boot\bootmgfw.efi";
 const BOOT_STORE: &str = r"EFI\Microsoft\Boot\BCD";
 const FALLBACK_LOADER: &str = r"EFI\Boot\bootx64.efi";
+const COPIED_STORE_FILES: [&str; 4] = [
+    BOOT_STORE,
+    r"EFI\Microsoft\Boot\BCD.LOG",
+    r"EFI\Microsoft\Boot\BCD.LOG1",
+    r"EFI\Microsoft\Boot\BCD.LOG2",
+];
 const OUTPUT_TAIL_BYTES: usize = 600;
 const VOLUME_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const VOLUME_ARRIVAL_PAUSE: Duration = Duration::from_millis(500);
@@ -187,6 +193,20 @@ impl WinBootWriter {
 }
 
 impl WinBootWriter {
+    fn discard_copied_store(&self) -> Result<(), BootError> {
+        for relative in COPIED_STORE_FILES {
+            let path = self.esp_file(relative).map_err(BootError::Install)?;
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(BootError::Install(format!("{}: {error}", path.display())))
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn run_bcdboot(&self) -> Result<(), BootError> {
         let (esp_root, windows_root) = self.roots().map_err(BootError::Install)?;
         let arguments = bcdboot_arguments(windows_root, esp_root).ok_or_else(|| {
@@ -326,6 +346,7 @@ impl BootWriter for WinBootWriter {
         let before = self.source_content()?;
         let outcome = self
             .mount_destination(plan)
+            .and_then(|()| self.discard_copied_store())
             .and_then(|()| self.run_bcdboot());
         match outcome {
             Ok(()) => self.source_before = Some(before),
