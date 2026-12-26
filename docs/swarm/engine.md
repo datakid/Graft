@@ -328,3 +328,31 @@ NOTE: lead: R91 gives S3, it has been DONE since `engine/s3-fault-matrix`; `Mock
 NOTE: lead: I began E33 before R91 reached me, that branch is not pushed and is dropped
 NOTE: lead: seen on `lead/e33` 5b46509 ahead of E34, not tested: `after_resume_preflight` calls `open_devices` when preflight returns `Complete`; `graft` does not reach it because `resume()` calls `completed_resume` first
 READY: engine/queue-note
+
+## E34: attack on E33 and E32
+
+REQUEST: lead: graft-engine/src/runner.rs:1353 a resume whose destination table differs from plan.json is refused only after graft-cli/src/windows.rs has taken the snapshot (258), locked the destination volumes (262) and opened it for writing (263), and lib.rs has taken the run lock (1142); nothing is written, D-54 (a) does not list this refusal, the comparison only reads so it could be settled first
+NOTE: D-54 (b) a destination serial mismatch is likewise found at windows.rs:263, after the snapshot and the volume locks, nothing is written
+NOTE: windows.rs is not compiled here, so no test or mutation of mine covers its wiring of after_resume_preflight, Named and RestoreOnDrop, the 11 mutants in that file all survive for that reason
+NOTE: E32 is tested with an injected clock, I did not run a real migration to read the durations
+NOTE: no other path found that writes, locks or snapshots before a D-54 (a) refusal
+
+DONE: E34, cargo-mutants on the E33 and E32 source diff at 415cac3: 44 mutants, 21 caught, 9 unviable, 14 missed (11 in windows.rs, 3 in lib.rs); two fixes or parts of fixes had no test, both closed by u_cli_resume_refusals_come_before_the_run_lock_is_taken and u_cli_a_named_disk_passes_reads_writes_and_flushes_to_the_disk_it_wraps
+
+| hand mutation | result |
+| --- | --- |
+| resume_cancellable takes the run lock before the preflight | survived, now killed |
+| Named read_at, write_at, flush do nothing (cargo-mutants) | survived, now killed |
+| preflight without the destroy phrase check | killed |
+| preflight without the run lock inspection | killed |
+| preflight without R17 | killed |
+| preflight without the warnings check | killed |
+| preflight without resume_admit | killed |
+| Named accepts any serial | killed |
+| Named stand-in accepts a non-blank serial | killed |
+| content check holds with nothing re-hashed | killed |
+| source model not compared | killed |
+| copy duration left at zero | killed |
+| verify duration left at zero | killed |
+
+READY: engine/e34-attack
