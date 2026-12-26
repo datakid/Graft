@@ -906,6 +906,7 @@ dependencies = [
  "graft-cli",
  "graft-core",
  "graft-engine",
+ "graft-winf",
  "wgpu",
 ]
 

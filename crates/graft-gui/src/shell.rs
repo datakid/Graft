@@ -1,10 +1,12 @@
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui;
+use graft_cli::Stop;
 
 use crate::session::Session;
-use crate::state::{App, Screen};
+use crate::state::{App, Choice, Screen, Survey};
 use crate::view::{self, Action};
 use crate::worker::Worker;
 
@@ -12,16 +14,18 @@ pub struct Shell {
     session: Arc<dyn Session>,
     app: App,
     worker: Option<Worker>,
+    survey: Option<Receiver<Result<Survey, Stop>>>,
 }
 
 impl Shell {
-    pub fn new(session: Arc<dyn Session>) -> Result<Shell, String> {
-        let app = App::new(session.survey()?);
-        Ok(Shell {
+    pub fn new(session: Arc<dyn Session>) -> Shell {
+        let app = App::new(session.is_simulation(), session.disks());
+        Shell {
             session,
             app,
             worker: None,
-        })
+            survey: None,
+        }
     }
 
     pub fn app(&mut self) -> &mut App {
@@ -30,7 +34,11 @@ impl Shell {
 
     pub fn act(&mut self, action: Action, ctx: &egui::Context) {
         match action {
-            Action::Next => self.app.next(),
+            Action::Next => {
+                if let Some(choice) = self.app.advance() {
+                    self.start_survey(choice, ctx);
+                }
+            }
             Action::Back => self.app.back(),
             Action::Start => {
                 if let Some(confirmation) = self.app.start() {
@@ -47,6 +55,33 @@ impl Shell {
         }
     }
 
+    fn start_survey(&mut self, choice: Choice, ctx: &egui::Context) {
+        let (sender, receiver) = channel();
+        let session = self.session.clone();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            if sender.send(session.survey(&choice)).is_ok() {
+                ctx.request_repaint();
+            }
+        });
+        self.survey = Some(receiver);
+    }
+
+    fn poll_survey(&mut self) {
+        let Some(receiver) = &self.survey else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                Err(Stop::aborted("the checks stopped without a result"))
+            }
+        };
+        self.survey = None;
+        self.app.surveyed(result);
+    }
+
     fn cancel(&mut self) {
         self.app.request_cancel();
         if let Some(worker) = &self.worker {
@@ -55,6 +90,7 @@ impl Shell {
     }
 
     pub fn poll(&mut self) {
+        self.poll_survey();
         let Some(worker) = &self.worker else {
             return;
         };
@@ -76,7 +112,7 @@ impl Shell {
             self.act(action, ctx);
             ctx.request_repaint();
         }
-        if self.app.screen() == Screen::Progress {
+        if self.app.screen() == Screen::Progress || self.app.is_surveying() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

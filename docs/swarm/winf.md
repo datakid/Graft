@@ -270,3 +270,8 @@ NOTE: `winf-live` on main 7155b64 (run 51811350602) failed in `w_leak_04`: `Writ
 NOTE: winf/vss-writer-retry makes a new snapshot set for that one code, 10 s apart, three attempts inside the caller timeout, then refuses as before. The decision is `retries_writer`, tested on Linux; the loop itself has no test, a failing writer cannot be produced on demand.
 REQUEST: lead: merge it, or say the first retryable failure should refuse. Separately, WINF-CONTRACT §4 and FR-S-05 refuse for the NTFS writer only, the code refuses for any failed writer. Which is meant?
 READY: winf/vss-writer-retry f7ad2fa run 51851824782, all green; contains winf/w20-frame-time
+DONE: W20
+NOTE: W20: on Windows the window is a `Session` over `graft_cli`; the source disk is never offered, nothing is preselected, a real run needs a records folder. `SimulatedSession` now goes through `preflight` and `transfer`; its pretend source has no drive letter, or R17 refuses it on Windows.
+NOTE: whole window run on windows-2022 (branch probe/gui-real, run 51859189818): `Shell` + `MachineSession`, VHD to VHD, PASS 238/238, payload equal. Only the probe reads a virtual disk as the source; nothing of it is on this branch. No run has seen a real PC.
+REQUEST: lead: nothing sets `copy_millis` or `verify_millis`, every verdict report says 0 ms.
+READY: winf/w20-real-session 75eeaa4 run 51903543255, all green

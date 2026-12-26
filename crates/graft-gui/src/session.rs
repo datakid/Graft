@@ -1,27 +1,44 @@
 use std::path::PathBuf;
 
-use graft_cli::{
-    decide, destination_for, plan_for, platform, record_accepted_warnings, seed_from, source_for,
-    warnings_accepted, Options, RUN_LOCK,
-};
-use graft_core::layout::LayoutPlan;
+use graft_cli::{demo_source, destination_for, preflight, transfer, Machine, Options, Stop};
+use graft_core::facts::{DiskFacts, SourceFacts};
 use graft_engine::device::CancelToken;
-use graft_engine::evidence::{run_id_at, Evidence};
 use graft_engine::mock::MockDevice;
-use graft_engine::runner::{write_full_environment, RunConfig};
 use graft_engine::Progress;
 
-use crate::state::{Confirmation, Finished, Survey};
+use crate::request::{listing, new_seed, run_options, settle, survey_from};
+use crate::state::{Choice, Confirmation, Finished, Listing, Survey};
 
 pub trait Session: Send + Sync {
-    fn survey(&self) -> Result<Survey, String>;
+    fn is_simulation(&self) -> bool;
+
+    fn disks(&self) -> Result<Listing, Stop>;
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop>;
 
     fn run(
         &self,
         confirmation: &Confirmation,
         cancel: &CancelToken,
         progress: &Progress,
-    ) -> Result<Finished, String>;
+    ) -> Result<Finished, Stop>;
+
+    fn cancel_token(&self) -> CancelToken {
+        CancelToken::new()
+    }
+}
+
+#[cfg(windows)]
+pub fn default_session() -> Result<std::sync::Arc<dyn Session>, Stop> {
+    Ok(std::sync::Arc::new(
+        crate::machine::MachineSession::default(),
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn default_session() -> Result<std::sync::Arc<dyn Session>, Stop> {
+    let evidence = std::env::temp_dir().join("graft-gui-simulation");
+    Ok(std::sync::Arc::new(SimulatedSession::new(evidence)))
 }
 
 #[derive(Debug, Clone)]
@@ -34,9 +51,9 @@ impl SimulatedSession {
         SimulatedSession { evidence_root }
     }
 
-    fn options() -> Options {
-        Options {
-            command: "run".to_string(),
+    fn facts() -> (SourceFacts, DiskFacts) {
+        let demo = Options {
+            command: "plan".to_string(),
             source: None,
             destination: None,
             confirm_serial: None,
@@ -45,38 +62,40 @@ impl SimulatedSession {
             journal: None,
             seed: None,
             accept_warnings: None,
+        };
+        let mut source = demo_source();
+        for volume in &mut source.disk.volumes {
+            volume.mount_point = None;
         }
-    }
-
-    fn plan() -> Result<LayoutPlan, String> {
-        plan_for(&SimulatedSession::options())
+        (source, destination_for(&demo))
     }
 }
 
 impl Session for SimulatedSession {
-    fn survey(&self) -> Result<Survey, String> {
-        let options = SimulatedSession::options();
-        let source = source_for(&options);
-        let destination = destination_for(&options);
-        let plan = SimulatedSession::plan()?;
-        let decision = decide(&options);
-        let mut source_text = format!("{}\n", source.disk.describe());
-        for partition in &source.partitions {
-            source_text.push_str(&format!(
-                "partition {}  {}  {}\n",
-                partition.index,
-                partition.kind.as_str(),
-                partition.name
-            ));
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        let (source, destination) = SimulatedSession::facts();
+        Ok(listing(&source, &[source.disk.clone(), destination]))
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        let (source, destination) = SimulatedSession::facts();
+        if choice.destination != destination.index {
+            return Err(Stop::refused(format!(
+                "refused: there is no disk {}",
+                choice.destination
+            )));
         }
-        Ok(Survey {
-            source: source_text,
-            destination: format!("{}\n", destination.describe()),
-            destination_serial: destination.serial.clone(),
-            plan: plan.render_text(),
-            findings: decision.findings,
-            allowed: decision.allowed,
-        })
+        Ok(survey_from(
+            None,
+            choice,
+            new_seed()?,
+            &source,
+            &destination,
+        ))
     }
 
     fn run(
@@ -84,21 +103,12 @@ impl Session for SimulatedSession {
         confirmation: &Confirmation,
         cancel: &CancelToken,
         progress: &Progress,
-    ) -> Result<Finished, String> {
-        let options = SimulatedSession::options();
-        let source_facts = source_for(&options);
-        let destination_facts = destination_for(&options);
-        let plan = SimulatedSession::plan()?;
-        let decision = decide(&options);
-        if !decision.allowed {
-            return Err("refused: the checks do not allow this run".to_string());
-        }
-        warnings_accepted(
-            &decision,
-            confirmation.accepted_warnings.as_deref(),
-            &destination_facts.serial,
-        )
-        .map_err(|message| format!("refused: {message}"))?;
+    ) -> Result<Finished, Stop> {
+        let (source_facts, destination_facts) = SimulatedSession::facts();
+        let mut options = run_options(None, confirmation);
+        options.evidence = Some(self.evidence_root.display().to_string());
+        let checked = preflight(&options, &source_facts, &destination_facts)?;
+        let plan = &checked.plan;
         let sector = plan.sector_size;
         let mut source = MockDevice::new(
             "source",
@@ -113,62 +123,24 @@ impl Session for SimulatedSession {
             sector,
         );
         source.fill(0x9A);
-        std::fs::create_dir_all(&self.evidence_root)
-            .map_err(|error| format!("evidence directory unusable: {error}"))?;
-        let _run_lock = platform::acquire_run_lock(&self.evidence_root.join(RUN_LOCK))
-            .map_err(|error| error.to_string())?;
-        let started = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs());
-        let store =
-            Evidence::create_new(&self.evidence_root, &run_id_at(started, std::process::id()))
-                .map_err(|error| format!("evidence directory unusable: {error}"))?;
-        record_accepted_warnings(
-            &store,
-            &decision,
-            confirmation
-                .accepted_warnings
-                .as_deref()
-                .unwrap_or_default(),
-        )
-        .map_err(|error| format!("warnings not recorded: {error}"))?;
-        let config = RunConfig {
-            run_id: store.run_id().to_string(),
-            typed_serial: confirmation.serial.clone(),
-            confirm_destroy: confirmation.destroy.clone(),
-            chunk_bytes: graft_engine::CHUNK_BYTES,
-            seed: seed_from(&options.seed),
-            evidence_dir: Some(self.evidence_root.clone()),
-            failpoint: None,
-            windows_build: source_facts.windows_build,
-            destination_model: destination_facts.model.clone(),
-            progress: progress.clone(),
-        };
-        let report = graft_engine::run(
-            &plan,
-            &mut source,
-            &mut destination,
-            &config,
-            Some(cancel),
-            Some(&store),
+        let done = transfer(
+            &options,
+            &checked,
+            &mut Machine {
+                source_facts: source_facts.clone(),
+                destination_facts: destination_facts.clone(),
+                source: &mut source,
+                destination: &mut destination,
+            },
+            cancel,
+            progress,
             None,
-        )
-        .map_err(|error| error.to_string())?;
-        write_full_environment(
-            &store,
+        )?;
+        settle(
+            done,
             &source_facts.disk,
             &destination_facts,
-            config.windows_build,
-            report.verdict,
+            source_facts.windows_build,
         )
-        .map_err(|error| format!("environment.txt not written: {error}"))?;
-        Ok(Finished {
-            verdict: report.verdict,
-            segments_total: report.outcome.segments_total,
-            segments_verified: report.outcome.segments_verified,
-            mismatches: report.outcome.mismatches.len(),
-            report: report.outcome.render_text(),
-            evidence: report.evidence_root,
-        })
     }
 }

@@ -1,7 +1,8 @@
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
-use std::thread;
+use std::thread::{self, JoinHandle};
 
+use graft_cli::Stop;
 use graft_engine::device::CancelToken;
 use graft_engine::{Progress, ProgressSnapshot};
 
@@ -11,7 +12,8 @@ use crate::state::{Confirmation, Finished};
 pub struct Worker {
     cancel: CancelToken,
     progress: Progress,
-    receiver: Receiver<Result<Finished, String>>,
+    receiver: Receiver<Result<Finished, Stop>>,
+    thread: Option<JoinHandle<()>>,
 }
 
 impl Worker {
@@ -20,12 +22,12 @@ impl Worker {
         confirmation: Confirmation,
         wake: impl FnOnce() + Send + 'static,
     ) -> Worker {
-        let cancel = CancelToken::new();
+        let cancel = session.cancel_token();
         let token = cancel.clone();
         let progress = Progress::default();
         let published = progress.clone();
         let (sender, receiver) = channel();
-        thread::spawn(move || {
+        let thread = thread::spawn(move || {
             let result = session.run(&confirmation, &token, &published);
             if sender.send(result).is_ok() {
                 wake();
@@ -35,6 +37,7 @@ impl Worker {
             cancel,
             progress,
             receiver,
+            thread: Some(thread),
         }
     }
 
@@ -46,13 +49,22 @@ impl Worker {
         self.progress.read()
     }
 
-    pub fn poll(&self) -> Option<Result<Finished, String>> {
+    pub fn poll(&self) -> Option<Result<Finished, Stop>> {
         match self.receiver.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => {
-                Some(Err("the run stopped without a result".to_string()))
+                Some(Err(Stop::aborted("the run stopped without a result")))
             }
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            self.cancel.cancel();
+            let _ = thread.join();
         }
     }
 }

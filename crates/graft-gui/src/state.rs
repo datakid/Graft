@@ -1,3 +1,4 @@
+use graft_cli::{Stop, EXIT_REFUSED};
 use graft_core::journal::Phase;
 use graft_core::policy::Finding;
 use graft_core::verdict::Verdict;
@@ -39,8 +40,27 @@ impl Screen {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Survey {
+pub struct Candidate {
+    pub index: u32,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
     pub source: String,
+    pub disks: Vec<Candidate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub destination: u32,
+    pub evidence: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Survey {
+    pub choice: Choice,
+    pub seed: String,
     pub destination: String,
     pub destination_serial: String,
     pub plan: String,
@@ -50,6 +70,8 @@ pub struct Survey {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirmation {
+    pub choice: Choice,
+    pub seed: String,
     pub serial: String,
     pub destroy: String,
     pub accepted_warnings: Option<String>,
@@ -77,20 +99,42 @@ impl Finished {
 #[derive(Debug, Clone)]
 pub struct App {
     screen: Screen,
-    survey: Survey,
+    simulation: bool,
+    listing: Listing,
+    chosen: Option<u32>,
+    pub evidence_folder: String,
+    surveying: bool,
+    problem: Option<String>,
+    survey: Option<Survey>,
     pub typed_serial: String,
     pub typed_destroy: String,
     pub typed_warnings: String,
     cancel_requested: bool,
     progress: Option<ProgressSnapshot>,
-    result: Option<Result<Finished, String>>,
+    result: Option<Result<Finished, Stop>>,
 }
 
 impl App {
-    pub fn new(survey: Survey) -> App {
+    pub fn new(simulation: bool, disks: Result<Listing, Stop>) -> App {
+        let (listing, problem) = match disks {
+            Ok(listing) => (listing, None),
+            Err(stop) => (
+                Listing {
+                    source: String::new(),
+                    disks: Vec::new(),
+                },
+                Some(stop.message),
+            ),
+        };
         App {
             screen: Screen::Source,
-            survey,
+            simulation,
+            listing,
+            chosen: None,
+            evidence_folder: String::new(),
+            surveying: false,
+            problem,
+            survey: None,
             typed_serial: String::new(),
             typed_destroy: String::new(),
             typed_warnings: String::new(),
@@ -104,43 +148,116 @@ impl App {
         self.screen
     }
 
-    pub fn survey(&self) -> &Survey {
-        &self.survey
+    pub fn is_simulation(&self) -> bool {
+        self.simulation
+    }
+
+    pub fn listing(&self) -> &Listing {
+        &self.listing
+    }
+
+    pub fn survey(&self) -> Option<&Survey> {
+        self.survey.as_ref()
+    }
+
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    pub fn is_surveying(&self) -> bool {
+        self.surveying
+    }
+
+    pub fn chosen(&self) -> Option<u32> {
+        self.chosen
+    }
+
+    pub fn choose(&mut self, destination: u32) {
+        let listed = self
+            .listing
+            .disks
+            .iter()
+            .any(|disk| disk.index == destination);
+        if self.screen == Screen::Destination && !self.surveying && listed {
+            self.chosen = Some(destination);
+            self.problem = None;
+        }
+    }
+
+    pub fn choice(&self) -> Option<Choice> {
+        let destination = self.chosen?;
+        let evidence = if self.simulation {
+            None
+        } else {
+            let folder = self.evidence_folder.trim();
+            if !std::path::Path::new(folder).is_absolute() {
+                return None;
+            }
+            Some(folder.to_string())
+        };
+        Some(Choice {
+            destination,
+            evidence,
+        })
     }
 
     pub fn has_warnings(&self) -> bool {
-        self.survey
-            .findings
-            .iter()
-            .any(|finding| finding.severity == graft_core::policy::Severity::Warning)
+        self.survey.as_ref().is_some_and(|survey| {
+            survey
+                .findings
+                .iter()
+                .any(|finding| finding.severity == graft_core::policy::Severity::Warning)
+        })
     }
 
     pub fn can_next(&self) -> bool {
         match self.screen {
-            Screen::Source | Screen::Destination | Screen::Plan => true,
-            Screen::Refusals => self.survey.allowed,
+            Screen::Source => !self.listing.disks.is_empty(),
+            Screen::Destination => !self.surveying && self.choice().is_some(),
+            Screen::Plan => true,
+            Screen::Refusals => self.survey.as_ref().is_some_and(|survey| survey.allowed),
             Screen::Confirmation | Screen::Progress | Screen::Verdict => false,
         }
     }
 
-    pub fn next(&mut self) {
+    pub fn advance(&mut self) -> Option<Choice> {
         if !self.can_next() {
-            return;
+            return None;
         }
         self.screen = match self.screen {
             Screen::Source => Screen::Destination,
-            Screen::Destination => Screen::Plan,
+            Screen::Destination => {
+                self.surveying = true;
+                self.problem = None;
+                return self.choice();
+            }
             Screen::Plan => Screen::Refusals,
             Screen::Refusals => Screen::Confirmation,
             other => other,
         };
+        None
+    }
+
+    pub fn surveyed(&mut self, result: Result<Survey, Stop>) {
+        if !self.surveying {
+            return;
+        }
+        self.surveying = false;
+        match result {
+            Ok(survey) => {
+                self.survey = Some(survey);
+                self.screen = Screen::Plan;
+            }
+            Err(stop) => self.problem = Some(stop.message),
+        }
     }
 
     pub fn can_back(&self) -> bool {
-        matches!(
-            self.screen,
-            Screen::Destination | Screen::Plan | Screen::Refusals | Screen::Confirmation
-        )
+        !self.surveying
+            && matches!(
+                self.screen,
+                Screen::Destination | Screen::Plan | Screen::Refusals | Screen::Confirmation
+            )
     }
 
     pub fn back(&mut self) {
@@ -154,7 +271,10 @@ impl App {
         }
         self.screen = match self.screen {
             Screen::Destination => Screen::Source,
-            Screen::Plan => Screen::Destination,
+            Screen::Plan => {
+                self.survey = None;
+                Screen::Destination
+            }
             Screen::Refusals => Screen::Plan,
             Screen::Confirmation => Screen::Refusals,
             other => other,
@@ -162,8 +282,9 @@ impl App {
     }
 
     pub fn confirmation(&self) -> Option<Confirmation> {
-        let serial = self.survey.destination_serial.as_str();
-        if self.screen != Screen::Confirmation || !self.survey.allowed || serial.trim().is_empty() {
+        let survey = self.survey.as_ref()?;
+        let serial = survey.destination_serial.as_str();
+        if self.screen != Screen::Confirmation || !survey.allowed || serial.trim().is_empty() {
             return None;
         }
         if self.typed_serial != serial || self.typed_destroy != format!("ERASE {serial}") {
@@ -178,6 +299,8 @@ impl App {
             None
         };
         Some(Confirmation {
+            choice: survey.choice.clone(),
+            seed: survey.seed.clone(),
             serial: self.typed_serial.clone(),
             destroy: self.typed_destroy.clone(),
             accepted_warnings,
@@ -237,14 +360,14 @@ impl App {
         }
     }
 
-    pub fn finish(&mut self, result: Result<Finished, String>) {
+    pub fn finish(&mut self, result: Result<Finished, Stop>) {
         if self.screen == Screen::Progress {
             self.result = Some(result);
             self.screen = Screen::Verdict;
         }
     }
 
-    pub fn result(&self) -> Option<&Result<Finished, String>> {
+    pub fn result(&self) -> Option<&Result<Finished, Stop>> {
         self.result.as_ref()
     }
 
@@ -262,6 +385,7 @@ impl App {
                 Verdict::Refused => "REFUSED: the run was not allowed",
                 Verdict::Incomplete => "INCOMPLETE: not proven, keep the source disk",
             },
+            Err(stop) if stop.code == EXIT_REFUSED => "REFUSED: the run was not allowed",
             Err(_) => "STOPPED: the run ended with an error",
         };
         Some(text)

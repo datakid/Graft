@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Shape};
+use graft_cli::Stop;
 use graft_engine::device::CancelToken;
 use graft_engine::Progress;
 use graft_gui::fonts::system_fonts;
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::shell::Shell;
-use graft_gui::state::{Confirmation, Finished, Screen, Survey};
-use graft_gui::view::{Action, SIMULATION_BANNER};
+use graft_gui::state::{Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
+use graft_gui::view::{Action, EVIDENCE_LABEL, REAL_DISKS_BANNER, SIMULATION_BANNER};
 
 fn context() -> egui::Context {
     let ctx = egui::Context::default();
@@ -64,7 +65,25 @@ fn shell(name: &str) -> (Shell, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("graft-gui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let session = Arc::new(SimulatedSession::new(root.clone()));
-    (Shell::new(session).expect("shell"), root)
+    (Shell::new(session), root)
+}
+
+fn settle_survey(shell: &mut Shell) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shell.app().is_surveying() {
+        assert!(Instant::now() < deadline, "the checks never finished");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+}
+
+fn forward(shell: &mut Shell, ctx: &egui::Context) {
+    if shell.app().screen() == Screen::Destination {
+        let first = shell.app().listing().disks[0].index;
+        shell.app().choose(first);
+    }
+    shell.act(Action::Next, ctx);
+    settle_survey(shell);
 }
 
 #[test]
@@ -84,7 +103,7 @@ fn m_gui_01_each_screen_is_drawn_in_order_and_says_it_is_a_simulation() {
         assert!(contains(&texts, heading), "{heading}: {texts:?}");
         assert!(contains(&texts, SIMULATION_BANNER));
         assert!(!contains(&texts, "PASS"));
-        shell.act(Action::Next, &ctx);
+        forward(&mut shell, &ctx);
     }
     assert_eq!(shell.app().screen(), Screen::Confirmation);
     let _ = std::fs::remove_dir_all(root);
@@ -95,9 +114,14 @@ fn m_gui_03_the_drawn_result_of_a_simulated_run_is_not_shown_as_success() {
     let ctx = context();
     let (mut shell, root) = shell("view-run");
     for _ in 0..4 {
-        shell.act(Action::Next, &ctx);
+        forward(&mut shell, &ctx);
     }
-    let serial = shell.app().survey().destination_serial.clone();
+    let serial = shell
+        .app()
+        .survey()
+        .expect("survey")
+        .destination_serial
+        .clone();
     shell.app().typed_serial = serial.clone();
     shell.app().typed_destroy = format!("ERASE {serial}");
     shell.app().typed_warnings = serial;
@@ -122,27 +146,58 @@ fn m_gui_03_the_drawn_result_of_a_simulated_run_is_not_shown_as_success() {
 
 struct Held {
     release: Mutex<Receiver<()>>,
+    simulation: bool,
+}
+
+fn held_survey(choice: &Choice) -> Survey {
+    Survey {
+        choice: choice.clone(),
+        seed: "seed".to_string(),
+        destination: "destination".to_string(),
+        destination_serial: "DST-1".to_string(),
+        plan: "plan".to_string(),
+        findings: Vec::new(),
+        allowed: true,
+    }
+}
+
+fn held_listing() -> Listing {
+    Listing {
+        source: "source".to_string(),
+        disks: vec![Candidate {
+            index: 1,
+            text: "disk one".to_string(),
+        }],
+    }
 }
 
 impl Session for Held {
-    fn survey(&self) -> Result<Survey, String> {
-        Ok(Survey {
-            source: "source".to_string(),
-            destination: "destination".to_string(),
-            destination_serial: "DST-1".to_string(),
-            plan: "plan".to_string(),
-            findings: Vec::new(),
-            allowed: true,
-        })
+    fn is_simulation(&self) -> bool {
+        self.simulation
     }
 
-    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, String> {
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(held_listing())
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        if !self.simulation {
+            self.release
+                .lock()
+                .expect("lock")
+                .recv()
+                .map_err(|error| Stop::aborted(error.to_string()))?;
+        }
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
         self.release
             .lock()
             .expect("lock")
             .recv()
-            .map_err(|error| error.to_string())?;
-        Err("released".to_string())
+            .map_err(|error| Stop::aborted(error.to_string()))?;
+        Err(Stop::aborted("released"))
     }
 }
 
@@ -152,10 +207,11 @@ fn w19_closing_the_window_during_a_run_cancels_and_keeps_it_open() {
     let (release, held) = channel();
     let session = Arc::new(Held {
         release: Mutex::new(held),
+        simulation: true,
     });
-    let mut shell = Shell::new(session).expect("shell");
+    let mut shell = Shell::new(session);
     for _ in 0..4 {
-        shell.act(Action::Next, &ctx);
+        forward(&mut shell, &ctx);
     }
     shell.app().typed_serial = "DST-1".to_string();
     shell.app().typed_destroy = "ERASE DST-1".to_string();
@@ -179,4 +235,32 @@ fn w19_closing_the_window_during_a_run_cancels_and_keeps_it_open() {
     assert!(contains(&texts, "Cancel requested"), "{texts:?}");
     assert!(!contains(&texts, "PASS"));
     release.send(()).expect("release");
+}
+
+#[test]
+fn m_gui_02_the_real_disk_screen_says_so_and_checks_off_the_window_thread() {
+    let ctx = context();
+    let (release, held) = channel();
+    let session = Arc::new(Held {
+        release: Mutex::new(held),
+        simulation: false,
+    });
+    let mut shell = Shell::new(session);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, REAL_DISKS_BANNER), "{texts:?}");
+    assert!(!contains(&texts, SIMULATION_BANNER));
+    shell.act(Action::Next, &ctx);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "disk one"), "{texts:?}");
+    assert!(contains(&texts, EVIDENCE_LABEL), "{texts:?}");
+    shell.app().choose(1);
+    shell.app().evidence_folder = std::env::temp_dir().display().to_string();
+    shell.act(Action::Next, &ctx);
+    assert!(shell.app().is_surveying());
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Reading the disks"), "{texts:?}");
+    assert_eq!(shell.app().screen(), Screen::Destination);
+    release.send(()).expect("release");
+    settle_survey(&mut shell);
+    assert_eq!(shell.app().screen(), Screen::Plan);
 }
