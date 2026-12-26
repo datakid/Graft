@@ -6132,7 +6132,7 @@ fn u_verify_reads_a_record_longer_than_one_chunk() {
 fn u_res_resume_refuses_another_source_disk() {
     use graft_core::journal::Phase;
     use graft_engine::runner::{resume_admit, Boundary};
-    let stopped = stopped_at("res-source", Phase::Copy, Boundary::Enter);
+    let stopped = stopped_at("res-identity", Phase::Copy, Boundary::Enter);
     let facts = source_facts();
     let info = stopped.destination.info().clone();
     let model = source_disk().model;
