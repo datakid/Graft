@@ -6037,3 +6037,85 @@ fn u_evid_dot_dot_is_resolved_before_the_disk_check() {
     assert!(on("E:\\", "E:\\..\\evidence"));
     assert!(on("E:\\", "E:\\a\\..\\..\\evidence"));
 }
+
+fn plan_with(
+    plan: &LayoutPlan,
+    kind: PartitionKind,
+    change: impl Fn(&mut graft_core::layout::TargetPartition),
+) -> LayoutPlan {
+    let mut altered = plan.clone();
+    altered
+        .partitions
+        .iter_mut()
+        .filter(|partition| partition.kind == kind)
+        .for_each(change);
+    altered
+}
+
+#[test]
+fn u_boot_windows_entry_must_match_the_plan_exactly() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let altered = [
+        plan_with(&plan, PartitionKind::Windows, |p| p.first_lba += 1),
+        plan_with(&plan, PartitionKind::Windows, |p| p.last_lba -= 1),
+        plan_with(&plan, PartitionKind::Windows, |p| {
+            p.new_unique_guid = plan.disk_guid
+        }),
+    ];
+    for wrong in &altered {
+        let checks = check_boot_configuration(&mut destination, wrong).unwrap();
+        assert_eq!(
+            checks[1],
+            (
+                BootCheck::Failed,
+                "destination Windows partition absent from destination table".to_string()
+            )
+        );
+    }
+}
+
+#[test]
+fn u_esp_a_read_that_ends_at_the_partition_end_is_allowed() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let mut loader = |sectors: u64| {
+        let shorter = plan_with(&plan, PartitionKind::Esp, |p| {
+            p.last_lba = p.first_lba + sectors - 1
+        });
+        check_boot_configuration(&mut destination, &shorter).unwrap()[0].0
+    };
+    assert_eq!(loader(6), BootCheck::BootLoaderPresent);
+    assert_eq!(loader(5), BootCheck::Unverified);
+}
+
+#[test]
+fn u_verify_reads_a_record_longer_than_one_chunk() {
+    let (_source, mut destination, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    let offset = windows.first_lba * 512;
+    let mut data = vec![0x11u8; 4 * 1024 * 1024 + 512];
+    data[4 * 1024 * 1024..].fill(0xAB);
+    writer.write(&mut destination, offset, &data).unwrap();
+    let record = graft_core::manifest::SegmentRecord {
+        partition: windows.source_index,
+        offset,
+        len: data.len() as u64,
+        digest: graft_core::manifest::digest_bytes(&data),
+        verified: false,
+    };
+    let report = graft_engine::runner::verify_records(
+        &mut writer,
+        &mut destination,
+        &[record],
+        None,
+        &graft_engine::Progress::default(),
+    )
+    .unwrap();
+    assert_eq!(report.total_segments(), 1);
+    assert!(report.is_clean(), "{}", report.render_text());
+}
