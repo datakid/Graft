@@ -1,0 +1,12 @@
+name: probe
+on:
+  push:
+    branches: ["probe/bcd-raw"]
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./probe/bcd.ps1
