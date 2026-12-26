@@ -16,7 +16,8 @@ impl BcdEntry {
     }
 
     pub fn is_windows_loader(&self) -> bool {
-        self.value("osdevice").is_some()
+        self.value("osdevice")
+            .is_some_and(|device| !device.starts_with("ramdisk="))
     }
 }
 

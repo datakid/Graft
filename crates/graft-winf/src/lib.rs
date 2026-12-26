@@ -38,6 +38,7 @@ pub mod transfer;
 #[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
+pub mod winre;
 
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
