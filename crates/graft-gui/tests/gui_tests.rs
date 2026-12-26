@@ -676,3 +676,16 @@ fn u_gui_the_real_session_lists_this_machine_without_its_own_disk() {
 fn u_gui_no_release_build_reads_a_virtual_disk_as_the_machine() {
     assert!(!include_str!("../Cargo.toml").contains("live-vhd"));
 }
+
+#[test]
+fn u_gui_the_practice_disks_own_no_drive_letter_of_this_computer() {
+    let session = SimulatedSession::new(std::env::temp_dir());
+    let destination = session.disks().expect("disks").disks[0].index;
+    let survey = session
+        .survey(&Choice {
+            destination,
+            evidence: Some("C:\\Users\\practice".to_string()),
+        })
+        .expect("survey");
+    assert!(survey.allowed, "{:?}", survey.findings);
+}
