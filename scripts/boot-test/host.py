@@ -198,13 +198,15 @@ def main():
             nvme(work, "src", "GRAFTSRC", boot=1) + nvme(work, "dst", "GRAFTDST") + evidence_disk(work),
             60,
         )
-        require("GRAFT-MIGRATED run=0 verify=0" in migrate, "the migration did not pass")
+        require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
+        passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
 
         boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)
         require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
         require(f"GRAFT-BOOT size={DESTINATION_BYTES} " in boot, "Windows did not run from the destination")
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
         say("::notice::the copy booted alone and its files match")
+        require(passed, "the copy booted, the migration did not report PASS")
     finally:
         files = out / "evidence"
         files.mkdir(exist_ok=True)

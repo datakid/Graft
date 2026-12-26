@@ -47,11 +47,22 @@ jobs:
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
           sudo chmod 666 /dev/kvm
           df -h /
+      - uses: actions/cache/restore@v4
+        id: iso
+        with:
+          path: ${{ runner.temp }}/windows.iso
+          key: windows-11-enterprise-eval-2382600
       - name: download the Windows 11 Enterprise evaluation from Microsoft
+        if: steps.iso.outputs.cache-hit != 'true'
         run: |
           curl -sSL --fail --retry 3 -o "$RUNNER_TEMP/windows.iso" "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"
           echo "::notice::iso $(stat -c %s "$RUNNER_TEMP/windows.iso") bytes"
           test "$(stat -c %s "$RUNNER_TEMP/windows.iso")" -gt 4000000000
+      - uses: actions/cache/save@v4
+        if: steps.iso.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/windows.iso
+          key: windows-11-enterprise-eval-2382600
       - name: install, migrate, boot the copy
         run: python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
       - uses: actions/upload-artifact@v4
