@@ -27,7 +27,15 @@ pub struct RunConfig {
     pub failpoint: Option<Failpoint>,
     pub windows_build: u32,
     pub destination_model: String,
+    pub source_model: String,
     pub progress: Progress,
+    pub clock: fn() -> u64,
+}
+
+pub fn monotonic_millis() -> u64 {
+    static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let elapsed = STARTED.get_or_init(std::time::Instant::now).elapsed();
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 impl Default for RunConfig {
@@ -42,7 +50,9 @@ impl Default for RunConfig {
             failpoint: None,
             windows_build: 22631,
             destination_model: String::new(),
+            source_model: String::new(),
             progress: Progress::default(),
+            clock: monotonic_millis,
         }
     }
 }
@@ -678,6 +688,8 @@ pub struct EarlierRun {
 pub struct Resume<'a> {
     pub earlier: &'a EarlierRun,
     pub source_partitions: &'a [SourcePartition],
+    pub source_serial: &'a str,
+    pub source_model: &'a str,
 }
 
 #[derive(Clone, Copy)]
@@ -793,8 +805,13 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                 destination.info().sector_size,
                 config.destination_model
             ));
+            stage.note(format!(
+                "source serial={} model={}",
+                source.info().serial,
+                config.source_model
+            ));
             if let Work::Resumed(request) = work {
-                let admitted = admit(
+                let admitted = resume_admit(
                     request,
                     destination.info(),
                     &config.destination_model,
@@ -898,7 +915,8 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     manifest.record(record);
                     Ok(())
                 };
-                match copy_partition(
+                let started = (config.clock)();
+                let copied = copy_partition(
                     &mut writer,
                     destination,
                     source,
@@ -909,7 +927,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         cancel,
                     },
                     &mut completed,
-                ) {
+                );
+                outcome.copy_millis = (config.clock)().saturating_sub(started);
+                match copied {
                     Ok(()) => {
                         outcome.bytes_written = writer.bytes_written();
                         stage.close(format!("{} segments", manifest.records().len()))?;
@@ -936,12 +956,14 @@ fn execute<D: BlockDevice, S: BlockDevice>(
 
             {
                 let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
+                let started = (config.clock)();
                 let checked =
                     verify_records(&mut writer, destination, &records, cancel, &config.progress)
                         .and_then(|report| {
                             verify_table_regions(&mut writer, destination, plan)
                                 .map(|table| (report, table))
                         });
+                outcome.verify_millis = (config.clock)().saturating_sub(started);
                 match checked {
                     Ok((report, table_mismatches)) => {
                         outcome.segments_total = report.segments.len() as u64;
@@ -1195,6 +1217,31 @@ fn admit_destination(
     Ok(phase)
 }
 
+fn recorded_source(journal: &Journal) -> Option<(&str, &str)> {
+    journal
+        .entries()
+        .iter()
+        .filter(|entry| entry.phase == Phase::Preflight)
+        .find_map(|entry| entry.detail.strip_prefix("source serial="))?
+        .split_once(" model=")
+}
+
+fn compare_source_identity(journal: &Journal, serial: &str, model: &str) -> Result<(), GraftError> {
+    let (recorded_serial, recorded_model) = recorded_source(journal)
+        .ok_or_else(|| GraftError::JournalCorrupt("no source identity recorded".to_string()))?;
+    let flat = |text: &str| text.replace(['\r', '\n', '\t'], " ");
+    if !flat(serial)
+        .trim()
+        .eq_ignore_ascii_case(recorded_serial.trim())
+        || flat(model).trim() != recorded_model.trim()
+    {
+        return Err(GraftError::Refused(vec![format!(
+            "source disk is not the one the run read: expected {recorded_serial} model {recorded_model}, found {serial} model {model}"
+        )]));
+    }
+    Ok(())
+}
+
 fn compare_source(plan: &LayoutPlan, partitions: &[SourcePartition]) -> Result<(), GraftError> {
     let planned: BTreeSet<(u32, u64, u64)> = plan
         .partitions
@@ -1244,7 +1291,7 @@ fn check_manifest(
     }
 }
 
-fn admit(
+pub fn resume_admit(
     request: Resume<'_>,
     info: &DeviceInfo,
     model: &str,
@@ -1252,6 +1299,11 @@ fn admit(
 ) -> Result<Phase, GraftError> {
     let earlier = request.earlier;
     let phase = admit_destination(&earlier.journal, info, model)?;
+    compare_source_identity(
+        &earlier.journal,
+        request.source_serial,
+        request.source_model,
+    )?;
     compare_source(&earlier.plan, request.source_partitions)?;
     check_manifest(&earlier.plan, &earlier.manifest, chunk_bytes)?;
     Ok(phase)
@@ -1297,7 +1349,7 @@ pub fn resume_check<D: BlockDevice>(
     model: &str,
     chunk_bytes: u64,
 ) -> Result<Phase, GraftError> {
-    let phase = admit(request, destination.info(), model, chunk_bytes)?;
+    let phase = resume_admit(request, destination.info(), model, chunk_bytes)?;
     compare_destination(destination, &request.earlier.plan)?;
     Ok(phase)
 }
