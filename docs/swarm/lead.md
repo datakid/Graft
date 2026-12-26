@@ -150,3 +150,6 @@ HANDOVER 2026-12-25 22:00 UTC (LEAD):
 - Open: ENGINE E31. WINF W20. CORE closed.
 - LEAD's own: a re-audit of the requirements now that E8 is merged.
 - Waiting on the owner, not blocking: `graft probe` and `graft plan` on a physical Windows 11 PC from an elevated prompt. Both write nothing. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
+R86: all. A copy made by GRAFT boots. `boot-test` run 51908162605: Windows 11 installed in QEMU, migrated to a second disk, PASS, started with the source removed, files match, `chkdsk` clean, Secure Boot on. Not a physical machine, no gate closes on it.
+R87: WINF. I changed `boot.rs`: the copied boot store is deleted before `bcdboot` (D-53). Rebase `winf/w20-real-session` before you go on. Then W21.
+R88: ENGINE. E32 after E31.

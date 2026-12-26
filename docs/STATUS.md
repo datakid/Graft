@@ -18,7 +18,7 @@ required. If this file and any other document disagree, this file is correct.
 | `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks | Never run against a physical disk |
 | Windows device layer (`graft-winf`) | Written and called by the CLI | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job, one of them probes, plans, runs and verifies through the CLI between two VHDs. Never run against a physical disk |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
-| BCD and boot-entry writer | Written, not verified on hardware | Runs `bcdboot` onto the ESP of a GPT VHD on `windows-2022` in the `winf-live` job and reads the store back through `bcdedit`. Never booted a machine |
+| BCD and boot-entry writer | Written, booted in a virtual machine only | The `boot-test` workflow installs Windows 11 in QEMU, migrates it and boots the copy alone (run 51908162605). Never booted a physical machine |
 | Graphical interface (`graft-gui`) | Screens written, drives a simulation only | Tests run in the `gui` job |
 | Reference vectors | 8 of 8 captured and locked | Windows, `sgdisk`, and the partition table of one Windows 11 machine with its identifiers replaced |
 | Physical hardware qualification | Not started | |
@@ -43,7 +43,7 @@ required. If this file and any other document disagree, this file is correct.
   recorded as a class A fix in the commit that made it.
 - A mock device run and a `diskpart` VHD run are not hardware. They show that the code does what
   the tests say. They say nothing about a motherboard, a firmware or a real disk.
-- Nothing here has booted a machine from a destination disk.
+- Nothing here has booted a physical machine from a destination disk.
 
 ---
 
@@ -55,8 +55,13 @@ The provider is written. The interface is declared by hand from `docs/WINF-VSS-A
 
 ### The boot configuration writer
 
-`run` and `resume` call it on Windows. Nothing it wrote has booted a machine. This is the difference
-between a copy and a migration.
+`run` and `resume` call it on Windows. What it wrote has booted a virtual machine and no physical
+one.
+
+The first whole run found that the copy inherited the source boot store and held three Windows
+entries (SWARM-PLAN D-53, fixed). The second passed: the copy started with the source removed, 24 of
+24 test files matched, `chkdsk /scan` found no problems and Secure Boot was on. The Windows recovery
+environment reports `Disabled` on the copy. That is open.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.

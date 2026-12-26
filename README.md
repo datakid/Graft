@@ -13,7 +13,8 @@ MIT licensed. No network, no telemetry, no accounts, no driver, no service.
 This repository is a **specification with a reference implementation that is partly written**.
 The portable code builds and its suites run in CI against mock devices and bytes captured from
 Windows. The Windows layer is written and has only ever touched `diskpart` VHDs. Nothing
-has been run against a physical disk, and no machine has booted from a destination disk.
+has been run against a physical disk, and no physical machine has booted from a destination disk. A virtual
+machine has, once.
 
 | | |
 |---|---|
@@ -155,8 +156,8 @@ Details in `docs/SAFETY.md`.
 `docs/WINF-CONTRACT.md` specifies the Windows layer. It is written, the command line calls it, and it
 has run on `windows-2022` against virtual disks and nowhere else. The live run of the command line
 reads its source facts from a virtual disk too, because the runner's own disk may not be copied, so
-the detection of a real Windows 11 system has not been part of a whole run. No destination has ever
-been booted. A defect in that layer writes to the wrong offset on a real disk.
+the detection of a real Windows 11 system has not been part of a whole run. A copy has booted in a QEMU virtual machine
+(the `boot-test` workflow), with the recovery environment switched off on it, and never on a PC. A defect in that layer writes to the wrong offset on a real disk.
 
 ---
 
