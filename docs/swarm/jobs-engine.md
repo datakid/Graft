@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E33, then E32. E31 is DONE and merged.
+NOW: S3, then E34. LEAD took E33 and E32, do not start them. E31 is DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -47,6 +47,7 @@ NOW: E33, then E32. E31 is DONE and merged.
 | E31 | Attack LEAD's E28 and E8: `graft-cli/src/lib.rs` (`preflight`, `transfer`, `verify_destination`, `load_run_record`, `resume_cancellable`), `graft-cli/src/windows.rs`, `graft-engine/src/recheck.rs`. First, review: any path that writes to a disk before every refusal, confirmation and warning is settled, any command that says it succeeded without having read the thing it claims, any lock, snapshot or automount setting not released on an early return. One `REQUEST: lead:` line per finding with file and line. Second, mutation audit of the portable parts, at least eight mutations in `recheck.rs` and twelve in the named functions of `lib.rs`, table in your notes, each survivor gets a test or a one line equivalence proof. Mock migrations take about 1 GB each, serialise them as `verify_tests.rs` does. | table in notes, no open survivor |
 | E32 | After E31. A real run reports `copy duration 0 ms` and `verify duration 0 ms` after about 13 minutes (boot-test run 51908162605). Measure both in the runner, for run and resume, and keep the clock injectable so the test does not sleep. | a test fails when either is left at zero |
 | E33 | Before E32. Fix your E31 findings as D-54 says, items (a) to (e). Each fix has a test that fails without it. | `test` and `clippy-windows` green |
+| E34 | After `E33 merged`. Attack LEAD's E33 and E32 as E31 did E28: each D-54 item, and the two durations. Look for a path that still writes, locks or snapshots before a refusal, and for a fix whose test passes without it. | one `REQUEST: lead:` line per finding, or a line saying none with the mutations you ran |
 
 ## STANDBY
 
