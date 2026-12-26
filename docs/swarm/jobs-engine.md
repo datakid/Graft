@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: S3, then E34. LEAD took E33 and E32, do not start them. E31 is DONE and merged.
+NOW: E34. E31, E32 and E33 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
