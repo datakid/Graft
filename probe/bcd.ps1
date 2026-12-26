@@ -81,3 +81,14 @@ State 'S5'
 Raw 'IMPL' $loader
 Out2 'BCD5' { bcdedit.exe /enum all /v }
 Out2 'LOG' { Get-Content C:\Windows\Logs\ReAgent\ReAgent.log -Tail 60 | Where-Object { $_ -notmatch 'DISM|-----' } }
+Out2 'MARK' { bcdedit.exe /set $loader custom:46000010 yes }
+State 'S6'
+Raw 'MARKL' $loader
+Remove $mine
+State 'S7'
+bcdedit.exe /export C:\store2.bcd | Out-Null
+$mine = '{' + [guid]::NewGuid().ToString() + '}'
+Make 'C:\store2.bcd' $mine
+Out2 'MARK' { bcdedit.exe /store C:\store2.bcd /set $loader custom:46000010 yes }
+Out2 'IMP' { bcdedit.exe /import C:\store2.bcd }
+State 'S8'
