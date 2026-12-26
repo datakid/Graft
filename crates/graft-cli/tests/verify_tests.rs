@@ -1,8 +1,9 @@
 use graft_cli::{execute, parse, Machine, Options};
 use graft_core::facts::PartitionKind;
 use graft_core::layout::LayoutPlan;
-use graft_engine::device::{BlockDevice, CancelToken};
+use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
 use graft_engine::mock::MockDevice;
+use graft_engine::recheck::recheck;
 use graft_engine::Progress;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -286,4 +287,94 @@ fn u_cli_verify_command_does_not_repeat_the_recorded_verdict() {
     let bare = parse(&args(&["verify"])).unwrap();
     assert_eq!(execute(&bare), graft_cli::EXIT_USAGE);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+struct Reporting<'a> {
+    inner: &'a mut MockDevice,
+    info: DeviceInfo,
+}
+
+impl BlockDevice for Reporting<'_> {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn u_cli_verify_reads_only_a_disk_of_the_planned_size() {
+    let mut state = migrated("size", Some(&booting()));
+    let record = graft_cli::load_run_record(&state.run).unwrap();
+    let needed = record.plan.destination_sectors * u64::from(record.plan.sector_size);
+    let real = state.destination.info().clone();
+    for (capacity, sector_size, expected) in [
+        (
+            needed - u64::from(real.sector_size),
+            512,
+            graft_cli::EXIT_ABORTED,
+        ),
+        (needed, 4096, graft_cli::EXIT_ABORTED),
+        (needed + (1 << 30), 512, graft_cli::EXIT_PASS),
+    ] {
+        let mut info = real.clone();
+        info.capacity_bytes = capacity;
+        info.sector_size = sector_size;
+        let before = state.destination.stats();
+        let mut disk = Reporting {
+            inner: &mut state.destination,
+            info,
+        };
+        assert_eq!(
+            graft_cli::verify_destination(&record, &mut disk),
+            expected,
+            "{capacity} {sector_size}"
+        );
+        let read = state.destination.stats() != before;
+        assert_eq!(
+            read,
+            expected == graft_cli::EXIT_PASS,
+            "{capacity} {sector_size}"
+        );
+    }
+}
+
+#[test]
+fn u_cli_verify_names_the_part_that_differs() {
+    let mut state = migrated("names", Some(&booting()));
+    let record = graft_cli::load_run_record(&state.run).unwrap();
+    let recovery = state.start_of(PartitionKind::WinRe);
+    let index = record
+        .plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::WinRe)
+        .unwrap()
+        .source_index;
+    state.destination.corrupt(recovery + 100);
+    state.destination.corrupt(1024 + 40);
+    let checks = recheck(
+        &mut state.destination,
+        &record.plan,
+        &record.manifest,
+        graft_engine::CHUNK_BYTES,
+    );
+    assert_eq!(checks[0].detail, "differs from plan.json: primary entries");
+    assert_eq!(
+        checks[3].detail,
+        format!(
+            "partition {index} ({}) differs at {recovery}",
+            PartitionKind::WinRe.as_str()
+        )
+    );
 }
