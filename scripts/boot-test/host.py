@@ -142,6 +142,7 @@ def phase(work, out, name, devices, minutes, press_key=False):
     seen = 0
     shots = 0
     next_shot = started + 60
+    done_at = None
     while machine.poll() is None:
         time.sleep(5)
         if serial.exists():
@@ -151,6 +152,13 @@ def phase(work, out, name, devices, minutes, press_key=False):
                 if "GRAFT-" in line:
                     say(line[line.index("GRAFT-"):])
             seen = max(seen, cut)
+        if name == "boot" and done_at is None and serial.exists() and b"GRAFT-DONE-BOOT" in serial.read_bytes():
+            done_at = time.monotonic()
+        if done_at is not None and time.monotonic() - done_at > 300:
+            screenshot(monitor, out, "recovery")
+            machine.kill()
+            machine.wait()
+            break
         if time.monotonic() >= next_shot:
             shots += 1
             screenshot(monitor, out, f"{name}-{shots:03d}")

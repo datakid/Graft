@@ -13,4 +13,8 @@ reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "WINRE $_" } }
 bcdedit.exe /enum "{current}" 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "BCD $_" } }
 chkdsk.exe C: /scan 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "CHKDSK $_" } }
 Say "CHKDSKEXIT $LASTEXITCODE"
+bcdedit.exe /enum all 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "ALLBCD $_" } }
 Say "DONE-BOOT"
+reagentc.exe /boottore 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "BOOTTORE $_" } }
+shutdown.exe /r /t 15
+exit

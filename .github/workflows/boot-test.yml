@@ -2,7 +2,7 @@ name: boot-test
 on:
   workflow_dispatch:
   push:
-    branches: ["lead/boot-test"]
+    branches: ["probe/w21-verify"]
 
 permissions:
   contents: read
@@ -65,6 +65,13 @@ jobs:
           key: windows-11-enterprise-eval-2382600
       - name: install, migrate, boot the copy
         run: python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
+      - name: show the screen after asking for recovery
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/out/recovery.png" ]; then
+            convert "$RUNNER_TEMP/out/recovery.png" -resize 800x -colors 32 /tmp/r.png
+            base64 -w 200 /tmp/r.png | sed 's/^/B64 /'
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
