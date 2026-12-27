@@ -49,25 +49,22 @@ function OemId([string]$path, [long]$offset) {
 }
 
 $system = Get-Partition -DriveLetter C
-Resize-Partition -DriveLetter C -Size ($system.Size - 1GB)
 $extra = New-Partition -DiskNumber $system.DiskNumber -UseMaximumSize -AssignDriveLetter
-$letter = "$($extra.DriveLetter)"
-$null = Format-Volume -DriveLetter $letter -FileSystem NTFS -Confirm:$false
+$spare = "$($extra.DriveLetter)"
+$null = Format-Volume -DriveLetter $spare -FileSystem NTFS -Confirm:$false
 $password = ConvertTo-SecureString ([guid]::NewGuid().ToString()) -AsPlainText -Force
-$null = Enable-BitLocker -MountPoint "$($letter):" -PasswordProtector -Password $password -UsedSpaceOnly -SkipHardwareTest
+$null = Enable-BitLocker -MountPoint "$($spare):" -PasswordProtector -Password $password -UsedSpaceOnly -SkipHardwareTest
 foreach ($attempt in 1..60) {
-    if ((Get-BitLockerVolume -MountPoint "$($letter):").VolumeStatus -eq "FullyEncrypted") { break }
+    if ((Get-BitLockerVolume -MountPoint "$($spare):").VolumeStatus -eq "FullyEncrypted") { break }
     Start-Sleep -Seconds 5
 }
-Say "BITLOCKERSTATE $((Get-BitLockerVolume -MountPoint "$($letter):").VolumeStatus)"
-$through = OemId "\\.\$($letter):" 0
-$beneath = OemId "\\.\PhysicalDrive$($system.DiskNumber)" (Get-Partition -DriveLetter $letter).Offset
+Say "BITLOCKERSTATE $((Get-BitLockerVolume -MountPoint "$($spare):").VolumeStatus)"
+$through = OemId "\\.\$($spare):" 0
+$beneath = OemId "\\.\PhysicalDrive$($system.DiskNumber)" (Get-Partition -DriveLetter $spare).Offset
 $code = @(Graft "bitlocker" @("plan", "--destination", $number))[-1]
 $refused = [int]($code -eq 2 -and [bool](Select-String -Path "$out\bitlocker.txt" -Pattern "R08" -Quiet))
 Say "BITLOCKER volume=$through disk=$beneath refused=$refused"
-Remove-Partition -DriveLetter $letter -Confirm:$false
-Resize-Partition -DriveLetter C -Size (Get-PartitionSupportedSize -DriveLetter C).SizeMax
-Say "SYSTEMSIZE before=$($system.Size) after=$((Get-Partition -DriveLetter C).Size)"
+Remove-Partition -DriveLetter $spare -Confirm:$false
 
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
