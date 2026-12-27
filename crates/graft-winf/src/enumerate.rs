@@ -110,11 +110,41 @@ fn label_and_file_system(guid_path: &str) -> Result<(String, String), WinError> 
         )
     };
     if done == 0 {
-        return Err(WinError::new(
-            "GetVolumeInformationW",
-            last_error(),
-            guid_path,
-        ));
+        let first = last_error();
+        if first == 87 {
+            let start = std::time::Instant::now();
+            let mut previous = first;
+            for attempt in 0..200 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let again = unsafe {
+                    GetVolumeInformationW(
+                        root.as_ptr(),
+                        label.as_mut_ptr(),
+                        VOLUME_TEXT_CHARS as u32,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        file_system.as_mut_ptr(),
+                        VOLUME_TEXT_CHARS as u32,
+                    )
+                };
+                let now = if again == 0 { last_error() } else { 0 };
+                if attempt % 20 == 0 || now != previous {
+                    eprintln!(
+                        "PROBE87 {guid_path} attempt {attempt} ms {} code {now} fs {:?} mounts {:?} extents {:?}",
+                        start.elapsed().as_millis(),
+                        wide_until_nul(&file_system, "fs").ok(),
+                        mount_points(guid_path),
+                        volume_extents(guid_path)
+                    );
+                }
+                previous = now;
+                if now == 0 {
+                    break;
+                }
+            }
+        }
+        return Err(WinError::new("GetVolumeInformationW", first, guid_path));
     }
     Ok((
         wide_until_nul(&label, "volume label")
