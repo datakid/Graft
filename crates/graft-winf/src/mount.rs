@@ -1,12 +1,23 @@
-use crate::destination::free_drive_letters;
+use crate::destination::{ask_while_not_ready, free_drive_letters};
 use crate::enumerate::mount_points;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::vss_abi::snapshot_volume_root;
+use std::io;
+use std::time::Duration;
 use windows_sys::Win32::Foundation::ERROR_NO_MORE_ITEMS;
 use windows_sys::Win32::Storage::FileSystem::{
     DeleteVolumeMountPointW, GetLogicalDrives, SetVolumeMountPointW,
 };
+
+const ROOT_READY_TIMEOUT: Duration = Duration::from_secs(60);
+const ROOT_READY_PAUSE: Duration = Duration::from_millis(100);
+
+pub fn wait_for_root(root: &str) -> io::Result<()> {
+    ask_while_not_ready(ROOT_READY_TIMEOUT, ROOT_READY_PAUSE, || {
+        std::fs::metadata(root).map(drop)
+    })
+}
 
 fn to_wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -60,10 +71,18 @@ pub(crate) fn mount(volume_path: &str) -> Result<DriveRoot, WinError> {
         let root = format!("{letter}:\\");
         let done = unsafe { SetVolumeMountPointW(to_wide(&root).as_ptr(), volume.as_ptr()) };
         if done != 0 {
-            return Ok(DriveRoot {
+            let drive = DriveRoot {
                 root,
                 assigned_here: true,
-            });
+            };
+            wait_for_root(drive.root()).map_err(|error| {
+                WinError::new(
+                    "GetFileInformationByHandle",
+                    error.raw_os_error().unwrap_or_default() as u32,
+                    format!("{} for {volume_path}", drive.root()),
+                )
+            })?;
+            return Ok(drive);
         }
         failure = WinError::new(
             "SetVolumeMountPointW",

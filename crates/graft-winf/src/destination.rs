@@ -2,6 +2,10 @@ use crate::parse::VolumeExtent;
 use graft_core::facts::PartitionKind;
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
+use std::io;
+use std::time::{Duration, Instant};
+
+use crate::assemble::ERROR_NOT_READY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlannedVolume {
@@ -63,6 +67,25 @@ pub fn volume_at(
         ));
     }
     Ok(first)
+}
+
+pub fn ask_while_not_ready(
+    timeout: Duration,
+    pause: Duration,
+    mut ask: impl FnMut() -> io::Result<()>,
+) -> io::Result<()> {
+    let start = Instant::now();
+    loop {
+        match ask() {
+            Err(error)
+                if error.raw_os_error() == Some(ERROR_NOT_READY as i32)
+                    && start.elapsed() < timeout =>
+            {
+                std::thread::sleep(pause);
+            }
+            answer => return answer,
+        }
+    }
 }
 
 pub fn free_drive_letters(taken: u32) -> Vec<char> {

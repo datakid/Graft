@@ -11,9 +11,10 @@ use graft_engine::boot::{BootError, BootWriter};
 use graft_engine::device::BlockDevice;
 use graft_winf::{
     disk_mount_points, enumerate_disk_facts, enumerate_disk_identities, open_destination_vhd,
-    open_source, AutoMountGuard, SourceStore, WinBootWriter,
+    open_source, wait_for_root, AutoMountGuard, SourceStore, WinBootWriter,
 };
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const DISK_BYTES: u64 = 2048 * 1024 * 1024;
 const SECTOR: u64 = 512;
@@ -359,4 +360,43 @@ fn w_boot_15_no_letter_is_left_after_a_later_step_fails() {
         "{outcome:?}"
     );
     assert_eq!(disk.mount_points(), Vec::<String>::new());
+}
+
+#[test]
+fn w_boot_16_a_volume_that_is_not_ready_yet_is_waited_for() {
+    let _serial = serialised();
+    let disk = Disk::create("w_boot_16");
+    let letter = ('J'..='S')
+        .find(|letter| !Path::new(&format!(r"{letter}:\")).exists())
+        .expect("a free letter");
+    let root = format!(r"{letter}:\");
+    let number = disk.partition_number(BASIC_DATA_TYPE);
+    diskpart(
+        &format!(
+            "select disk {}\nselect partition {number}\nremove all noerr\nassign letter={letter}\nexit\n",
+            disk.index
+        ),
+        "w_boot_16_assign",
+    );
+    wait_for_root(&root).expect("the volume answers");
+    diskpart(
+        &format!("select volume {letter}\noffline volume\nexit\n"),
+        "w_boot_16_offline",
+    );
+    let refused = std::fs::metadata(&root).expect_err("an offline volume does not answer");
+    assert_eq!(refused.raw_os_error(), Some(21), "{refused}");
+
+    let start = Instant::now();
+    let online = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        diskpart(
+            &format!("select volume {letter}\nonline volume\nexit\n"),
+            "w_boot_16_online",
+        );
+    });
+    let answer = wait_for_root(&root);
+    let waited = start.elapsed();
+    online.join().expect("bring the volume online");
+    answer.expect("the volume answers after it is online");
+    assert!(waited >= Duration::from_secs(3), "{waited:?}");
 }

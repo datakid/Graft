@@ -1,8 +1,12 @@
 use graft_core::facts::PartitionKind;
 use graft_core::guid::Guid;
 use graft_core::layout::{LayoutPlan, TargetAction, TargetPartition};
-use graft_winf::destination::{free_drive_letters, planned_volumes, volume_at};
+use graft_winf::destination::{
+    ask_while_not_ready, free_drive_letters, planned_volumes, volume_at,
+};
 use graft_winf::parse::VolumeExtent;
+use std::io;
+use std::time::Duration;
 
 fn guid(byte: u8) -> Guid {
     Guid::from_bytes([byte; 16])
@@ -124,4 +128,47 @@ fn u_dest_a_taken_letter_is_not_offered() {
     assert_eq!(letters.first(), Some(&'Y'));
     assert_eq!(letters.last(), Some(&'E'));
     assert_eq!(letters.len(), 21);
+}
+
+fn os_error(code: i32) -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(code))
+}
+
+#[test]
+fn u_dest_a_volume_that_is_not_ready_is_asked_again() {
+    let mut asked = 0;
+    ask_while_not_ready(Duration::from_secs(60), Duration::ZERO, || {
+        asked += 1;
+        if asked < 3 {
+            os_error(21)
+        } else {
+            Ok(())
+        }
+    })
+    .expect("ready on the third question");
+    assert_eq!(asked, 3);
+}
+
+#[test]
+fn u_dest_any_other_answer_is_returned_at_once() {
+    let mut asked = 0;
+    let error = ask_while_not_ready(Duration::from_secs(60), Duration::ZERO, || {
+        asked += 1;
+        os_error(5)
+    })
+    .expect_err("access denied stays an error");
+    assert_eq!(error.raw_os_error(), Some(5));
+    assert_eq!(asked, 1);
+}
+
+#[test]
+fn u_dest_a_volume_that_stays_not_ready_ends_in_that_error() {
+    let mut asked = 0;
+    let error = ask_while_not_ready(Duration::from_millis(20), Duration::from_millis(5), || {
+        asked += 1;
+        os_error(21)
+    })
+    .expect_err("never ready");
+    assert_eq!(error.raw_os_error(), Some(21));
+    assert!(asked > 1, "asked {asked} times");
 }
