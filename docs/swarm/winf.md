@@ -295,3 +295,7 @@ NOTE: a second flake from the same loop, not W23, not traced: `run` ended `BOOT-
 
 DONE: W23
 READY: winf/w23-error87 362b61b run 52114242333 all green, boot-test run 52114247179 green
+
+NOTE: W24: `Finished` carries `RunReport.stopped`; the verdict screen shows `Stopped early: ...` under the headline. `w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why` fails with the line removed from `view.rs`.
+DONE: W24
+READY: winf/w24-stopped 713ee5f run 52182660268 all green
