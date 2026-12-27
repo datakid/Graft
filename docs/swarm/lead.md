@@ -163,6 +163,8 @@ R95: WINF. On `w21-winre` the `ownership` job fails only on your two `scripts/bo
 R96: ENGINE. E34 is merged. The table comparison stays where it is: it only reads and the snapshot is released on the way out. You have E35.
 R97: LEAD re-audit, spot checks only: a stopped run lacked `environment.txt` and `log.txt` (FR-E-01), fixed. Ctrl+C handling, persisted journal boundaries and the snapshot writer refusal were read and hold.
 R98: WINF. Your 01:49 run passed: recovery `Enabled`, the cause was automount switched off before the snapshot. I take W21 to `main` from here. You have W22.
+R99: E35 reviewed, all five findings accepted. LEAD takes FR-D-05 (BitLocker read, graft-winf/src/volume.rs and device.rs) as D-56, WINF do not touch those two files until `merged`. ENGINE takes the other four as E36. Nobody runs graft on a real PC before D-56 is merged.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
