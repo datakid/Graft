@@ -1,3 +1,4 @@
+use crate::assemble::ERROR_NOT_READY;
 use crate::destination::{ask_while_not_ready, free_drive_letters};
 use crate::enumerate::mount_points;
 use crate::error::WinError;
@@ -14,9 +15,13 @@ const ROOT_READY_TIMEOUT: Duration = Duration::from_secs(60);
 const ROOT_READY_PAUSE: Duration = Duration::from_millis(100);
 
 pub fn wait_for_root(root: &str) -> io::Result<()> {
-    ask_while_not_ready(ROOT_READY_TIMEOUT, ROOT_READY_PAUSE, || {
-        std::fs::metadata(root).map(drop)
-    })
+    let answer = ask_while_not_ready(ROOT_READY_TIMEOUT, ROOT_READY_PAUSE, || {
+        std::fs::read_dir(root).map(drop)
+    });
+    match answer {
+        Err(error) if error.raw_os_error() == Some(ERROR_NOT_READY as i32) => Err(error),
+        _ => Ok(()),
+    }
 }
 
 fn to_wide(text: &str) -> Vec<u16> {
@@ -77,7 +82,7 @@ pub(crate) fn mount(volume_path: &str) -> Result<DriveRoot, WinError> {
             };
             wait_for_root(drive.root()).map_err(|error| {
                 WinError::new(
-                    "GetFileInformationByHandle",
+                    "FindFirstFileW",
                     error.raw_os_error().unwrap_or_default() as u32,
                     format!("{} for {volume_path}", drive.root()),
                 )

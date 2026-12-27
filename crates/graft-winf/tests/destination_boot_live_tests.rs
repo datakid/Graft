@@ -365,6 +365,7 @@ fn w_boot_15_no_letter_is_left_after_a_later_step_fails() {
     assert_eq!(disk.mount_points(), Vec::<String>::new());
 }
 
+const FSCTL_DISMOUNT_VOLUME: u32 = 0x0009_0020;
 const IOCTL_VOLUME_ONLINE: u32 = 0x0056_C008;
 const IOCTL_VOLUME_OFFLINE: u32 = 0x0056_C00C;
 
@@ -412,8 +413,9 @@ fn w_boot_16_a_volume_that_is_not_ready_yet_is_waited_for() {
         .write(true)
         .open(format!(r"\\.\{letter}:"))
         .expect("open the volume");
+    volume_control(&volume, FSCTL_DISMOUNT_VOLUME);
     volume_control(&volume, IOCTL_VOLUME_OFFLINE);
-    let refused = std::fs::metadata(&root).expect_err("an offline volume does not answer");
+    let refused = std::fs::read_dir(&root).expect_err("an offline volume does not answer");
     assert_eq!(refused.raw_os_error(), Some(21), "{refused}");
 
     let start = Instant::now();
