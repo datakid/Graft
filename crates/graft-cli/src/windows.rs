@@ -1,8 +1,8 @@
 use crate::{
-    after_resume_preflight, completed_resume, end_run, load_run_record, plan_command, preflight,
-    probe_report, report_command, resume_arguments, resume_cancellable, selfcheck, source_report,
-    transfer, verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
-    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
+    after_resume_preflight, completed_resume, detected, end_run, evidence_allowed, load_run_record,
+    plan_command, preflight, probe_report, report_command, resume_arguments, resume_cancellable,
+    resume_lock_path, selfcheck, source_report, transfer, verify_destination, Machine, Named,
+    Options, RestoreOnDrop, Stop, Transferred, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -85,7 +85,7 @@ fn engine_stop(error: GraftError) -> Stop {
 }
 
 fn elevated() -> Result<(), Stop> {
-    if is_elevated().map_err(aborted)? {
+    if detected(is_elevated())? {
         Ok(())
     } else {
         Err(Stop::refused(
@@ -95,7 +95,7 @@ fn elevated() -> Result<(), Stop> {
 }
 
 fn disks() -> Result<Vec<DiskFacts>, Stop> {
-    let mut found = enumerate_disk_facts().map_err(aborted)?;
+    let mut found = detected(enumerate_disk_facts())?;
     for disk in &mut found {
         name_for_live(disk);
     }
@@ -127,10 +127,9 @@ fn source_index(options: &Options, disks: &[DiskFacts]) -> Result<u32, Stop> {
 fn source_facts(index: u32) -> Result<SourceFacts, Stop> {
     #[cfg(feature = "live-vhd")]
     if let Some(root) = live::source_root(index) {
-        return graft_winf::read_vhd_source_facts(index, &root).map_err(aborted);
+        return detected(graft_winf::read_vhd_source_facts(index, &root));
     }
-    let mut facts =
-        read_source_facts(index).map_err(|error| Stop::refused(format!("refused: {error}")))?;
+    let mut facts = detected(read_source_facts(index))?;
     name_for_live(&mut facts.disk);
     Ok(facts)
 }
@@ -151,6 +150,16 @@ pub fn machine_facts(options: &Options) -> Result<(SourceFacts, DiskFacts), Stop
     let found = disks()?;
     let destination = destination_facts(options, &found)?;
     let source = source_facts(source_index(options, &found)?)?;
+    if let Some(directory) = &options.evidence {
+        let directory = Path::new(directory);
+        evidence_allowed(
+            directory,
+            directory,
+            &found,
+            source.disk.index,
+            destination.index,
+        )?;
+    }
     Ok((source, destination))
 }
 
@@ -237,6 +246,7 @@ where
         ));
     }
     let _privilege = enable_manage_volume().map_err(aborted)?;
+    let mut automount_off = None;
     let volumes = mounted_copies(source);
     if volumes.is_empty() {
         return Err(aborted("no mounted source volume to snapshot"));
@@ -251,14 +261,22 @@ where
         .collect();
     let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
     let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
-    let mut reader =
-        SnapshotBackedSource::open(&mut provider, &mut raw, &extents, SNAPSHOT_TIMEOUT)
-            .map_err(engine_stop)?;
-    let automount = AutoMountGuard::disable().map_err(aborted)?;
-    let _automount = RestoreOnDrop::new(
-        move || automount.restore().map_err(|error| error.to_string()),
-        |message| eprintln!("{message}"),
-    );
+    let mut reader = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &extents,
+        SNAPSHOT_TIMEOUT,
+        Box::new(|| {
+            let automount =
+                AutoMountGuard::disable().map_err(|error| GraftError::Io(error.to_string()))?;
+            automount_off = Some(RestoreOnDrop::new(
+                move || automount.restore().map_err(|error| error.to_string()),
+                |message: &str| eprintln!("{message}"),
+            ));
+            Ok(())
+        }),
+    )
+    .map_err(engine_stop)?;
     let locks = lock_volumes(destination)?;
     let mut writer = open_writing(destination)?;
     let mut boot = WinBootWriter::for_destination(destination.index, SourceStore::System);
@@ -313,8 +331,17 @@ pub fn resume_on_this_machine(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<i32, Stop> {
-    resume_arguments(options)?;
+    let (journal, _, _) = resume_arguments(options)?;
     let (source, destination) = machine_facts(options)?;
+    let journal = Path::new(journal);
+    let run_root = resume_lock_path(journal);
+    evidence_allowed(
+        journal,
+        run_root.parent().unwrap_or(&run_root),
+        &disks()?,
+        source.disk.index,
+        destination.index,
+    )?;
     after_resume_preflight(
         options,
         &source,

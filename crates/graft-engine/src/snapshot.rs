@@ -65,6 +65,13 @@ pub struct SnapshotBackedSource<'a, P: SnapshotProvider, R: BlockDevice> {
     snapshot_id: String,
     info: DeviceInfo,
     released: bool,
+    pending: Option<Pending<'a>>,
+}
+
+struct Pending<'a> {
+    extents: Vec<(u64, u64)>,
+    timeout: Duration,
+    after: Box<dyn FnMut() -> Result<(), GraftError> + 'a>,
 }
 
 fn refusal(message: String) -> GraftError {
@@ -135,25 +142,45 @@ impl<'a, P: SnapshotProvider, R: BlockDevice> SnapshotBackedSource<'a, P, R> {
         extents: &[(u64, u64)],
         timeout: Duration,
     ) -> Result<SnapshotBackedSource<'a, P, R>, GraftError> {
+        let mut source = Self::deferred(provider, raw, extents, timeout, Box::new(|| Ok(())))?;
+        source.take()?;
+        Ok(source)
+    }
+
+    pub fn deferred(
+        provider: &'a mut P,
+        raw: &'a mut R,
+        extents: &[(u64, u64)],
+        timeout: Duration,
+        after: Box<dyn FnMut() -> Result<(), GraftError> + 'a>,
+    ) -> Result<SnapshotBackedSource<'a, P, R>, GraftError> {
         check_extents(extents, raw.capacity())?;
-        let set = provider.create(timeout)?;
-        let volumes = match attach_volumes(extents, set.devices) {
-            Ok(volumes) => volumes,
-            Err(error) => {
-                let _ = provider.release(&set.id);
-                return Err(error);
-            }
-        };
         let mut info = raw.info().clone();
         info.writable = false;
         Ok(SnapshotBackedSource {
             provider,
             raw,
-            volumes,
-            snapshot_id: set.id,
+            volumes: Vec::new(),
+            snapshot_id: String::new(),
             info,
-            released: false,
+            released: true,
+            pending: Some(Pending {
+                extents: extents.to_vec(),
+                timeout,
+                after,
+            }),
         })
+    }
+
+    fn take(&mut self) -> Result<(), GraftError> {
+        let Some(mut pending) = self.pending.take() else {
+            return Ok(());
+        };
+        let set = self.provider.create(pending.timeout)?;
+        self.snapshot_id = set.id;
+        self.released = false;
+        self.volumes = attach_volumes(&pending.extents, set.devices)?;
+        (pending.after)()
     }
 
     pub fn snapshot_id(&self) -> &str {
@@ -161,8 +188,10 @@ impl<'a, P: SnapshotProvider, R: BlockDevice> SnapshotBackedSource<'a, P, R> {
     }
 
     pub fn release(mut self) -> Result<(), GraftError> {
-        self.released = true;
-        self.provider.release(&self.snapshot_id)?;
+        if !self.released {
+            self.released = true;
+            self.provider.release(&self.snapshot_id)?;
+        }
         Ok(())
     }
 }
@@ -182,6 +211,9 @@ impl<P: SnapshotProvider, R: BlockDevice> BlockDevice for SnapshotBackedSource<'
     }
 
     fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        if self.released {
+            return Err(DeviceError::Io("no snapshot has been taken".to_string()));
+        }
         let len = buffer.len() as u64;
         let end = offset.checked_add(len).ok_or(DeviceError::OutOfRange {
             offset,
@@ -215,5 +247,9 @@ impl<P: SnapshotProvider, R: BlockDevice> BlockDevice for SnapshotBackedSource<'
 
     fn flush(&mut self) -> Result<(), DeviceError> {
         Ok(())
+    }
+
+    fn prepare(&mut self) -> Result<(), GraftError> {
+        self.take()
     }
 }

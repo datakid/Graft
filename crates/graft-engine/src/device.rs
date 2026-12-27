@@ -1,3 +1,4 @@
+use graft_core::error::GraftError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -81,6 +82,10 @@ pub trait BlockDevice {
     fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError>;
 
     fn flush(&mut self) -> Result<(), DeviceError>;
+
+    fn prepare(&mut self) -> Result<(), GraftError> {
+        Ok(())
+    }
 
     fn sector_size(&self) -> u32 {
         self.info().sector_size
