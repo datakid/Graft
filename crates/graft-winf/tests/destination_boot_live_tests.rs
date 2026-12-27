@@ -13,8 +13,11 @@ use graft_winf::{
     disk_mount_points, enumerate_disk_facts, enumerate_disk_identities, open_destination_vhd,
     open_source, wait_for_root, AutoMountGuard, SourceStore, WinBootWriter,
 };
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::System::IO::DeviceIoControl;
 
 const DISK_BYTES: u64 = 2048 * 1024 * 1024;
 const SECTOR: u64 = 512;
@@ -362,6 +365,31 @@ fn w_boot_15_no_letter_is_left_after_a_later_step_fails() {
     assert_eq!(disk.mount_points(), Vec::<String>::new());
 }
 
+const IOCTL_VOLUME_ONLINE: u32 = 0x0056_C008;
+const IOCTL_VOLUME_OFFLINE: u32 = 0x0056_C00C;
+
+fn volume_control(volume: &std::fs::File, code: u32) {
+    let mut returned = 0u32;
+    let done = unsafe {
+        DeviceIoControl(
+            volume.as_raw_handle() as HANDLE,
+            code,
+            std::ptr::null(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_ne!(
+        done,
+        0,
+        "volume control {code:#x}: {}",
+        std::io::Error::last_os_error()
+    );
+}
+
 #[test]
 fn w_boot_16_a_volume_that_is_not_ready_yet_is_waited_for() {
     let _serial = serialised();
@@ -379,20 +407,19 @@ fn w_boot_16_a_volume_that_is_not_ready_yet_is_waited_for() {
         "w_boot_16_assign",
     );
     wait_for_root(&root).expect("the volume answers");
-    diskpart(
-        &format!("select volume {letter}\noffline volume\nexit\n"),
-        "w_boot_16_offline",
-    );
+    let volume = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(format!(r"\\.\{letter}:"))
+        .expect("open the volume");
+    volume_control(&volume, IOCTL_VOLUME_OFFLINE);
     let refused = std::fs::metadata(&root).expect_err("an offline volume does not answer");
     assert_eq!(refused.raw_os_error(), Some(21), "{refused}");
 
     let start = Instant::now();
     let online = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(3));
-        diskpart(
-            &format!("select volume {letter}\nonline volume\nexit\n"),
-            "w_boot_16_online",
-        );
+        volume_control(&volume, IOCTL_VOLUME_ONLINE);
     });
     let answer = wait_for_root(&root);
     let waited = start.elapsed();

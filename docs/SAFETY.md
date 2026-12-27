@@ -122,6 +122,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/interrupt.rs` | Console control handler registration and its callback | An interrupt that ends the process with automount still off | 2 |
 | `graft-winf/src/random.rs` | System preferred random number generator | A failed call leaving predictable bytes used as a seed | 1 |
 | `graft-winf/tests/handle_leak_live_tests.rs` | Handle count of the test process | A failed query read as a count, a leak reported as none | 1 |
+| `graft-winf/tests/destination_boot_live_tests.rs` | Takes one volume of the test's own VHD offline and back online | A volume that is not the test's own taken offline | 1 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 
