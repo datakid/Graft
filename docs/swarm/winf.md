@@ -283,3 +283,4 @@ REQUEST: lead: `graft-cli/src/windows.rs` `with_devices`, move `AutoMountGuard::
 NOTE: W21 proof, probe/w21-verify 90b92b5 (main 6e397db + winf/w21-winre + that diff), boot-test run 52035913153 green, ci run 52035913133 green: source Enabled, copy Enabled, `NoAutoMount` unset on the copy, `reagentc /boottore` reached the recovery screen.
 NOTE: a killed or power-lost run leaves automount off on the source (the guard's Drop does not run), and a later run would copy that setting.
 NOTE: `winf-live` on 9015a74 failed once in `live_cli_tests`: `verify` stopped on `GetVolumeInformationW` Win32 error 87 for a volume GUID path, passed on rerun. Intermittent, not traced.
+READY: winf/w21-winre 26c0ff3 run 52055901851, only `ownership` red (R95); merge with the REQUEST diff above
