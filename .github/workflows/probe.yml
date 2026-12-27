@@ -13,4 +13,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
-        run: ./probe/bcd.ps1
+        run: ./probe/part.ps1
