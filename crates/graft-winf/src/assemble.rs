@@ -1,10 +1,13 @@
 use crate::error::WinError;
+use crate::liveness::ERROR_INVALID_PARAMETER;
 use crate::parse::VolumeExtent;
 use graft_core::{DiskFacts, VolumeFacts};
 use std::fmt;
+use std::time::Duration;
 
 pub const ERROR_INVALID_FUNCTION: u32 = 1;
 pub const ERROR_ACCESS_DENIED: u32 = 5;
+const RETRY_PAUSE: Duration = Duration::from_millis(50);
 pub const ERROR_NOT_READY: u32 = 21;
 pub const ERROR_UNRECOGNIZED_VOLUME: u32 = 1005;
 pub const ERROR_NO_MEDIA_IN_DRIVE: u32 = 1112;
@@ -46,6 +49,17 @@ pub fn keep_volume_without_information(
         Err(error) if information_error_keeps_volume(error.code()) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+pub fn volume_information(
+    mut query: impl FnMut() -> Result<(String, String), WinError>,
+) -> Result<Option<(String, String)>, WinError> {
+    let mut information = query();
+    if matches!(&information, Err(error) if error.code() == ERROR_INVALID_PARAMETER) {
+        std::thread::sleep(RETRY_PAUSE);
+        information = query();
+    }
+    keep_volume_without_information(information)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,8 +2,8 @@ use graft_core::{BusType, DiskFacts, PartitionStyle};
 use graft_winf::assemble::{
     assemble_disks, encrypted_unless_proven_otherwise, extents_error_means_no_disk,
     information_error_keeps_volume, keep_volume_without_information, skip_volume_without_disk,
-    AssembleError, VolumeRecord, ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION, ERROR_NOT_READY,
-    ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
+    volume_information, AssembleError, VolumeRecord, ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION,
+    ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
 };
 use graft_winf::error::WinError;
 use graft_winf::parse::VolumeExtent;
@@ -281,6 +281,34 @@ fn u_assemble_information_errors_that_keep_a_volume_are_exactly_two() {
     for code in [0u32, 1, 2, 32, 87, 1112, 1117, 1392] {
         assert!(!information_error_keeps_volume(code), "{code}");
     }
+}
+
+fn answers(codes: &[u32]) -> (Result<Option<(String, String)>, WinError>, usize) {
+    let mut asked = 0;
+    let kept = volume_information(|| {
+        let code = codes[asked];
+        asked += 1;
+        match code {
+            0 => Ok(("label".to_string(), "NTFS".to_string())),
+            _ => Err(failure(code)),
+        }
+    });
+    (kept, asked)
+}
+
+#[test]
+fn u_assemble_an_offline_volume_that_first_answers_87_is_asked_again() {
+    assert_eq!(answers(&[87, 21]), (Ok(None), 2));
+    let read = Some(("label".to_string(), "NTFS".to_string()));
+    assert_eq!(answers(&[87, 0]), (Ok(read), 2));
+}
+
+#[test]
+fn u_assemble_only_one_87_is_forgiven() {
+    assert_eq!(answers(&[87, 87]), (Err(failure(87)), 2));
+    assert_eq!(answers(&[87, 32]), (Err(failure(32)), 2));
+    assert_eq!(answers(&[32]), (Err(failure(32)), 1));
+    assert_eq!(answers(&[21]), (Ok(None), 1));
 }
 
 #[test]
