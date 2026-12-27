@@ -96,6 +96,32 @@ fn run_tool(name: &str, arguments: &[String]) -> Result<ToolOutput, String> {
     })
 }
 
+fn probe_state(when: &str, base: &str, destination: &Destination) {
+    for relative in [
+        r"Windows\System32\bootstr.dll",
+        r"Windows\System32\en-US\bootstr.dll.mui",
+        r"Windows\System32\winload.efi",
+        r"Windows\System32\config\BCD-Template",
+        r"Windows\Boot\EFI\bootmgfw.efi",
+    ] {
+        let found = std::fs::read(format!("{base}{relative}"))
+            .map(|bytes| (bytes.len(), bytes.first().copied()))
+            .map_err(|error| error.to_string());
+        eprintln!("PROBEB {when} {base}{relative} {found:?}");
+    }
+    let listed = std::fs::read_dir(base).map(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name())
+            .collect::<Vec<_>>()
+    });
+    eprintln!("PROBEB {when} list {base} {listed:?}");
+    if let Destination::Disk { index, .. } = destination {
+        eprintln!("PROBEB {when} disk {index} volumes {:?}", volume_layouts());
+        eprintln!("PROBEB {when} letter {:?}", volumes_of_letter(base.chars().next().unwrap_or('?')));
+    }
+}
+
 fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -232,6 +258,16 @@ impl WinBootWriter {
         })?;
         let output = run_tool("bcdboot.exe", &arguments).map_err(BootError::Install)?;
         if output.code != 0 {
+            probe_state("first", windows_root, &self.destination);
+            for attempt in 1..=4u64 {
+                std::thread::sleep(Duration::from_millis(attempt * 500));
+                let again = run_tool("bcdboot.exe", &arguments).map_err(BootError::Install)?;
+                eprintln!("PROBEB retry {attempt} code {} {}", again.code, again.tail());
+                probe_state("after", windows_root, &self.destination);
+                if again.code == 0 {
+                    break;
+                }
+            }
             return Err(BootError::Install(format!(
                 "bcdboot exited with {}: {}",
                 output.code,
