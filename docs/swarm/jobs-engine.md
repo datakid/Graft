@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: S3, then E34. LEAD took E33 and E32, do not start them. E31 is DONE and merged.
+NOW: E35. E31 to E34 are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -48,6 +48,7 @@ NOW: S3, then E34. LEAD took E33 and E32, do not start them. E31 is DONE and mer
 | E32 | After E31. A real run reports `copy duration 0 ms` and `verify duration 0 ms` after about 13 minutes (boot-test run 51908162605). Measure both in the runner, for run and resume, and keep the clock injectable so the test does not sleep. | a test fails when either is left at zero |
 | E33 | Before E32. Fix your E31 findings as D-54 says, items (a) to (e). Each fix has a test that fails without it. | `test` and `clippy-windows` green |
 | E34 | After `E33 merged`. Attack LEAD's E33 and E32 as E31 did E28: each D-54 item, and the two durations. Look for a path that still writes, locks or snapshots before a refusal, and for a fix whose test passes without it. | one `REQUEST: lead:` line per finding, or a line saying none with the mutations you ran |
+| E35 | Re-audit `docs/SPEC.md` groups FR-D, FR-C, FR-V, FR-R and FR-E against the code, not against the test names. For each requirement, find the line that meets it, or the input that breaks it. LEAD only spot checked. | one `REQUEST: lead:` line per requirement not met, or a line saying which groups you read and found met |
 
 ## STANDBY
 
