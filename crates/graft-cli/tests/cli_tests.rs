@@ -1143,6 +1143,7 @@ fn u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write() {
         plan,
         evidence_root: None,
         journal: Journal::new(),
+        stopped: None,
     };
     for (verdict, expected) in [
         (Verdict::Pass, 0),
@@ -1162,7 +1163,81 @@ fn u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write() {
     std::fs::create_dir_all(store.root().join("environment.txt")).unwrap();
     let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
     assert_eq!(code, EXIT_ABORTED);
+    report.verdict = Verdict::Fail;
+    let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
+    assert_eq!(code, 1);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_a_failed_detection_call_is_a_refusal() {
+    let stop = graft_cli::detected::<(), _>(Err("CreateFileW failed")).unwrap_err();
+    assert_eq!(stop.code, graft_cli::EXIT_REFUSED);
+    assert!(stop.message.starts_with("refused: CreateFileW failed"));
+}
+
+#[test]
+fn u_cli_evidence_must_lie_on_a_known_third_disk() {
+    let options = parse(&args(&["run"])).unwrap();
+    let on = |index: u32, letter: &str| {
+        let mut disk = graft_cli::destination_for(&options);
+        disk.index = index;
+        disk.volumes = vec![graft_core::facts::VolumeFacts {
+            guid_path: format!(r"\\?\Volume{{{index}}}\"),
+            mount_point: Some(letter.to_string()),
+            label: String::new(),
+            fs: "NTFS".to_string(),
+            encrypted: false,
+            page_file: false,
+            hibernation_file: false,
+            disk_index: index,
+            offset_bytes: 0,
+            len_bytes: 1,
+        }];
+        disk
+    };
+    let disks = [
+        on(0, r"C:\"),
+        on(1, r"E:\"),
+        on(2, r"D:\"),
+        on(0, r"D:\mnt\"),
+    ];
+    let check = |typed: &str, canonical: &str| {
+        graft_cli::evidence_allowed(
+            std::path::Path::new(typed),
+            std::path::Path::new(canonical),
+            &disks,
+            0,
+            1,
+        )
+        .map_err(|stop| stop.message)
+    };
+    assert_eq!(check(r"D:\runs", r"D:\runs"), Ok(()));
+    assert_eq!(check(r"C:\link", r"D:\runs"), Ok(()));
+    for (typed, canonical, why) in [
+        (r"C:\runs", r"C:\runs", "source disk"),
+        (r"E:\runs", r"E:\runs", "destination disk"),
+        (r"D:\mnt\runs", r"D:\mnt\runs", "source disk"),
+        (r"D:\link", r"C:\runs", "source disk"),
+        (
+            r"\\localhost\C$\runs",
+            r"\\localhost\C$\runs",
+            "not under a mount point",
+        ),
+        (
+            r"D:\runs",
+            r"\\?\UNC\localhost\C$\runs",
+            "not under a mount point",
+        ),
+        (r"X:\runs", r"D:\runs", "not under a mount point"),
+        (r"Z:\runs", r"Z:\runs", "not under a mount point"),
+    ] {
+        let message = check(typed, canonical).unwrap_err();
+        assert!(
+            message.contains("R17") && message.contains(why),
+            "{typed}: {message}"
+        );
+    }
 }
 
 #[test]
