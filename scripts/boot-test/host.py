@@ -142,6 +142,7 @@ def phase(work, out, name, devices, minutes, press_key=False):
     seen = 0
     shots = 0
     next_shot = started + 60
+    halting = None
     while machine.poll() is None:
         time.sleep(5)
         if serial.exists():
@@ -150,7 +151,14 @@ def phase(work, out, name, devices, minutes, press_key=False):
             for line in data[seen:cut].decode("utf-8", "replace").splitlines():
                 if "GRAFT-" in line:
                     say(line[line.index("GRAFT-"):])
+                if "GRAFT-SHUTDOWN" in line:
+                    halting = halting or time.monotonic()
             seen = max(seen, cut)
+        if halting and time.monotonic() - halting > 600:
+            say(f"::warning::phase {name} did not power off ten minutes after asking, forcing it")
+            screenshot(monitor, out, f"{name}-hung")
+            monitor.send("quit")
+            halting = time.monotonic()
         if time.monotonic() >= next_shot:
             shots += 1
             screenshot(monitor, out, f"{name}-{shots:03d}")
