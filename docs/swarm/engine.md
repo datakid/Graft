@@ -392,3 +392,15 @@ NOTE: winf: graft-gui does not show `RunReport.stopped`
 
 DONE: E36
 READY: engine/e36-findings
+
+## Standby: audit of E36
+
+STACKED on engine/e36-findings
+
+- cargo-mutants over the E36 lines, windows.rs left out: 51 mutants, 43 caught, 8 unviable, 0 missed
+- hand mutations found five that survived: the failed verdict dropping identity or taking its verdict line from the outcome, a partial verify counting only what it read, a failed after-snapshot step being ignored, a refusal without `stopped`; each now fails a test
+- fixed: a snapshot step that failed with anything but a refusal left a run directory without verdict.txt, it now records ABORTED
+- source reads before the snapshot: none found, resume_check and `verify` read only the destination
+
+DONE: standby audit of E36
+READY: engine/e36-survivors
