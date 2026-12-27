@@ -1,4 +1,7 @@
 use crate::assemble::encrypted_unless_proven_otherwise;
+use crate::device::read_positioned;
+use crate::disk::physical_drive_path;
+use crate::enumerate::volume_extents;
 use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::handle::Handle;
@@ -15,7 +18,7 @@ use windows_sys::Win32::Foundation::{
     ERROR_NO_MORE_FILES, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetFileAttributesW, ReadFile,
+    CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetFileAttributesW,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Ioctl::{
@@ -365,33 +368,30 @@ fn names_present(device_path: &str, names: &[&str]) -> Result<bool, WinError> {
     )
 }
 
-fn first_sector_is_encrypted(device_path: &str) -> Result<bool, WinError> {
-    let handle = open_device(device_path, GENERIC_READ)?;
-    let mut sector = [0u8; VOLUME_SECTOR_PROBE_BYTES];
-    let mut read = 0u32;
-    let done = unsafe {
-        ReadFile(
-            handle.raw(),
-            sector.as_mut_ptr(),
-            VOLUME_SECTOR_PROBE_BYTES as u32,
-            &mut read,
-            ptr::null_mut(),
-        )
-    };
-    if done == 0 {
+fn first_sector_on_disk(volume_device_path: &str) -> Result<Vec<u8>, WinError> {
+    let extents = volume_extents(volume_device_path)?;
+    let Some(extent) = extents.first() else {
         return Err(WinError::new(
-            "ReadFile",
-            last_error(),
-            "first volume sector",
+            "IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS",
+            ERROR_INVALID_DATA,
+            format!("{volume_device_path} has no disk extent"),
         ));
-    }
-    if read as usize != VOLUME_SECTOR_PROBE_BYTES {
+    };
+    let disk = open_device(&physical_drive_path(extent.disk_number), GENERIC_READ)?;
+    let mut sector = vec![0u8; VOLUME_SECTOR_PROBE_BYTES];
+    let read = read_positioned(&disk, extent.offset_bytes, &mut sector)?;
+    if read != VOLUME_SECTOR_PROBE_BYTES {
         return Err(WinError::new(
             "ReadFile",
             ERROR_HANDLE_EOF,
             "short read of the first volume sector",
         ));
     }
+    Ok(sector)
+}
+
+fn first_sector_is_encrypted(device_path: &str) -> Result<bool, WinError> {
+    let sector = first_sector_on_disk(device_path)?;
     sector_is_bitlocker(&sector[..VOLUME_SIGNATURE_WINDOW_BYTES]).map_err(|error| {
         WinError::new(
             "ReadFile",
@@ -484,5 +484,18 @@ mod tests {
             assert!(path.ends_with("}\\"), "{path}");
             assert!(normalise_volume_path(path).is_ok(), "{path}");
         }
+    }
+}
+
+#[cfg(all(test, feature = "live-vhd"))]
+mod live_tests {
+    use super::*;
+
+    #[test]
+    fn u_flags_08_the_sector_read_from_the_disk_is_the_boot_sector_of_the_volume() {
+        let letter = std::env::var("GRAFT_LIVE_VHD_SCRATCH_LETTER")
+            .expect("GRAFT_LIVE_VHD_SCRATCH_LETTER must name the scratch volume");
+        let sector = first_sector_on_disk(&format!(r"\\.\{letter}:")).expect("read the sector");
+        assert_eq!(&sector[3..11], b"NTFS    ");
     }
 }

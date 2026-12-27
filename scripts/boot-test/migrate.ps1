@@ -36,6 +36,39 @@ if (-not ($found -match "serial (.+)$")) { Say "ERROR no serial in the probe out
 $serial = $Matches[1].Trim()
 Say "SERIAL $serial"
 
+Add-Type -Namespace Graft -Name Raw -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, System.IntPtr security, uint disposition, uint flags, System.IntPtr template);'
+
+function OemId([string]$path, [long]$offset) {
+    $handle = [Graft.Raw]::CreateFile($path, [uint32]2147483648, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+    $stream = New-Object System.IO.FileStream($handle, [System.IO.FileAccess]::Read)
+    $null = $stream.Seek($offset, "Begin")
+    $bytes = New-Object byte[] 4096
+    $null = $stream.Read($bytes, 0, 4096)
+    $stream.Dispose()
+    return [System.Text.Encoding]::ASCII.GetString($bytes, 3, 8).Trim()
+}
+
+$system = Get-Partition -DriveLetter C
+Resize-Partition -DriveLetter C -Size ($system.Size - 1GB)
+$extra = New-Partition -DiskNumber $system.DiskNumber -UseMaximumSize -AssignDriveLetter
+$letter = "$($extra.DriveLetter)"
+$null = Format-Volume -DriveLetter $letter -FileSystem NTFS -Confirm:$false
+$password = ConvertTo-SecureString ([guid]::NewGuid().ToString()) -AsPlainText -Force
+$null = Enable-BitLocker -MountPoint "$($letter):" -PasswordProtector -Password $password -UsedSpaceOnly -SkipHardwareTest
+foreach ($attempt in 1..60) {
+    if ((Get-BitLockerVolume -MountPoint "$($letter):").VolumeStatus -eq "FullyEncrypted") { break }
+    Start-Sleep -Seconds 5
+}
+Say "BITLOCKERSTATE $((Get-BitLockerVolume -MountPoint "$($letter):").VolumeStatus)"
+$through = OemId "\\.\$($letter):" 0
+$beneath = OemId "\\.\PhysicalDrive$($system.DiskNumber)" (Get-Partition -DriveLetter $letter).Offset
+$code = @(Graft "bitlocker" @("plan", "--destination", $number))[-1]
+$refused = [int]($code -eq 2 -and [bool](Select-String -Path "$out\bitlocker.txt" -Pattern "R08" -Quiet))
+Say "BITLOCKER volume=$through disk=$beneath refused=$refused"
+Remove-Partition -DriveLetter $letter -Confirm:$false
+Resize-Partition -DriveLetter C -Size (Get-PartitionSupportedSize -DriveLetter C).SizeMax
+Say "SYSTEMSIZE before=$($system.Size) after=$((Get-Partition -DriveLetter C).Size)"
+
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]

@@ -22,7 +22,7 @@ override that converts a refusal into a proceed.
 | R05 | Destination too small | Destination capacity below the source's last used byte | Use a disk at least as large as the source | T-POL-07 |
 | R06 | No EFI System Partition | Source partition table contains no ESP | Unsupported installation | T-POL-08 |
 | R07 | Legacy boot | Source uses MBR and BIOS firmware | Unsupported on 1.0; see LIMITS | T-POL-09 |
-| R08 | Encrypted source | Source volume is BitLocker-protected | Suspend or decrypt, or wait for 2.0 | T-POL-10 |
+| R08 | Encrypted source | Source volume is BitLocker-protected | Turn BitLocker or device encryption off and let decryption finish (suspending is not enough), or wait for 2.0 | T-POL-10 |
 | R09 | Non-basic disk | Source is dynamic, a Storage Spaces member, or LDM | Unsupported installation | T-POL-11, T-POL-12 |
 | R10 | Sector size mismatch | Source or destination sector size not a supported pairing | Use matching sector sizes | T-POL-13, T-PRE-08 |
 | R11 | Not elevated | Process lacks Administrator | Run elevated | T-POL-14 |

@@ -204,6 +204,7 @@ def main():
             60,
         )
         require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
+        require("GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1" in migrate, "an unlocked BitLocker volume was not refused")
         require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")
         passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
 
