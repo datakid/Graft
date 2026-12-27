@@ -211,6 +211,7 @@ def main():
         require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
         require(f"GRAFT-BOOT size={DESTINATION_BYTES} " in boot, "Windows did not run from the destination")
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
+        require("GRAFT-AUTOMOUNT off=0" in boot, "the booted copy has automatic mounting switched off")
         require(recovery_enabled(boot, "WINRE"), "the booted copy has its recovery environment off")
         say("::notice::the copy booted alone and its files match")
         require(passed, "the copy booted, the migration did not report PASS")
