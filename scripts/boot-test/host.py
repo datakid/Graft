@@ -1,5 +1,6 @@
 import argparse
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -141,6 +142,7 @@ def phase(work, out, name, devices, minutes, press_key=False):
     seen = 0
     shots = 0
     next_shot = started + 60
+    halting = None
     while machine.poll() is None:
         time.sleep(5)
         if serial.exists():
@@ -149,7 +151,14 @@ def phase(work, out, name, devices, minutes, press_key=False):
             for line in data[seen:cut].decode("utf-8", "replace").splitlines():
                 if "GRAFT-" in line:
                     say(line[line.index("GRAFT-"):])
+                if "GRAFT-SHUTDOWN" in line:
+                    halting = halting or time.monotonic()
             seen = max(seen, cut)
+        if halting and time.monotonic() - halting > 600:
+            say(f"::warning::phase {name} did not power off ten minutes after asking, forcing it")
+            screenshot(monitor, out, f"{name}-hung")
+            monitor.send("quit")
+            halting = time.monotonic()
         if time.monotonic() >= next_shot:
             shots += 1
             screenshot(monitor, out, f"{name}-{shots:03d}")
@@ -168,6 +177,10 @@ def phase(work, out, name, devices, minutes, press_key=False):
 def require(condition, message):
     if not condition:
         raise SystemExit(f"::error::{message}")
+
+
+def recovery_enabled(log, tag):
+    return re.search(rf"GRAFT-{tag}\s+Windows RE status:\s+Enabled", log) is not None
 
 
 def main():
@@ -199,12 +212,16 @@ def main():
             60,
         )
         require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
+        require("GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1" in migrate, "an unlocked BitLocker volume was not refused")
+        require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")
         passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
 
         boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)
         require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
         require(f"GRAFT-BOOT size={DESTINATION_BYTES} " in boot, "Windows did not run from the destination")
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
+        require("GRAFT-AUTOMOUNT off=0" in boot, "the booted copy has automatic mounting switched off")
+        require(recovery_enabled(boot, "WINRE"), "the booted copy has its recovery environment off")
         say("::notice::the copy booted alone and its files match")
         require(passed, "the copy booted, the migration did not report PASS")
     finally:

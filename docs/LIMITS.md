@@ -90,6 +90,8 @@ matter that GRAFT does not influence and does not address.
 - Copy, flush, verify and report phases are resumable.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
   interruption in those phases requires a full re-run.
+- Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.
+- The recovery environment is registered for the copy only when the source has it enabled.
 - A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 
