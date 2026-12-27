@@ -356,3 +356,23 @@ DONE: E34, cargo-mutants on the E33 and E32 source diff at 415cac3: 44 mutants, 
 | verify duration left at zero | killed |
 
 READY: engine/e34-attack
+
+## E35: FR-D, FR-C, FR-V, FR-R and FR-E against the code
+
+REQUEST: lead: FR-D-05 (and R08) not met: graft-winf/src/volume.rs:368 reads sector 0 through the volume device, where an unlocked BitLocker volume shows decrypted NTFS, so `-FVE-FS-` is not seen; the running source Windows volume is always unlocked, so an encrypted system disk would be accepted and cloned as plaintext. Reading that sector from the physical disk at the volume offset sees the signature locked or not; D-12 names the volume device and needs amending. Reasoned from the BitLocker filter driver decrypting volume reads, not reproduced, no encrypted machine here
+REQUEST: lead: FR-V-04 and FR-V-07 not met: runner.rs:442 and :449, a cancel or a destination read error during Verify drops the partial report, so mismatches already found are lost: verdict.txt says ABORTED or INCOMPLETE with `segments mismatched 0` and no first mismatch. Probe: bit flip in the first ESP segment, then cancel or a read error on a later segment
+REQUEST: lead: FR-V-07 not met: runner.rs:1107 failed_exit_verdict ignores outcome.mismatches, so an error after Verify (the Report flush, a journal write) puts ABORTED or INCOMPLETE above a body that says `verdict FAIL`, and `graft report` exits 3, not 1. Probe: bit flip plus a failpoint at Exit of Verify
+REQUEST: lead: FR-E-06 not met: evidence.rs:269 compares path text, so `\\localhost\C$\runs` or `\\?\UNC\localhost\C$\runs` is not on `C:\` and the run directory lands on the source disk. Probe: path_is_on_disk is false for both; that canonicalize keeps the UNC form is from reading, not run on Windows
+REQUEST: lead: FR-R-01 not met for Phase::Snapshot: no journal entry carries it, the snapshot is taken at graft-cli/src/windows.rs:260 before the run directory and journal exist. No destination write comes before it; journal it or amend the requirement
+
+NOTE: the runner.rs and evidence.rs items are ENGINE files, ENGINE takes them if queued
+NOTE: read and found met: FR-C-01 to C-07, FR-D-01 to D-04, D-06 and D-07 (with D-17 and D-46), FR-V-01, V-02, V-03, V-05, V-06, FR-R-02 to R-06, FR-E-01 to E-05
+NOTE: FR-E-04 is met by environment.txt (T-EVID-04); verdict.txt, all that `graft report` prints, has no serial, model, capacity or sector size
+NOTE: a REFUSED verdict.txt reads `verdict ABORTED` on line 3, the body computes its own verdict from an empty outcome
+NOTE: REFUSALS.md says a failed detection call surfaces as REFUSED, windows.rs:98 reports a failed enumeration as ABORTED, exit 3
+NOTE: FR-C-02, without elevation only the elevation refusal is printed, the other findings cannot be gathered
+NOTE: FR-R-02, the destination is flushed only after the last segment (runner.rs:429), safe because resume compares bytes and never skips on a record
+NOTE: the engine's own refusal returns leave no manifest.tsv or log.txt; graft makes the same checks before the run directory exists, so it does not reach them
+
+DONE: E35, five requirements not met: FR-D-05, FR-V-04, FR-V-07, FR-E-06, FR-R-01
+READY: engine/e35-reaudit
