@@ -92,6 +92,7 @@ fn finished(verdict: Verdict, total: u64, verified: u64, mismatches: usize) -> F
         mismatches,
         report: String::new(),
         evidence: None,
+        stopped: None,
     }
 }
 

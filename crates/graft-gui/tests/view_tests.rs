@@ -3,8 +3,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Shape};
-use graft_cli::Stop;
+use graft_cli::{demo_destination, demo_source, Stop};
+use graft_core::journal::Journal;
+use graft_core::layout::build_plan;
+use graft_core::verdict::{Mismatch, RunOutcome, Verdict};
 use graft_engine::device::CancelToken;
+use graft_engine::runner::RunReport;
 use graft_engine::Progress;
 use graft_gui::fonts::system_fonts;
 use graft_gui::session::{Session, SimulatedSession};
@@ -263,4 +267,78 @@ fn m_gui_02_the_real_disk_screen_says_so_and_checks_off_the_window_thread() {
     release.send(()).expect("release");
     settle_survey(&mut shell);
     assert_eq!(shell.app().screen(), Screen::Plan);
+}
+
+struct FailedThenStopped;
+
+fn failed_then_stopped() -> RunReport {
+    let plan = build_plan(&demo_source(), &demo_destination(), &[7u8; 32]).expect("a plan");
+    let outcome = RunOutcome {
+        segments_total: 3,
+        segments_verified: 2,
+        mismatches: vec![Mismatch {
+            partition: 0,
+            offset: 0,
+            len: 512,
+            source_digest: "a".to_string(),
+            destination_digest: "b".to_string(),
+        }],
+        ..RunOutcome::default()
+    };
+    RunReport {
+        stopped: Some("read of the destination failed at byte 4096".to_string()),
+        verdict: Verdict::Fail,
+        outcome,
+        plan,
+        evidence_root: None,
+        journal: Journal::default(),
+    }
+}
+
+impl Session for FailedThenStopped {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(held_listing())
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        Ok(Finished::from_report(&failed_then_stopped()))
+    }
+}
+
+#[test]
+fn w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why() {
+    let ctx = context();
+    let mut shell = Shell::new(Arc::new(FailedThenStopped));
+    for _ in 0..4 {
+        forward(&mut shell, &ctx);
+    }
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    shell.act(Action::Start, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shell.app().result().is_none() {
+        assert!(Instant::now() < deadline, "the run never finished");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+    let texts = draw(&ctx, &mut shell);
+    assert!(
+        contains(&texts, "FAIL: do not use the destination disk"),
+        "{texts:?}"
+    );
+    assert!(
+        contains(
+            &texts,
+            "Stopped early: read of the destination failed at byte 4096"
+        ),
+        "{texts:?}"
+    );
 }
