@@ -275,3 +275,6 @@ NOTE: W20: on Windows the window is a `Session` over `graft_cli`; the source dis
 NOTE: whole window run on windows-2022 (branch probe/gui-real, run 51859189818): `Shell` + `MachineSession`, VHD to VHD, PASS 238/238, payload equal. Only the probe reads a virtual disk as the source; nothing of it is on this branch. No run has seen a real PC.
 REQUEST: lead: nothing sets `copy_millis` or `verify_millis`, every verdict report says 0 ms.
 READY: winf/w20-real-session 75eeaa4 run 51903543255, all green
+NOTE: W22: `build.rs` passes `/MANIFEST:EMBED` and `/MANIFESTUAC` to the MSVC linker for bins; `tests/manifest_tests.rs` reads the built exe in the `gui` job, so `ci.yml` is untouched. Without the arguments it fails (probe/w22-without, run 52056163318). `[[bin]] test = false` so no test harness carries the manifest. The simulation now asks for rights too; `cargo run` from a plain shell fails with error 740.
+DONE: W22
+READY: winf/w22-elevate 0d26bf2 run 52056159344, all green
