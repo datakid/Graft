@@ -81,7 +81,7 @@ crates/
   graft-engine/           phase machine, guarded writer, copy, verify, evidence, mock devices
   graft-cli/              command surface, exit codes, self check
   graft-winf/             Windows devices, snapshots, boot writer
-  graft-gui/              graphical interface, simulation only so far
+  graft-gui/              graphical interface, real devices on Windows, simulation elsewhere
 index.html, css/, js/     the specification website
 ```
 
@@ -128,7 +128,8 @@ On Windows, from an elevated prompt, these commands act on real disks. `run` era
 `--destination`. This has been done between two virtual disks and nowhere else, so use it only on a
 disk you can afford to lose. On every other system the binary has **no device access**: it runs the
 engine against in-memory devices, migrates nothing, and must never be presented as if it did. The
-graphical interface is a simulation on every system.
+graphical interface drives the same engine on Windows and is a simulation everywhere else; on
+Windows it asks for administrator rights when it starts.
 
 ---
 
