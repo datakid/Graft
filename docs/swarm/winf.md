@@ -293,3 +293,5 @@ NOTE: W23 cause: `verify` lists every volume, and the fresh recovery volume on t
 NOTE: W23 fix: `volume_information` asks once more after 50 ms on 87 only, then the old rule applies; a second 87 still fails. The tests with the measured 87, 21 sequence failed before it. The loop is too rare to prove the fix by itself.
 NOTE: a second flake from the same loop, not W23, not traced: `run` ended `BOOT-CONFIG-FAILED`, `bcdboot` exit 31 `BCD strings MUI load failure Y:\Windows\System32\bootstr.dll (2)` (run 52103095263 job 161108404630, one in about 280).
 
+DONE: W23
+READY: winf/w23-error87 362b61b run 52114242333 all green, boot-test run 52114247179 green
