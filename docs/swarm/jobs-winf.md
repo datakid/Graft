@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W22. LEAD finishes W21 from `probe/w21-verify`, do not push to it. W20, W14, W15, W17, W18 and W19 are DONE and merged, so is `m_gui_04`.
+NOW: W23. W22 and everything before it are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -43,6 +43,7 @@ NOW: W22. LEAD finishes W21 from `probe/w21-verify`, do not push to it. W20, W14
 | W20 | `E8 merged`, `m_gui_04` is merged. On Windows the GUI uses a `Session` over `graft_cli`, never the simulation: the operator picks the destination from `graft_winf::enumerate_disk_facts`, nothing preselected; the survey is `graft_cli::windows::machine_facts` then `graft_cli::check`; the run is `graft_cli::windows::run_on_this_machine(options, cancel, progress)`. Put one seed in `options.seed` at the survey so the plan shown is the plan run. Warnings reach the run as `options.accept_warnings`, the typed serial. Closing the window during a run cancels and waits for the worker, it never exits under held locks or a snapshot. A `Stop` is shown with its message and is never a success state. The `graft-winf` feature `live-vhd` must not be on in a release build. Keep the choice of disk and the options built from it in portable code with `m_gui_` tests. | `gui` and `clippy-windows` green, each new test fails under a mutation |
 | W21 | The copy has its recovery environment switched off: `reagentc /info` on the booted copy says `Disabled` (boot-test run 51908162605). First measure whether it was `Enabled` on the source, add the line to `scripts/boot-test/migrate.ps1`. Then make the boot writer register the copied WinRE partition on the destination, offline, without touching the running system store or `ReAgent.xml` of the source. Say in your notes what you ran and what it changed before you write code. FR-B-04 stays. | `boot.ps1` reports `Enabled` and the boot-test fails if it does not |
 | W22 | `graft-gui.exe` asks for administrator rights when started, so a double click does not end in "not elevated". Embed the manifest from a `build.rs` with linker arguments, bins only, Windows MSVC only, no new dependency. `graft.exe` stays as it is, `help` and `probe` must work without rights. | a CI step reads `requireAdministrator` out of the built exe and fails without it, `gui` green |
+| W23 | Your note: `verify` once stopped `winf-live` with Win32 error 87 from `GetVolumeInformationW` on a volume GUID path. Loop that test on a `probe/` branch until it fails again, name the cause, then fix it where it lives. A retry is allowed only with the measured reason in your notes. | cause in your notes with the run that shows it, and a test or a loop that failed before the fix and passes after |
 
 ## STANDBY
 
