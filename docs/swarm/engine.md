@@ -376,3 +376,19 @@ NOTE: the engine's own refusal returns leave no manifest.tsv or log.txt; graft m
 
 DONE: E35, five requirements not met: FR-D-05, FR-V-04, FR-V-07, FR-E-06, FR-R-01
 READY: engine/e35-reaudit
+
+## E36: the E35 findings
+
+- (a) mismatches found before a cancel or read error are kept. With any mismatch, `run` and `resume` return FAIL (verdict.txt, printed summary, exit 1, `graft report`) whatever fails later; `RunReport.stopped` carries the later error
+- (b) the run directory must be under a mount point of a disk that is neither source nor destination, longest mount point wins, checked on the typed and the canonical path before anything is created
+- (c) the snapshot is taken by `BlockDevice::prepare`, inside a journalled Phase::Snapshot; automount is switched off after the snapshot, not before
+- (d) a failed detection call is REFUSED; line 3 of verdict.txt states the recorded verdict
+- (e) verdict.txt carries serial, model, capacity and sector size of both disks
+- every new test fails with its fix removed; the calls in windows.rs are cfg(windows) and have no unit test
+
+NOTE: lead: R17 now needs a third disk for evidence, REFUSALS.md and LIMITS.md do not say so
+NOTE: lead: `main` with D-56 is merged into this branch, the windows.rs conflict is resolved to the hook, so automount still goes off after the snapshot
+NOTE: winf: graft-gui does not show `RunReport.stopped`
+
+DONE: E36
+READY: engine/e36-findings

@@ -876,6 +876,7 @@ fn u_res_journal_records_every_phase() {
         "Preflight",
         "Plan",
         "Confirm",
+        "Snapshot",
         "LockDestination",
         "PartitionTable",
         "Copy",
@@ -888,11 +889,6 @@ fn u_res_journal_records_every_phase() {
         expected.push((phase, Event::Exit));
     }
     assert_eq!(sequence, expected);
-    assert!(report
-        .journal
-        .entries()
-        .iter()
-        .all(|entry| entry.phase.as_str() != "Snapshot"));
 }
 
 #[test]
@@ -6255,4 +6251,239 @@ fn u_run_report_times_copy_and_verify_on_run_and_resume() {
     std::thread::sleep(Duration::from_millis(5));
     assert!(graft_engine::runner::monotonic_millis() >= first + 5);
     let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+struct Trip {
+    inner: MockDevice,
+    at: u64,
+    cancel: Option<graft_engine::device::CancelToken>,
+}
+
+impl BlockDevice for Trip {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        if offset == self.at {
+            match &self.cancel {
+                Some(token) => token.cancel(),
+                None => return Err(DeviceError::Io("tripped read".to_string())),
+            }
+        }
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+enum AfterMismatch {
+    ReadError,
+    Cancel,
+    FailureAtVerifyExit,
+}
+
+fn mismatch_then(tag: &str, then: AfterMismatch) -> (RunReport, String) {
+    let (mut source, destination, plan) = devices();
+    let second = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512 + 1024 * 1024)
+        .unwrap();
+    let token = graft_engine::device::CancelToken::new();
+    let mut destination = Trip {
+        inner: destination.with_fault(MockFault::BitFlipAt(plan.partitions[0].first_lba * 512)),
+        at: match then {
+            AfterMismatch::FailureAtVerifyExit => u64::MAX,
+            _ => second,
+        },
+        cancel: matches!(then, AfterMismatch::Cancel).then(|| token.clone()),
+    };
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-m").unwrap();
+    let mut config = config();
+    if matches!(then, AfterMismatch::FailureAtVerifyExit) {
+        config.failpoint = Some(graft_engine::runner::Failpoint {
+            phase: graft_core::journal::Phase::Verify,
+            boundary: graft_engine::runner::Boundary::Exit,
+        });
+    }
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config,
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let text = store.read("verdict.txt").unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+    (report, text)
+}
+
+fn assert_failed_with_one_mismatch(report: &RunReport, text: &str) {
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert_eq!(report.outcome.mismatches.len(), 1);
+    assert!(text.starts_with("FAIL\n"), "{text}");
+    assert!(text.contains("verdict                FAIL\n"), "{text}");
+    assert!(text.contains("segments mismatched    1\n"), "{text}");
+    assert!(
+        text.contains("first mismatch         partition 0"),
+        "{text}"
+    );
+}
+
+#[test]
+fn u_verify_a_mismatch_survives_a_later_read_error() {
+    let (report, text) = mismatch_then("keep-read", AfterMismatch::ReadError);
+    assert_failed_with_one_mismatch(&report, &text);
+    assert!(report.stopped.unwrap().contains("tripped read"));
+}
+
+#[test]
+fn u_verify_a_mismatch_survives_a_cancel() {
+    let (report, text) = mismatch_then("keep-cancel", AfterMismatch::Cancel);
+    assert_failed_with_one_mismatch(&report, &text);
+}
+
+#[test]
+fn u_verify_a_failure_after_verify_stays_a_fail() {
+    let (report, text) = mismatch_then("keep-late", AfterMismatch::FailureAtVerifyExit);
+    assert_failed_with_one_mismatch(&report, &text);
+    assert!(report.stopped.unwrap().contains("failpoint"));
+}
+
+#[test]
+fn u_evid_a_refused_verdict_reads_refused_on_line_three() {
+    let (mut source, _, plan) = devices();
+    let mut destination = MockDevice::new("destination", "OTHER", 128 * 1024 * 1024, 512);
+    let directory = evidence_directory("refused-line");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-r").unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Refused);
+    let text = store.read("verdict.txt").unwrap();
+    assert_eq!(text.lines().nth(2), Some("verdict                REFUSED"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_verdict_names_both_disks() {
+    let (mut source, mut destination, plan) = devices();
+    let directory = evidence_directory("identity");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-i").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let text = store.read("verdict.txt").unwrap();
+    for line in [
+        "source_serial SRC0001",
+        "source_model Source NVMe",
+        "source_capacity 67108864",
+        "source_sector 512",
+        "destination_serial DST0001",
+        "destination_model Destination NVMe",
+        "destination_capacity 134217728",
+        "destination_sector 512",
+    ] {
+        assert!(text.lines().any(|found| found == line), "{line}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_the_snapshot_is_taken_inside_its_journalled_phase() {
+    let (_, mut destination, plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-journal");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-s").unwrap();
+    let mut seen = String::new();
+    {
+        let mut source = SnapshotBackedSource::deferred(
+            &mut provider,
+            &mut raw,
+            &two_extents(),
+            Duration::from_secs(30),
+            Box::new(|| {
+                seen = store.read("journal.tsv")?;
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert!(source.read_at(0, &mut [0u8; 512]).is_err());
+        run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&store),
+            None,
+        )
+        .unwrap();
+    }
+    assert!(seen.contains("\tSnapshot\tenter\t"), "{seen}");
+    assert!(!seen.contains("\tSnapshot\texit\t"), "{seen}");
+    let journal = store.read("journal.tsv").unwrap();
+    assert!(journal.contains("\tSnapshot\texit\t"), "{journal}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_a_snapshot_refused_during_the_run_writes_nothing() {
+    let (_, mut destination, plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::CreateFails("vss".to_string()));
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-refused");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-x").unwrap();
+    let mut source = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &two_extents(),
+        Duration::from_secs(30),
+        Box::new(|| Ok(())),
+    )
+    .unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Refused);
+    assert_eq!(destination.resident_bytes(), 0);
+    assert!(store.read("verdict.txt").unwrap().starts_with("REFUSED\n"));
+    let journal = store.read("journal.tsv").unwrap();
+    assert!(journal.contains("\tSnapshot\texit\t"), "{journal}");
+    let _ = std::fs::remove_dir_all(&directory);
 }

@@ -257,6 +257,9 @@ fn verdict(ui: &mut Ui, app: &App) {
     }
     match app.result() {
         Some(Ok(finished)) => {
+            if let Some(stopped) = &finished.stopped {
+                ui.label(RichText::new(format!("Stopped early: {stopped}")).color(DANGER_COLOUR));
+            }
             facts(ui, &finished.report);
             if let Some(evidence) = &finished.evidence {
                 ui.label(format!("Evidence saved in {evidence}"));
