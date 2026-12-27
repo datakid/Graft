@@ -15,7 +15,9 @@ use graft_core::manifest::Manifest;
 use graft_core::policy::{evaluate, Decision, Request};
 use graft_engine::boot::BootWriter;
 use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
-use graft_engine::evidence::{refuse_evidence_on_target, run_id_at, Evidence};
+use graft_engine::evidence::{
+    outcome_text, refuse_evidence_off_list, refuse_evidence_on_target, run_id_at, Evidence,
+};
 use graft_engine::guarded::check_destroy_confirmation;
 use graft_engine::lock::RunLock;
 use graft_engine::mock::MockDevice;
@@ -409,11 +411,36 @@ fn run_lock_is_held(options: &Options) -> bool {
     }
 }
 
-pub fn resolved_path(directory: &Path) -> PathBuf {
-    let absolute = match std::env::current_dir() {
+fn absolute_path(directory: &Path) -> PathBuf {
+    match std::env::current_dir() {
         Ok(current) if cfg!(windows) => current.join(directory),
         _ => directory.to_path_buf(),
-    };
+    }
+}
+
+pub fn detected<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, Stop> {
+    result.map_err(|error| Stop::refused(format!("refused: {error}")))
+}
+
+pub fn evidence_allowed(
+    typed: &Path,
+    run_root: &Path,
+    disks: &[DiskFacts],
+    source: u32,
+    destination: u32,
+) -> Result<(), Stop> {
+    refuse_evidence_off_list(
+        &absolute_path(typed),
+        &resolved_path(run_root),
+        disks,
+        source,
+        destination,
+    )
+    .map_err(|error| Stop::refused(format!("refused: {error}")))
+}
+
+pub fn resolved_path(directory: &Path) -> PathBuf {
+    let absolute = absolute_path(directory);
     for ancestor in absolute.ancestors() {
         if let Ok(found) = std::fs::canonicalize(ancestor) {
             return match absolute.strip_prefix(ancestor) {
@@ -1289,7 +1316,10 @@ pub fn finish_run(
     destination: &DiskFacts,
     windows_build: u32,
 ) -> i32 {
-    print!("{}", report.outcome.render_text());
+    print!("{}", outcome_text(report.verdict, &report.outcome));
+    if let Some(error) = &report.stopped {
+        println!("stopped                {error}");
+    }
     println!();
     println!("{}", environment_text(source, destination, windows_build));
     if let Some(store) = store {
@@ -1297,7 +1327,9 @@ pub fn finish_run(
             write_full_environment(store, source, destination, windows_build, report.verdict)
         {
             eprintln!("environment.txt not written: {error}");
-            return EXIT_ABORTED;
+            if report.verdict != graft_core::verdict::Verdict::Fail {
+                return EXIT_ABORTED;
+            }
         }
     }
     if let Some(root) = &report.evidence_root {
