@@ -156,7 +156,9 @@ fn config() -> RunConfig {
         failpoint: None,
         windows_build: 22631,
         destination_model: "Destination NVMe".to_string(),
+        source_model: source_disk().model,
         progress: graft_engine::Progress::default(),
+        clock: graft_engine::runner::monotonic_millis,
     }
 }
 
@@ -2328,6 +2330,8 @@ fn resume_in<S: BlockDevice, D: BlockDevice>(
     let request = graft_engine::Resume {
         earlier,
         source_partitions: &facts.partitions,
+        source_serial: "SRC0001",
+        source_model: &source_disk().model,
     };
     let result = graft_engine::resume(
         request,
@@ -2570,6 +2574,8 @@ fn u_res_resume_refuses_a_source_whose_partitions_differ() {
         let request = graft_engine::Resume {
             earlier: &stopped.earlier,
             source_partitions: &partitions,
+            source_serial: "SRC0001",
+            source_model: &source_disk().model,
         };
         assert_eq!(
             resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
@@ -2584,6 +2590,8 @@ fn u_res_resume_refuses_a_source_whose_partitions_differ() {
     let request = graft_engine::Resume {
         earlier: &stopped.earlier,
         source_partitions: &reordered,
+        source_serial: "SRC0001",
+        source_model: &source_disk().model,
     };
     assert_eq!(
         resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
@@ -6118,4 +6126,133 @@ fn u_verify_reads_a_record_longer_than_one_chunk() {
     .unwrap();
     assert_eq!(report.total_segments(), 1);
     assert!(report.is_clean(), "{}", report.render_text());
+}
+
+#[test]
+fn u_res_resume_refuses_another_source_disk() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{resume_admit, Boundary};
+    let stopped = stopped_at("res-identity", Phase::Copy, Boundary::Enter);
+    let facts = source_facts();
+    let info = stopped.destination.info().clone();
+    let model = source_disk().model;
+    let admit = |earlier: &graft_engine::EarlierRun, serial: &str, source_model: &str| {
+        resume_admit(
+            graft_engine::Resume {
+                earlier,
+                source_partitions: &facts.partitions,
+                source_serial: serial,
+                source_model,
+            },
+            &info,
+            "Destination NVMe",
+            MIB,
+        )
+    };
+    assert_eq!(admit(&stopped.earlier, "SRC0001", &model), Ok(Phase::Copy));
+    for (serial, source_model) in [("SRC0002", model.as_str()), ("SRC0001", "Another model")] {
+        assert!(matches!(
+            admit(&stopped.earlier, serial, source_model),
+            Err(GraftError::Refused(_))
+        ));
+    }
+    let mut silent = graft_core::journal::Journal::new();
+    for entry in stopped.earlier.journal.entries() {
+        if !entry.detail.starts_with("source serial=") {
+            silent.append(entry.phase, entry.event, &entry.detail);
+        }
+    }
+    let unrecorded = graft_engine::EarlierRun {
+        journal: silent,
+        plan: stopped.earlier.plan.clone(),
+        manifest: stopped.earlier.manifest.clone(),
+    };
+    assert!(matches!(
+        admit(&unrecorded, "SRC0001", &model),
+        Err(GraftError::JournalCorrupt(_))
+    ));
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_boot_recheck_that_hashed_nothing_is_not_made() {
+    use graft_engine::recheck::{recheck, Outcome, CONTENT};
+    let (mut source, mut destination, plan) = devices();
+    let store_root =
+        std::env::temp_dir().join(format!("graft-recheck-none-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    let store = graft_engine::evidence::Evidence::create(&store_root, "run-n").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let manifest =
+        graft_core::manifest::Manifest::parse(&store.read("manifest.tsv").unwrap()).unwrap();
+    let mut rewritten = plan.clone();
+    rewritten
+        .partitions
+        .retain(|target| matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows));
+    let content = |plan: &LayoutPlan, destination: &mut MockDevice| {
+        recheck(destination, plan, &manifest, MIB)
+            .into_iter()
+            .find(|check| check.name == CONTENT)
+            .unwrap()
+    };
+    assert_eq!(content(&plan, &mut destination).outcome, Outcome::Holds);
+    let none = content(&rewritten, &mut destination);
+    assert_eq!(none.outcome, Outcome::NotMade, "{}", none.detail);
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+fn ticking() -> u64 {
+    static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NOW.fetch_add(250, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn u_run_report_times_copy_and_verify_on_run_and_resume() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (mut source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.clock = ticking;
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (report.outcome.copy_millis, report.outcome.verify_millis),
+        (250, 250)
+    );
+    let mut stopped = stopped_at("timed", Phase::Copy, Boundary::Enter);
+    let (mut source, _destination, _plan) = devices();
+    let (result, _store) = resume_in(
+        &stopped.earlier,
+        &mut source,
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-t",
+        &settings,
+    );
+    let resumed = result.unwrap();
+    assert_eq!(
+        (resumed.outcome.copy_millis, resumed.outcome.verify_millis),
+        (250, 250)
+    );
+    let first = graft_engine::runner::monotonic_millis();
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(graft_engine::runner::monotonic_millis() >= first + 5);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
 }

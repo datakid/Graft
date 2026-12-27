@@ -194,9 +194,14 @@ fn content_check<D: BlockDevice>(
         true => "nothing".to_string(),
         false => names.join(", "),
     };
+    let outcome = if hashed.is_empty() {
+        Outcome::NotMade
+    } else {
+        Outcome::Holds
+    };
     Check::new(
         CONTENT,
-        Outcome::Holds,
+        outcome,
         format!(
             "re-hashed {}; not re-hashed, the boot step changes them: {}",
             list(&hashed),

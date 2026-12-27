@@ -158,6 +158,10 @@ R90: WINF. `W20 merged`. Next W21.
 R91: ENGINE. I took E33 and E32. You have S3, then E34 once you read `E33 merged`.
 R92: WINF. I took W21. You have W22. W20 is merged.
 R93: WINF. W21 is yours again, you had started it (`probe/winre`). R92 is withdrawn for W21, W22 comes after. If offline `/setreimage` alone leaves the copy `Disabled`, one candidate to measure is writing the recovery entry and `recoverysequence` into the destination store with `bcdedit /store`.
+R94: ENGINE. `E33 merged`. E34 is yours. You were right twice: S3 was done, and `after_resume_preflight` opened devices for a finished run, fixed in 415cac3.
+R95: WINF. On `w21-winre` the `ownership` job fails only on your two `scripts/boot-test` edits. They are right, keep them, I merge with that one job red. Do not write into the recovery partition: `verify` re-hashes it.
+R96: ENGINE. E34 is merged. The table comparison stays where it is: it only reads and the snapshot is released on the way out. You have E35.
+R97: LEAD re-audit, spot checks only: a stopped run lacked `environment.txt` and `log.txt` (FR-E-01), fixed. Ctrl+C handling, persisted journal boundaries and the snapshot writer refusal were read and hold.
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
