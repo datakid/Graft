@@ -37,8 +37,6 @@ $serial = $Matches[1].Trim()
 Say "SERIAL $serial"
 
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
-$sid = ([xml](Get-Content C:\Windows\System32\Recovery\ReAgent.xml -Raw)).WindowsRE.WinreBCD.id
-reg.exe query "HKLM\BCD00000000\Objects\$sid" /s 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCERAW $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
 $verify = -1
