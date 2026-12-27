@@ -1,19 +1,26 @@
 use crate::bcd::{
     bcdboot_arguments, bcdedit_arguments, device_drive_letter, fallback_action, locate_letter,
-    parse_enum_all, windows_loaders, FallbackAction,
+    parse_enum_all, windows_loaders, BcdEntry, FallbackAction,
 };
 use crate::destination::{planned_volumes, volume_at, PlannedVolumes};
 use crate::disk::{read_gpt_ids, update_disk_properties};
-use crate::enumerate::{system_directory, volume_layouts, volumes_of_letter};
+use crate::enumerate::{device_name, system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
 use crate::mount::{mount, DriveRoot};
 use crate::parse::gpt_partition_id_at;
+use crate::random::os_random;
 use crate::source_bcd::SourceStore;
 use crate::vss_abi::snapshot_volume_root;
+use crate::winre::{
+    configured_recovery, copied_partition, entry_guid, recovery_commands, relocated,
+    RecoveryEntries,
+};
+use graft_core::facts::PartitionKind;
 use graft_core::guid::Guid;
 use graft_core::layout::LayoutPlan;
 use graft_engine::boot::{BootError, BootReadBack, BootWriter};
-use std::io::ErrorKind;
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -28,6 +35,7 @@ const COPIED_STORE_FILES: [&str; 4] = [
     r"EFI\Microsoft\Boot\BCD.LOG1",
     r"EFI\Microsoft\Boot\BCD.LOG2",
 ];
+const REAGENT_XML: &str = r"Windows\System32\Recovery\ReAgent.xml";
 const OUTPUT_TAIL_BYTES: usize = 600;
 const VOLUME_ARRIVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const VOLUME_ARRIVAL_PAUSE: Duration = Duration::from_millis(500);
@@ -94,6 +102,16 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("{}: {error}", path.display())),
     }
+}
+
+fn overwrite(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let write = || {
+        let mut file = OpenOptions::new().write(true).open(path)?;
+        file.write_all(bytes)?;
+        file.set_len(bytes.len() as u64)?;
+        file.sync_all()
+    };
+    write().map_err(|error: std::io::Error| format!("{}: {error}", path.display()))
 }
 
 impl WinBootWriter {
@@ -223,6 +241,90 @@ impl WinBootWriter {
         Ok(())
     }
 
+    fn default_entry(&self, store: &str) -> Result<BcdEntry, BootError> {
+        let arguments: Vec<String> = ["/store", store, "/enum", "{default}", "/v"]
+            .map(str::to_string)
+            .into();
+        let output = run_tool("bcdedit.exe", &arguments).map_err(BootError::Install)?;
+        parse_enum_all(&output.stdout)
+            .into_iter()
+            .next()
+            .filter(|_| output.code == 0)
+            .ok_or_else(|| {
+                BootError::Install(format!(
+                    "bcdedit shows no default entry, exit {}: {}",
+                    output.code,
+                    output.tail()
+                ))
+            })
+    }
+
+    fn register_recovery(&self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let Destination::Disk {
+            index,
+            mounted: Some(mounted),
+        } = &self.destination
+        else {
+            return Ok(());
+        };
+        let failed =
+            |message: String| BootError::Install(format!("recovery environment: {message}"));
+        let path = PathBuf::from(format!("{}{REAGENT_XML}", mounted.windows.root()));
+        let Some(bytes) = read_optional(&path).map_err(failed)? else {
+            return Ok(());
+        };
+        let xml = String::from_utf8(bytes)
+            .map_err(|_| failed(format!("{} is not UTF-8", path.display())))?;
+        let Some(recovery) = configured_recovery(&xml).map_err(failed)? else {
+            return Ok(());
+        };
+        let directory = system_directory().map_err(|error| failed(error.to_string()))?;
+        let running = directory.chars().next().unwrap_or_default();
+        let (source_disk, _) = self.device_guids(running)?;
+        let Some(partition) = copied_partition(&recovery, plan, source_disk) else {
+            return Ok(());
+        };
+        let offset = partition
+            .first_lba
+            .checked_mul(u64::from(plan.sector_size))
+            .ok_or_else(|| failed("the partition starts past the end of u64".to_string()))?;
+        let volume = if partition.kind == PartitionKind::Windows {
+            mounted.windows.root().trim_end_matches('\\').to_string()
+        } else {
+            let path = wait_for_volume(*index, offset)?;
+            device_name(&path).map_err(|error| failed(error.to_string()))?
+        };
+        let store = self
+            .esp_file(BOOT_STORE)
+            .map_err(BootError::Install)?
+            .display()
+            .to_string();
+        let default = self.default_entry(&store)?;
+        let mut random = [0u8; 16];
+        os_random(&mut random).map_err(|error| failed(error.to_string()))?;
+        let entries = RecoveryEntries {
+            options: entry_guid(random),
+            loader: recovery.loader,
+            volume,
+            directory: recovery.directory,
+            locale: default.value("locale").map(str::to_string),
+            resume: default.value("resumeobject").map(str::to_string),
+        };
+        for arguments in recovery_commands(&store, &entries) {
+            let output = run_tool("bcdedit.exe", &arguments).map_err(failed)?;
+            if output.code != 0 {
+                return Err(failed(format!(
+                    "bcdedit {} exited with {}: {}",
+                    arguments[2..].join(" "),
+                    output.code,
+                    output.tail()
+                )));
+            }
+        }
+        let moved = relocated(&xml, plan.disk_guid, offset).map_err(failed)?;
+        overwrite(&path, moved.as_bytes()).map_err(failed)
+    }
+
     fn repair_fallback_loader(&self) -> Result<(), BootError> {
         let manager_path = self.esp_file(BOOT_MANAGER).map_err(BootError::Install)?;
         let fallback_path = self.esp_file(FALLBACK_LOADER).map_err(BootError::Install)?;
@@ -347,7 +449,8 @@ impl BootWriter for WinBootWriter {
         let outcome = self
             .mount_destination(plan)
             .and_then(|()| self.discard_copied_store())
-            .and_then(|()| self.run_bcdboot());
+            .and_then(|()| self.run_bcdboot())
+            .and_then(|()| self.register_recovery(plan));
         match outcome {
             Ok(()) => self.source_before = Some(before),
             Err(_) => self.unmount(),
@@ -396,29 +499,40 @@ fn check_disk_is_planned(
     Ok(())
 }
 
-fn wait_for_volumes(index: u32, planned: &PlannedVolumes) -> Result<(String, String), BootError> {
+fn wait_for<T>(mut look: impl FnMut() -> Result<T, String>) -> Result<T, BootError> {
     let start = Instant::now();
     loop {
-        let found = volume_layouts()
-            .map_err(|error| error.to_string())
-            .and_then(|volumes| {
-                let esp = volume_at(&volumes, index, planned.esp.offset_bytes)?;
-                let windows = volume_at(&volumes, index, planned.windows.offset_bytes)?;
-                match (esp, windows) {
-                    (Some(esp), Some(windows)) => Ok((esp.to_string(), windows.to_string())),
-                    _ => Err(format!(
-                        "disk {index} has no volume yet for the ESP or the Windows partition"
-                    )),
-                }
-            });
-        match found {
-            Ok(volumes) => return Ok(volumes),
+        match look() {
+            Ok(found) => return Ok(found),
             Err(message) if start.elapsed() >= VOLUME_ARRIVAL_TIMEOUT => {
                 return Err(BootError::Install(message))
             }
             Err(_) => std::thread::sleep(VOLUME_ARRIVAL_PAUSE),
         }
     }
+}
+
+fn wait_for_volume(index: u32, offset_bytes: u64) -> Result<String, BootError> {
+    wait_for(|| {
+        let volumes = volume_layouts().map_err(|error| error.to_string())?;
+        volume_at(&volumes, index, offset_bytes)?
+            .map(str::to_string)
+            .ok_or_else(|| format!("disk {index} has no volume yet at byte {offset_bytes}"))
+    })
+}
+
+fn wait_for_volumes(index: u32, planned: &PlannedVolumes) -> Result<(String, String), BootError> {
+    wait_for(|| {
+        let volumes = volume_layouts().map_err(|error| error.to_string())?;
+        let esp = volume_at(&volumes, index, planned.esp.offset_bytes)?;
+        let windows = volume_at(&volumes, index, planned.windows.offset_bytes)?;
+        match (esp, windows) {
+            (Some(esp), Some(windows)) => Ok((esp.to_string(), windows.to_string())),
+            _ => Err(format!(
+                "disk {index} has no volume yet for the ESP or the Windows partition"
+            )),
+        }
+    })
 }
 
 impl WinBootWriter {

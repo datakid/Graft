@@ -36,6 +36,7 @@ if (-not ($found -match "serial (.+)$")) { Say "ERROR no serial in the probe out
 $serial = $Matches[1].Trim()
 Say "SERIAL $serial"
 
+reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
 $verify = -1

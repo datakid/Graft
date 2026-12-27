@@ -226,7 +226,7 @@ pub(crate) fn windows_volume_extents() -> Result<Vec<VolumeExtent>, WinError> {
     volume_extents(&volume_of_directory(&windows_directory()?)?)
 }
 
-fn device_name(guid_path: &str) -> Result<String, WinError> {
+pub(crate) fn device_name(guid_path: &str) -> Result<String, WinError> {
     let name = guid_path.trim_start_matches(r"\\?\").trim_end_matches('\\');
     let wide = to_wide(name);
     let mut buffer = [0u16; DIRECTORY_CHARS];

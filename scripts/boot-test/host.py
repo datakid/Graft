@@ -1,5 +1,6 @@
 import argparse
 import pathlib
+import re
 import shutil
 import socket
 import subprocess
@@ -170,6 +171,10 @@ def require(condition, message):
         raise SystemExit(f"::error::{message}")
 
 
+def recovery_enabled(log, tag):
+    return re.search(rf"GRAFT-{tag}\s+Windows RE status:\s+Enabled", log) is not None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--iso", required=True)
@@ -199,12 +204,14 @@ def main():
             60,
         )
         require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
+        require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")
         passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
 
         boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)
         require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
         require(f"GRAFT-BOOT size={DESTINATION_BYTES} " in boot, "Windows did not run from the destination")
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
+        require(recovery_enabled(boot, "WINRE"), "the booted copy has its recovery environment off")
         say("::notice::the copy booted alone and its files match")
         require(passed, "the copy booted, the migration did not report PASS")
     finally:
