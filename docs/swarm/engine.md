@@ -387,7 +387,7 @@ READY: engine/e35-reaudit
 - every new test fails with its fix removed; the calls in windows.rs are cfg(windows) and have no unit test
 
 NOTE: lead: R17 now needs a third disk for evidence, REFUSALS.md and LIMITS.md do not say so
-NOTE: lead: windows.rs will conflict with lead/bitlocker, both move the automount guard after the snapshot; keep the hook from this branch
+NOTE: lead: `main` with D-56 is merged into this branch, the windows.rs conflict is resolved to the hook, so automount still goes off after the snapshot
 NOTE: winf: graft-gui does not show `RunReport.stopped`
 
 DONE: E36
