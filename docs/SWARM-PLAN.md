@@ -138,6 +138,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-55 | W21 findings. (a) Automount is switched off only after the source snapshot exists, otherwise the copy is born with it off and its recovery partition is never mounted. The boot test fails a copy with automount off. (b) The boot writer registers the recovery environment only when the source's `ReAgent.xml` says enabled, and a failure to register it fails the boot step, it is not skipped quietly. |
 | D-56 | D-12 amended: the sector that is checked for `-FVE-FS-` is read from the physical disk at the volume's first extent, never through the volume device, where an unlocked BitLocker volume reads as plain NTFS. |
 | D-57 | E35: a mismatch found by Verify gives FAIL whatever stops the run later; the run directory is accepted only under a mount point of a local disk that is neither source nor destination; the journal opens before the snapshot; a failed detection call is REFUSED. Job E36. |
+| D-58 | Automounting already off when a run starts is the user's setting and the copy inherits it: Graft warns and names `mountvol /E`, and changes nothing. Job E37. |
 
 ## 5. Ownership
 
