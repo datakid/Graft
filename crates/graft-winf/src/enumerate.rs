@@ -109,41 +109,40 @@ fn label_and_file_system(guid_path: &str) -> Result<(String, String), WinError> 
             VOLUME_TEXT_CHARS as u32,
         )
     };
-    if done == 0 {
-        let first = last_error();
-        if first == 87 {
-            let start = std::time::Instant::now();
-            let mut previous = first;
-            for attempt in 0..200 {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-                let again = unsafe {
-                    GetVolumeInformationW(
-                        root.as_ptr(),
-                        label.as_mut_ptr(),
-                        VOLUME_TEXT_CHARS as u32,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        file_system.as_mut_ptr(),
-                        VOLUME_TEXT_CHARS as u32,
-                    )
-                };
-                let now = if again == 0 { last_error() } else { 0 };
-                if attempt % 20 == 0 || now != previous {
-                    eprintln!(
-                        "PROBE87 {guid_path} attempt {attempt} ms {} code {now} fs {:?} mounts {:?} extents {:?}",
-                        start.elapsed().as_millis(),
-                        wide_until_nul(&file_system, "fs").ok(),
-                        mount_points(guid_path),
-                        volume_extents(guid_path)
-                    );
-                }
-                previous = now;
-                if now == 0 {
-                    break;
-                }
-            }
+    let first = if done == 0 { last_error() } else { 0 };
+    let offline = || -> Result<bool, u32> {
+        let device = normalise_volume_path(guid_path).map_err(|_| 0u32)?;
+        let handle = open_device(&device, 0).map_err(|error| error.code())?;
+        match query::<()>(&handle, 0x0056_0010, None, 16, "IOCTL_VOLUME_IS_OFFLINE") {
+            Ok(_) => Ok(true),
+            Err(error) => Err(error.code()),
         }
+    };
+    eprintln!(
+        "PROBEV {guid_path} code {first} offline {:?} extents {:?}",
+        offline(),
+        volume_extents(guid_path).map(|found| found.iter().map(|e| (e.disk_number, e.offset_bytes)).collect::<Vec<_>>())
+    );
+    if first == 87 {
+        for attempt in 0..5 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let again = unsafe {
+                GetVolumeInformationW(
+                    root.as_ptr(),
+                    label.as_mut_ptr(),
+                    VOLUME_TEXT_CHARS as u32,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    file_system.as_mut_ptr(),
+                    VOLUME_TEXT_CHARS as u32,
+                )
+            };
+            let now = if again == 0 { last_error() } else { 0 };
+            eprintln!("PROBE87 {guid_path} attempt {attempt} code {now} offline {:?}", offline());
+        }
+    }
+    if first != 0 {
         return Err(WinError::new("GetVolumeInformationW", first, guid_path));
     }
     Ok((
