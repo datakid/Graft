@@ -165,7 +165,11 @@ impl WinDisk {
     }
 }
 
-fn read_positioned(handle: &Handle, position: u64, buffer: &mut [u8]) -> Result<usize, WinError> {
+pub(crate) fn read_positioned(
+    handle: &Handle,
+    position: u64,
+    buffer: &mut [u8],
+) -> Result<usize, WinError> {
     let mut overlapped = overlapped_at(position);
     let mut transferred = 0u32;
     let done = unsafe {

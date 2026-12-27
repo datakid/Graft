@@ -237,11 +237,6 @@ where
         ));
     }
     let _privilege = enable_manage_volume().map_err(aborted)?;
-    let automount = AutoMountGuard::disable().map_err(aborted)?;
-    let _automount = RestoreOnDrop::new(
-        move || automount.restore().map_err(|error| error.to_string()),
-        |message| eprintln!("{message}"),
-    );
     let volumes = mounted_copies(source);
     if volumes.is_empty() {
         return Err(aborted("no mounted source volume to snapshot"));
@@ -259,6 +254,11 @@ where
     let mut reader =
         SnapshotBackedSource::open(&mut provider, &mut raw, &extents, SNAPSHOT_TIMEOUT)
             .map_err(engine_stop)?;
+    let automount = AutoMountGuard::disable().map_err(aborted)?;
+    let _automount = RestoreOnDrop::new(
+        move || automount.restore().map_err(|error| error.to_string()),
+        |message| eprintln!("{message}"),
+    );
     let locks = lock_volumes(destination)?;
     let mut writer = open_writing(destination)?;
     let mut boot = WinBootWriter::for_destination(destination.index, SourceStore::System);
