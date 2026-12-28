@@ -66,6 +66,7 @@ pub struct Survey {
     pub plan: String,
     pub findings: Vec<Finding>,
     pub allowed: bool,
+    pub notice: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

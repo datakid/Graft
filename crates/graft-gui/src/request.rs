@@ -1,6 +1,9 @@
+use std::fmt::Display;
 use std::path::Path;
 
-use graft_cli::{check, run_seed, seed_from, source_report, Options, Stop, Transferred};
+use graft_cli::{
+    automount_notice, check, run_seed, seed_from, source_report, Options, Stop, Transferred,
+};
 use graft_core::facts::{DiskFacts, SourceFacts};
 use graft_engine::evidence::Evidence;
 use graft_engine::runner::{write_full_environment, RunReport};
@@ -114,6 +117,16 @@ pub fn survey_from(
         },
         findings: decision.findings,
         allowed,
+        notice: None,
+    }
+}
+
+impl Survey {
+    pub fn with_automount<E: Display>(self, enabled: Result<bool, E>) -> Result<Survey, Stop> {
+        Ok(Survey {
+            notice: automount_notice(enabled)?,
+            ..self
+        })
     }
 }
 

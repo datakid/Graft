@@ -190,7 +190,9 @@ fn checks(ui: &mut Ui, app: &App) {
     let Some(survey) = app.survey() else {
         return;
     };
-    if survey.findings.is_empty() {
+    if let Some(notice) = &survey.notice {
+        ui.label(RichText::new(notice).color(WARNING_COLOUR));
+    } else if survey.findings.is_empty() {
         ui.label("No problems found.");
     }
     for finding in &survey.findings {
