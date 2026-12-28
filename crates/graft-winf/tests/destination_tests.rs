@@ -2,7 +2,7 @@ use graft_core::facts::PartitionKind;
 use graft_core::guid::Guid;
 use graft_core::layout::{LayoutPlan, TargetAction, TargetPartition};
 use graft_winf::destination::{
-    ask_while_not_ready, free_drive_letters, planned_volumes, volume_at,
+    ask_while_not_ready, free_drive_letters, planned_volumes, run_again_if_not_ready, volume_at,
 };
 use graft_winf::parse::VolumeExtent;
 use std::io;
@@ -171,4 +171,42 @@ fn u_dest_a_volume_that_stays_not_ready_ends_in_that_error() {
     .expect_err("never ready");
     assert_eq!(error.raw_os_error(), Some(21));
     assert!(asked > 1, "asked {asked} times");
+}
+
+fn tool_runs(codes: &[i32], not_ready: bool) -> (i32, usize, usize) {
+    let mut runs = 0;
+    let mut looked = 0;
+    let code = run_again_if_not_ready(
+        || {
+            runs += 1;
+            Ok::<i32, ()>(codes[runs - 1])
+        },
+        |code| *code == 0,
+        || {
+            looked += 1;
+            not_ready
+        },
+    )
+    .expect("the tool ran");
+    (code, runs, looked)
+}
+
+#[test]
+fn u_dest_a_tool_refused_by_a_volume_that_was_not_ready_runs_again() {
+    assert_eq!(tool_runs(&[31, 0], true), (0, 2, 1));
+}
+
+#[test]
+fn u_dest_a_tool_that_fails_on_ready_volumes_is_not_run_again() {
+    assert_eq!(tool_runs(&[31], false), (31, 1, 1));
+}
+
+#[test]
+fn u_dest_a_tool_that_succeeds_is_run_once() {
+    assert_eq!(tool_runs(&[0], true), (0, 1, 0));
+}
+
+#[test]
+fn u_dest_a_tool_is_run_again_only_once() {
+    assert_eq!(tool_runs(&[31, 31], true), (31, 2, 1));
 }

@@ -24,6 +24,14 @@ pub fn wait_for_root(root: &str) -> io::Result<()> {
     }
 }
 
+pub(crate) fn waited_for_root(root: &str) -> bool {
+    let refused = matches!(
+        std::fs::read_dir(root),
+        Err(error) if error.raw_os_error() == Some(ERROR_NOT_READY as i32)
+    );
+    refused && wait_for_root(root).is_ok()
+}
+
 fn to_wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }

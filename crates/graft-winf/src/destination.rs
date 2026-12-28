@@ -88,6 +88,18 @@ pub fn ask_while_not_ready(
     }
 }
 
+pub fn run_again_if_not_ready<T, E>(
+    mut run: impl FnMut() -> Result<T, E>,
+    succeeded: impl Fn(&T) -> bool,
+    mut waited_for_a_volume: impl FnMut() -> bool,
+) -> Result<T, E> {
+    let first = run()?;
+    if succeeded(&first) || !waited_for_a_volume() {
+        return Ok(first);
+    }
+    run()
+}
+
 pub fn free_drive_letters(taken: u32) -> Vec<char> {
     ('D'..='Z')
         .rev()
