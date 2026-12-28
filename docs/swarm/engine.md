@@ -417,3 +417,17 @@ NOTE: winf: in the GUI the warning reaches only log.txt, `graft-gui` calls `run_
 
 DONE: E37
 READY: engine/e37-automount
+
+## E38: resume against real virtual disks
+
+- `w_cli_02`: a run cancelled during Copy resumes to PASS, payload equal. With resume copying nothing (probe/e38-resume-copies-nothing, run 52390283689) it fails: verdict ABORTED, bcdboot cannot load from the empty volume
+- `w_cli_03`: the destination is detached and reattached with automounting on. Windows mounts it at `E:\` and `resume` refuses, unchanged. Exact output (run 52395461435):
+  `R02  REFUSAL   Destination is in use — E:\`
+  `resume refused: no device was written`
+- the user removes that letter, `mountvol E:\ /D` from an administrator prompt (or Remove in Disk Management), and runs the same `resume` again: PASS, payload equal
+- found by `w_cli_03` and fixed: after the letter was removed, resume copied and verified 238 of 238 segments and then ended FAIL, `boot install failed: FindFirstFileW failed with Win32 error 21` (run 52390269126). `with_devices` held the destination volume locks while the boot writer mounted the same volume. They are now released when the boot writer is first called (`UnlockedForBoot`), every raw write is done by then
+
+NOTE: winf: `run_live_tests.rs` also holds its volume locks across `run`; it never reaches a volume that keeps its GUID, so it does not see this
+
+DONE: E38
+READY: engine/e38-live-resume
