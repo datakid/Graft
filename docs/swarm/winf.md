@@ -312,3 +312,14 @@ NOTE: W25 guard seen working: probe/w25-guards run 52289762833, 932 looped passe
 NOTE: W26: `Survey.notice` carries `automount_notice` to the Checks screen; a failed query refuses the survey, as in E37. `w26_the_checks_screen_warns_that_automounting_is_off` fails with the line removed from `view.rs`. The `machine.rs` call is compiled for Windows but no test runs it.
 DONE: W26
 READY: winf/w26-automount 70e2e60 run 52306719868 all green
+
+NOTE: W27: `graft_winf::KeepAwake::request()` holds `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` on its own thread until drop; a refused request is an `Err`. New `windows-sys` feature `Win32_System_Power`, `Cargo.lock` unchanged. `w_power_01` reads `powercfg /requests`: listed only while a guard lives.
+DONE: W27
+READY: winf/w27-keepawake 9c70842 run 52390260309 all green
+NOTE: W28: each candidate lists its volumes in disk order (letter, label, file system, size) or `no volumes`. Both `w28_*` tests fail with the lines removed from `view.rs`.
+REQUEST: lead: `DiskFacts` has no partition list, so a disk whose partitions Windows makes no volume for (some Linux layouts, or a volume skipped by D-17) can read `no volumes` while it holds data. Not measured. Say the word if the line should also show the partition style or count.
+DONE: W28
+READY: winf/w28-disk-contents 0626731 run 52391279144 all green; contains winf/w27-keepawake
+NOTE: W29: `Elapsed` from the start of the run; an estimate for copy or verify only after 10 s and 1 % of that step's bytes, none once its bytes are done. Tests drive `App::tick`. The progress bar, unchanged here, already reads 100 % during boot setup and report, before the verdict.
+DONE: W29
+READY: winf/w29-time-left ccb00fb run 52392194585 all green, boot-test run 52392822193 green; contains W27 and W28
