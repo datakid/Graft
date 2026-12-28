@@ -27,7 +27,15 @@ pub struct RunConfig {
     pub failpoint: Option<Failpoint>,
     pub windows_build: u32,
     pub destination_model: String,
+    pub source_model: String,
     pub progress: Progress,
+    pub clock: fn() -> u64,
+}
+
+pub fn monotonic_millis() -> u64 {
+    static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let elapsed = STARTED.get_or_init(std::time::Instant::now).elapsed();
+    u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 impl Default for RunConfig {
@@ -42,13 +50,16 @@ impl Default for RunConfig {
             failpoint: None,
             windows_build: 22631,
             destination_model: String::new(),
+            source_model: String::new(),
             progress: Progress::default(),
+            clock: monotonic_millis,
         }
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct RunReport {
+    pub stopped: Option<String>,
     pub verdict: Verdict,
     pub outcome: RunOutcome,
     pub plan: LayoutPlan,
@@ -427,6 +438,18 @@ pub fn verify_records<D: BlockDevice>(
     progress: &Progress,
 ) -> Result<VerificationReport, GraftError> {
     let mut report = VerificationReport::new();
+    verify_into(&mut report, writer, destination, records, cancel, progress)?;
+    Ok(report)
+}
+
+fn verify_into<D: BlockDevice>(
+    report: &mut VerificationReport,
+    writer: &mut GuardedWriter,
+    destination: &mut D,
+    records: &[SegmentRecord],
+    cancel: Option<&CancelToken>,
+    progress: &Progress,
+) -> Result<(), GraftError> {
     let chunk_limit = 4 * 1024 * 1024u64;
     for record in records {
         check_cancel(cancel)?;
@@ -451,7 +474,7 @@ pub fn verify_records<D: BlockDevice>(
         });
         progress.add_verified(record.len);
     }
-    Ok(report)
+    Ok(())
 }
 
 pub fn compare_table(plan: &LayoutPlan, table: &GptTable) -> Result<(), GraftError> {
@@ -678,6 +701,8 @@ pub struct EarlierRun {
 pub struct Resume<'a> {
     pub earlier: &'a EarlierRun,
     pub source_partitions: &'a [SourcePartition],
+    pub source_serial: &'a str,
+    pub source_model: &'a str,
 }
 
 #[derive(Clone, Copy)]
@@ -726,7 +751,7 @@ pub fn resume<D: BlockDevice, S: BlockDevice>(
     )
 }
 
-fn record_resume_refusal(
+fn record_refusal(
     journal: &Journal,
     outcome: &RunOutcome,
     evidence: Option<&Evidence>,
@@ -737,6 +762,24 @@ fn record_resume_refusal(
         store.write_failed_verdict(Verdict::Refused, outcome, &error.to_string())?;
     }
     Ok(())
+}
+
+fn identity_text<S: BlockDevice, D: BlockDevice>(
+    source: &S,
+    destination: &D,
+    config: &RunConfig,
+) -> String {
+    let lines = |role: &str, info: &DeviceInfo, model: &str| {
+        format!(
+            "{role}_serial {}\n{role}_model {model}\n{role}_capacity {}\n{role}_sector {}\n",
+            info.serial, info.capacity_bytes, info.sector_size
+        )
+    };
+    format!(
+        "{}{}",
+        lines("source", source.info(), &config.source_model),
+        lines("destination", destination.info(), &config.destination_model)
+    )
 }
 
 fn execute<D: BlockDevice, S: BlockDevice>(
@@ -757,6 +800,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
     config.progress.begin(plan.total_copy_bytes());
     let mut outcome = RunOutcome::default();
     let mut writer = GuardedWriter::new(plan, &config.typed_serial, &source.info().serial);
+    let described =
+        evidence.map(|store| store.describing(&identity_text(source, destination, config)));
+    let evidence = described.as_ref();
     let control = RunControl {
         evidence,
         failpoint: config.failpoint,
@@ -784,6 +830,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     plan: plan.clone(),
                     evidence_root: evidence.map(|store| store.root().display().to_string()),
                     journal: journal.clone(),
+                    stopped: None,
                 });
             }
             stage.note(format!(
@@ -793,8 +840,13 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                 destination.info().sector_size,
                 config.destination_model
             ));
+            stage.note(format!(
+                "source serial={} model={}",
+                source.info().serial,
+                config.source_model
+            ));
             if let Work::Resumed(request) = work {
-                let admitted = admit(
+                let admitted = resume_admit(
                     request,
                     destination.info(),
                     &config.destination_model,
@@ -802,7 +854,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                 );
                 if let Err(error) = admitted {
                     stage.close(format!("resume refused: {error}"))?;
-                    record_resume_refusal(&journal, &outcome, evidence, &error)?;
+                    record_refusal(&journal, &outcome, evidence, &error)?;
                     return Err(error);
                 }
             }
@@ -836,9 +888,41 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     plan: plan.clone(),
                     evidence_root: evidence.map(|store| store.root().display().to_string()),
                     journal: journal.clone(),
+                    stopped: None,
                 });
             }
             stage.close("serial and destroy confirmed")?;
+        }
+
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::Snapshot, "")?;
+            match source.prepare() {
+                Ok(()) => stage.close("source ready")?,
+                Err(GraftError::Refused(reasons)) => {
+                    stage.close(format!("source not ready: {}", reasons.join("; ")))?;
+                    let error = GraftError::Refused(reasons);
+                    record_refusal(&journal, &outcome, evidence, &error)?;
+                    return Ok(RunReport {
+                        verdict: Verdict::Refused,
+                        outcome: outcome.clone(),
+                        plan: plan.clone(),
+                        evidence_root: evidence.map(|store| store.root().display().to_string()),
+                        journal: journal.clone(),
+                        stopped: Some(error.to_string()),
+                    });
+                }
+                Err(error) => {
+                    stage.close(format!("source not ready: {error}"))?;
+                    if let Some(store) = evidence {
+                        store.write_failed_verdict(
+                            Verdict::Aborted,
+                            &outcome,
+                            &error.to_string(),
+                        )?;
+                    }
+                    return Err(error);
+                }
+            }
         }
 
         {
@@ -877,7 +961,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         Ok(()) => stage.close("destination table matches the plan")?,
                         Err(error) => {
                             stage.close(format!("resume refused: {error}"))?;
-                            record_resume_refusal(&journal, &outcome, evidence, &error)?;
+                            record_refusal(&journal, &outcome, evidence, &error)?;
                             return Err(error);
                         }
                     },
@@ -898,7 +982,8 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     manifest.record(record);
                     Ok(())
                 };
-                match copy_partition(
+                let started = (config.clock)();
+                let copied = copy_partition(
                     &mut writer,
                     destination,
                     source,
@@ -909,7 +994,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         cancel,
                     },
                     &mut completed,
-                ) {
+                );
+                outcome.copy_millis = (config.clock)().saturating_sub(started);
+                match copied {
                     Ok(()) => {
                         outcome.bytes_written = writer.bytes_written();
                         stage.close(format!("{} segments", manifest.records().len()))?;
@@ -936,60 +1023,58 @@ fn execute<D: BlockDevice, S: BlockDevice>(
 
             {
                 let stage = Stage::new(&mut journal, &control, Phase::Verify, "")?;
-                let checked =
-                    verify_records(&mut writer, destination, &records, cancel, &config.progress)
-                        .and_then(|report| {
-                            verify_table_regions(&mut writer, destination, plan)
-                                .map(|table| (report, table))
-                        });
-                match checked {
-                    Ok((report, table_mismatches)) => {
-                        outcome.segments_total = report.segments.len() as u64;
-                        outcome.segments_verified = report
-                            .segments
-                            .iter()
-                            .filter(|segment| segment.matches())
-                            .count() as u64;
-                        outcome.bytes_verified = report.bytes_verified;
-                        outcome.mismatches = report
-                            .mismatches()
-                            .iter()
-                            .map(|segment| Mismatch {
-                                partition: segment.partition,
-                                offset: segment.offset,
-                                len: segment.len,
-                                source_digest: segment.source_digest.clone(),
-                                destination_digest: segment.destination_digest.clone(),
-                            })
-                            .collect();
+                let started = (config.clock)();
+                let mut report = VerificationReport::new();
+                let checked = verify_into(
+                    &mut report,
+                    &mut writer,
+                    destination,
+                    &records,
+                    cancel,
+                    &config.progress,
+                )
+                .and_then(|()| verify_table_regions(&mut writer, destination, plan));
+                outcome.verify_millis = (config.clock)().saturating_sub(started);
+                outcome.segments_total = records.len() as u64;
+                outcome.segments_verified = report
+                    .segments
+                    .iter()
+                    .filter(|segment| segment.matches())
+                    .count() as u64;
+                outcome.bytes_verified = report.bytes_verified;
+                outcome.mismatches = report
+                    .mismatches()
+                    .iter()
+                    .map(|segment| Mismatch {
+                        partition: segment.partition,
+                        offset: segment.offset,
+                        len: segment.len,
+                        source_digest: segment.source_digest.clone(),
+                        destination_digest: segment.destination_digest.clone(),
+                    })
+                    .collect();
+                for segment in report.segments.iter().filter(|segment| segment.matches()) {
+                    manifest.mark_verified(segment.partition, segment.offset);
+                }
+                let cancelled = match checked {
+                    Ok(table_mismatches) => {
                         outcome.mismatches.extend(table_mismatches);
-                        let bad: Vec<(u32, u64)> = report
-                            .mismatches()
-                            .iter()
-                            .map(|segment| (segment.partition, segment.offset))
-                            .collect();
-                        for record in &records {
-                            if !bad.iter().any(|(partition, offset)| {
-                                *partition == record.partition && *offset == record.offset
-                            }) {
-                                manifest.mark_verified(record.partition, record.offset);
-                            }
-                        }
-                        if outcome.mismatches.is_empty() && check_cancel(cancel).is_err() {
-                            stage.cancel();
-                            break 'phases Verdict::Aborted;
-                        }
-                        stage.close(format!("{} mismatches", outcome.mismatches.len()))?;
+                        outcome.mismatches.is_empty() && check_cancel(cancel).is_err()
                     }
-                    Err(error) if is_cancel(&error) => {
-                        stage.cancel();
-                        break 'phases Verdict::Aborted;
-                    }
+                    Err(error) if is_cancel(&error) => true,
                     Err(error) => {
                         stage.close(format!("verification failed: {error}"))?;
                         return Err(error);
                     }
+                };
+                if cancelled {
+                    stage.cancel();
+                    break 'phases outcome
+                        .mismatches
+                        .first()
+                        .map_or(Verdict::Aborted, |_| Verdict::Fail);
                 }
+                stage.close(format!("{} mismatches", outcome.mismatches.len()))?;
             }
 
             {
@@ -1066,6 +1151,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
             plan: plan.clone(),
             evidence_root: evidence.map(|store| store.root().display().to_string()),
             journal: journal.clone(),
+            stopped: None,
         })
     })();
 
@@ -1074,11 +1160,28 @@ fn execute<D: BlockDevice, S: BlockDevice>(
             outcome.bytes_written = writer.bytes_written();
             let _ = record_failed_exit(store, &journal, &manifest, &outcome, error);
         }
+        let _ = store.write_log(&format!(
+            "stopped: {}\n",
+            error.to_string().replace(['\r', '\n'], " ")
+        ));
     }
-    result
+    match result {
+        Err(error) if !outcome.mismatches.is_empty() => Ok(RunReport {
+            verdict: Verdict::Fail,
+            outcome,
+            plan: plan.clone(),
+            evidence_root: evidence.map(|store| store.root().display().to_string()),
+            journal,
+            stopped: Some(error.to_string()),
+        }),
+        other => other,
+    }
 }
 
-fn failed_exit_verdict(journal: &Journal, error: &GraftError) -> Verdict {
+fn failed_exit_verdict(journal: &Journal, outcome: &RunOutcome, error: &GraftError) -> Verdict {
+    if !outcome.mismatches.is_empty() {
+        return Verdict::Fail;
+    }
     if matches!(error, GraftError::Aborted(_)) {
         return Verdict::Aborted;
     }
@@ -1097,7 +1200,7 @@ fn record_failed_exit(
 ) -> Result<(), GraftError> {
     let _ = store.write_manifest(manifest);
     store.write_failed_verdict(
-        failed_exit_verdict(journal, error),
+        failed_exit_verdict(journal, outcome, error),
         outcome,
         &error.to_string(),
     )
@@ -1195,6 +1298,31 @@ fn admit_destination(
     Ok(phase)
 }
 
+fn recorded_source(journal: &Journal) -> Option<(&str, &str)> {
+    journal
+        .entries()
+        .iter()
+        .filter(|entry| entry.phase == Phase::Preflight)
+        .find_map(|entry| entry.detail.strip_prefix("source serial="))?
+        .split_once(" model=")
+}
+
+fn compare_source_identity(journal: &Journal, serial: &str, model: &str) -> Result<(), GraftError> {
+    let (recorded_serial, recorded_model) = recorded_source(journal)
+        .ok_or_else(|| GraftError::JournalCorrupt("no source identity recorded".to_string()))?;
+    let flat = |text: &str| text.replace(['\r', '\n', '\t'], " ");
+    if !flat(serial)
+        .trim()
+        .eq_ignore_ascii_case(recorded_serial.trim())
+        || flat(model).trim() != recorded_model.trim()
+    {
+        return Err(GraftError::Refused(vec![format!(
+            "source disk is not the one the run read: expected {recorded_serial} model {recorded_model}, found {serial} model {model}"
+        )]));
+    }
+    Ok(())
+}
+
 fn compare_source(plan: &LayoutPlan, partitions: &[SourcePartition]) -> Result<(), GraftError> {
     let planned: BTreeSet<(u32, u64, u64)> = plan
         .partitions
@@ -1244,7 +1372,7 @@ fn check_manifest(
     }
 }
 
-fn admit(
+pub fn resume_admit(
     request: Resume<'_>,
     info: &DeviceInfo,
     model: &str,
@@ -1252,6 +1380,11 @@ fn admit(
 ) -> Result<Phase, GraftError> {
     let earlier = request.earlier;
     let phase = admit_destination(&earlier.journal, info, model)?;
+    compare_source_identity(
+        &earlier.journal,
+        request.source_serial,
+        request.source_model,
+    )?;
     compare_source(&earlier.plan, request.source_partitions)?;
     check_manifest(&earlier.plan, &earlier.manifest, chunk_bytes)?;
     Ok(phase)
@@ -1297,7 +1430,7 @@ pub fn resume_check<D: BlockDevice>(
     model: &str,
     chunk_bytes: u64,
 ) -> Result<Phase, GraftError> {
-    let phase = admit(request, destination.info(), model, chunk_bytes)?;
+    let phase = resume_admit(request, destination.info(), model, chunk_bytes)?;
     compare_destination(destination, &request.earlier.plan)?;
     Ok(phase)
 }

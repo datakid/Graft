@@ -40,6 +40,8 @@ fn utc_date(days_since_epoch: u64) -> (u64, u64, u64) {
 pub struct Evidence {
     root: PathBuf,
     run_id: String,
+    identity: String,
+    note: String,
 }
 
 impl Evidence {
@@ -50,6 +52,8 @@ impl Evidence {
         Ok(Evidence {
             root: directory,
             run_id: run_id.to_string(),
+            identity: String::new(),
+            note: String::new(),
         })
     }
 
@@ -67,6 +71,8 @@ impl Evidence {
                     return Ok(Evidence {
                         root: directory,
                         run_id: id,
+                        identity: String::new(),
+                        note: String::new(),
                     })
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -76,6 +82,20 @@ impl Evidence {
         Err(GraftError::Io(format!(
             "evidence dir: no free name for {run_id}"
         )))
+    }
+
+    pub fn describing(&self, identity: &str) -> Evidence {
+        Evidence {
+            identity: identity.to_string(),
+            ..self.clone()
+        }
+    }
+
+    pub fn noting(&self, line: &str) -> Evidence {
+        Evidence {
+            note: format!("{line}\n"),
+            ..self.clone()
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -170,7 +190,12 @@ impl Evidence {
     }
 
     pub fn write_verdict(&self, verdict: Verdict, outcome: &RunOutcome) -> Result<(), GraftError> {
-        let text = format!("{}\n\n{}", verdict.as_str(), outcome.render_text());
+        let text = format!(
+            "{}\n\n{}{}",
+            verdict.as_str(),
+            outcome_text(verdict, outcome),
+            self.identity
+        );
         self.write_synced("verdict.txt", &text)
     }
 
@@ -182,16 +207,17 @@ impl Evidence {
     ) -> Result<(), GraftError> {
         let line = error.replace(['\r', '\n'], " ");
         let text = format!(
-            "{}\n{}\n\n{}",
+            "{}\n{}\n\n{}{}",
             verdict.as_str(),
             line,
-            outcome.render_text()
+            outcome_text(verdict, outcome),
+            self.identity
         );
         self.write_synced("verdict.txt", &text)
     }
 
     pub fn write_log(&self, text: &str) -> Result<(), GraftError> {
-        self.write_synced("log.txt", text)
+        self.write_synced("log.txt", &format!("{}{text}", self.note))
     }
 
     pub fn read(&self, name: &str) -> Result<String, GraftError> {
@@ -298,6 +324,58 @@ pub fn path_is_on_disk(path: &Path, disk: &DiskFacts) -> bool {
             !root.is_empty() && (target == root || target.starts_with(&format!("{root}\\")))
         })
     })
+}
+
+fn disk_holding(path: &Path, disks: &[DiskFacts]) -> Option<u32> {
+    let target = normalize_path(&path.to_string_lossy());
+    disks
+        .iter()
+        .flat_map(|disk| disk.volumes.iter().map(move |volume| (disk.index, volume)))
+        .flat_map(|(index, volume)| {
+            [
+                volume.mount_point.as_deref(),
+                Some(volume.guid_path.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            .map(move |root| (index, normalize_path(root)))
+        })
+        .filter(|(_, root)| {
+            !root.is_empty() && (target == *root || target.starts_with(&format!("{root}\\")))
+        })
+        .max_by_key(|(_, root)| root.len())
+        .map(|(index, _)| index)
+}
+
+pub fn refuse_evidence_off_list(
+    typed: &Path,
+    canonical: &Path,
+    disks: &[DiskFacts],
+    source: u32,
+    destination: u32,
+) -> Result<(), GraftError> {
+    let refused = |why: &str| {
+        Err(GraftError::Refused(vec![format!(
+            "R17 evidence directory {} {why}",
+            typed.display()
+        )]))
+    };
+    let unknown = "is not under a mount point of a local disk";
+    if disk_holding(typed, disks).is_none() {
+        return refused(unknown);
+    }
+    match disk_holding(canonical, disks) {
+        None => refused(unknown),
+        Some(index) if index == source => refused("is on the source disk"),
+        Some(index) if index == destination => refused("is on the destination disk"),
+        Some(_) => Ok(()),
+    }
+}
+
+pub fn outcome_text(verdict: Verdict, outcome: &RunOutcome) -> String {
+    let body = outcome.render_text();
+    let rest = body.split_once('\n').map_or("", |(_, rest)| rest);
+    format!("verdict                {}\n{rest}", verdict.as_str())
 }
 
 pub fn refuse_evidence_on_target(

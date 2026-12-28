@@ -63,7 +63,11 @@ impl SimulatedSession {
             seed: None,
             accept_warnings: None,
         };
-        (demo_source(), destination_for(&demo))
+        let mut source = demo_source();
+        for volume in &mut source.disk.volumes {
+            volume.mount_point = None;
+        }
+        (source, destination_for(&demo))
     }
 }
 

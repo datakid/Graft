@@ -1,6 +1,4 @@
-use crate::assemble::{
-    assemble_disks, keep_volume_without_information, skip_volume_without_disk, VolumeRecord,
-};
+use crate::assemble::{assemble_disks, skip_volume_without_disk, volume_information, VolumeRecord};
 use crate::disk::{enumerate_disk_identities, parsed, query};
 use crate::error::WinError;
 use crate::ffi::last_error;
@@ -226,7 +224,7 @@ pub(crate) fn windows_volume_extents() -> Result<Vec<VolumeExtent>, WinError> {
     volume_extents(&volume_of_directory(&windows_directory()?)?)
 }
 
-fn device_name(guid_path: &str) -> Result<String, WinError> {
+pub(crate) fn device_name(guid_path: &str) -> Result<String, WinError> {
     let name = guid_path.trim_start_matches(r"\\?\").trim_end_matches('\\');
     let wide = to_wide(name);
     let mut buffer = [0u16; DIRECTORY_CHARS];
@@ -282,7 +280,7 @@ fn volume_record(guid_path: &str) -> Result<Option<VolumeRecord>, WinError> {
     let Some(extents) = skip_volume_without_disk(volume_extents(guid_path))? else {
         return Ok(None);
     };
-    let information = keep_volume_without_information(label_and_file_system(guid_path))?;
+    let information = volume_information(|| label_and_file_system(guid_path))?;
     let flags = if information.is_some() {
         read_volume_flags(guid_path)?
     } else {

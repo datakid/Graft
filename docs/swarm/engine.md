@@ -251,3 +251,169 @@ NOTE: LEAD, an E28 of mine was written before R81 was read, it is on no remote b
 NOTE: LEAD, D-34 and D-35 need --evidence "$RUNNER_TEMP/graft-evidence" --accept-warnings DST-SYNTH-001 in the honesty step, it still exits 3 INCOMPLETE
 NOTE: LEAD, demo-size mock copies take about 1 GB each, more of them in cli_tests got the test binary killed for memory and cargo-mutants counted the kill as caught
 READY: engine/standby-mutation-audit
+DONE: standby mutation audit of runner.rs on 7155b64: 182 mutants, 154 caught, 20 unviable, 2 timeouts (hangs), 6 missed, all 6 now fail a test
+DONE: the tests are u_boot_windows_entry_must_match_the_plan_exactly, u_esp_a_read_that_ends_at_the_partition_end_is_allowed, u_verify_reads_a_record_longer_than_one_chunk
+NOTE: the audit ran before E8 was merged, E31 covers what E8 changed
+READY: engine/standby-runner-audit
+
+## E31: attack on E28 and E8
+
+REQUEST: lead: graft-cli/src/lib.rs:959 resume takes the run lock, which creates a file beside the journal, before the typed serial check (963) and the R17 check (1000), so a refused resume can write on the source disk
+REQUEST: lead: graft-cli/src/windows.rs:336 resume takes the VSS snapshot, locks the destination volumes and opens it for writing before policy and --accept-warnings are settled (lib.rs:1008, 1025), run settles them first
+REQUEST: lead: graft-cli/src/windows.rs:274 the boot writer always compares SourceStore::System, with --source naming another disk the source BCD check reads the running PC's store and never the source's
+REQUEST: lead: graft-cli/src/windows.rs:58 Disk::new overwrites the serial read from the handle with the enumerated one, so open_reading (202) and the serial check in verify_destination never compare the disk that was opened
+REQUEST: lead: graft-cli/src/windows.rs:254 AutoMountGuard is restored only by Drop, which discards the error, so automount can stay off with no message
+REQUEST: lead: graft-engine/src/recheck.rs:198 the content check holds when it re-hashed nothing (a plan with no WinRE or data partition), and verify exits 0
+REQUEST: lead: graft-engine/src/runner.rs:1198 resume compares source index and bounds only (D-29), another source disk with the same bounds is accepted now that disks are real
+NOTE: no path found where run writes a partition before every refusal, confirmation and warning is settled; the snapshot is released on early returns by Drop
+NOTE: findings are from reading the code, windows.rs was not run, this machine is Linux
+
+DONE: E31 mutation audit, 49 viable mutants (23 in recheck.rs, 26 in the named lib.rs functions), 7 survived, none open, 9 more were unviable
+
+| file | line | mutation | result |
+| --- | --- | --- | --- |
+| graft-cli/src/lib.rs | 545 | delete ! in preflight | killed |
+| graft-cli/src/lib.rs | 545 | replace match guard !value.trim().is_empty() with false in preflight | killed |
+| graft-cli/src/lib.rs | 545 | replace match guard !value.trim().is_empty() with true in preflight | killed |
+| graft-cli/src/lib.rs | 563 | delete ! in preflight | killed |
+| graft-cli/src/lib.rs | 678 | delete ! in load_run_record | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with -1 | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with 0 | killed |
+| graft-cli/src/lib.rs | 693 | replace verify_destination -> i32 with 1 | killed |
+| graft-cli/src/lib.rs | 694 | delete ! in verify_destination | killed |
+| graft-cli/src/lib.rs | 700 | replace * with + in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 700 | replace * with / in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 701 | replace != with == in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with <= in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with == in verify_destination | killed |
+| graft-cli/src/lib.rs | 701 | replace < with > in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 701 | replace \|\| with && in verify_destination | survived, now killed by u_cli_verify_reads_only_a_disk_of_the_planned_size |
+| graft-cli/src/lib.rs | 718 | replace == with != in verify_destination | killed |
+| graft-cli/src/lib.rs | 718 | replace \|= with &= in verify_destination | killed |
+| graft-cli/src/lib.rs | 719 | replace == with != in verify_destination | killed |
+| graft-cli/src/lib.rs | 719 | replace \|= with &= in verify_destination | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with -1 | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with 0 | killed |
+| graft-cli/src/lib.rs | 925 | replace resume_cancellable -> i32 with 1 | killed |
+| graft-cli/src/lib.rs | 955 | replace == with != in resume_cancellable | killed |
+| graft-cli/src/lib.rs | 963 | delete ! in resume_cancellable | killed |
+| graft-cli/src/lib.rs | 1021 | delete ! in resume_cancellable | killed |
+| graft-engine/src/recheck.rs | 44 | replace recheck -> Vec<Check> with vec![] | killed |
+| graft-engine/src/recheck.rs | 75 | replace != with == in table_check | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 100 | replace copied -> impl Iterator<Item =&TargetPartition> with ::std::iter::empty() | killed |
+| graft-engine/src/recheck.rs | 102 | replace == with != in copied | killed |
+| graft-engine/src/recheck.rs | 106 | replace * with + in planned | killed |
+| graft-engine/src/recheck.rs | 106 | replace * with / in planned | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(0, 0)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(0, 1)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(1, 0)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![(1, 1)] | killed |
+| graft-engine/src/recheck.rs | 106 | replace planned -> Vec<(u64, u64)> with vec![] | killed |
+| graft-engine/src/recheck.rs | 109 | replace + with * in planned | killed |
+| graft-engine/src/recheck.rs | 109 | replace + with - in planned | killed |
+| graft-engine/src/recheck.rs | 118 | replace += with *= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 118 | replace += with -= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 119 | delete ! in manifest_check | killed |
+| graft-engine/src/recheck.rs | 120 | replace += with *= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 120 | replace += with -= in manifest_check | killed |
+| graft-engine/src/recheck.rs | 124 | replace == with != in manifest_check | killed |
+| graft-engine/src/recheck.rs | 126 | replace == with != in manifest_check | killed |
+| graft-engine/src/recheck.rs | 142 | replace label -> String with "xyzzy".into() | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 142 | replace label -> String with String::new() | survived, now killed by u_cli_verify_names_the_part_that_differs |
+| graft-engine/src/recheck.rs | 183 | replace != with == in content_check | killed |
+
+READY: engine/e31-attack
+
+NOTE: lead: R91 gives S3, it has been DONE since `engine/s3-fault-matrix`; `MockFault` still has six variants and the three S3 tests pass on main b8352a9. E34 waits for `E33 merged`, the standby queue is otherwise done
+NOTE: lead: I began E33 before R91 reached me, that branch is not pushed and is dropped
+NOTE: lead: seen on `lead/e33` 5b46509 ahead of E34, not tested: `after_resume_preflight` calls `open_devices` when preflight returns `Complete`; `graft` does not reach it because `resume()` calls `completed_resume` first
+READY: engine/queue-note
+
+## E34: attack on E33 and E32
+
+REQUEST: lead: graft-engine/src/runner.rs:1353 a resume whose destination table differs from plan.json is refused only after graft-cli/src/windows.rs has taken the snapshot (258), locked the destination volumes (262) and opened it for writing (263), and lib.rs has taken the run lock (1142); nothing is written, D-54 (a) does not list this refusal, the comparison only reads so it could be settled first
+NOTE: D-54 (b) a destination serial mismatch is likewise found at windows.rs:263, after the snapshot and the volume locks, nothing is written
+NOTE: windows.rs is not compiled here, so no test or mutation of mine covers its wiring of after_resume_preflight, Named and RestoreOnDrop, the 11 mutants in that file all survive for that reason
+NOTE: E32 is tested with an injected clock, I did not run a real migration to read the durations
+NOTE: no other path found that writes, locks or snapshots before a D-54 (a) refusal
+
+DONE: E34, cargo-mutants on the E33 and E32 source diff at 415cac3: 44 mutants, 21 caught, 9 unviable, 14 missed (11 in windows.rs, 3 in lib.rs); two fixes or parts of fixes had no test, both closed by u_cli_resume_refusals_come_before_the_run_lock_is_taken and u_cli_a_named_disk_passes_reads_writes_and_flushes_to_the_disk_it_wraps
+
+| hand mutation | result |
+| --- | --- |
+| resume_cancellable takes the run lock before the preflight | survived, now killed |
+| Named read_at, write_at, flush do nothing (cargo-mutants) | survived, now killed |
+| preflight without the destroy phrase check | killed |
+| preflight without the run lock inspection | killed |
+| preflight without R17 | killed |
+| preflight without the warnings check | killed |
+| preflight without resume_admit | killed |
+| Named accepts any serial | killed |
+| Named stand-in accepts a non-blank serial | killed |
+| content check holds with nothing re-hashed | killed |
+| source model not compared | killed |
+| copy duration left at zero | killed |
+| verify duration left at zero | killed |
+
+READY: engine/e34-attack
+
+## E35: FR-D, FR-C, FR-V, FR-R and FR-E against the code
+
+REQUEST: lead: FR-D-05 (and R08) not met: graft-winf/src/volume.rs:368 reads sector 0 through the volume device, where an unlocked BitLocker volume shows decrypted NTFS, so `-FVE-FS-` is not seen; the running source Windows volume is always unlocked, so an encrypted system disk would be accepted and cloned as plaintext. Reading that sector from the physical disk at the volume offset sees the signature locked or not; D-12 names the volume device and needs amending. Reasoned from the BitLocker filter driver decrypting volume reads, not reproduced, no encrypted machine here
+REQUEST: lead: FR-V-04 and FR-V-07 not met: runner.rs:442 and :449, a cancel or a destination read error during Verify drops the partial report, so mismatches already found are lost: verdict.txt says ABORTED or INCOMPLETE with `segments mismatched 0` and no first mismatch. Probe: bit flip in the first ESP segment, then cancel or a read error on a later segment
+REQUEST: lead: FR-V-07 not met: runner.rs:1107 failed_exit_verdict ignores outcome.mismatches, so an error after Verify (the Report flush, a journal write) puts ABORTED or INCOMPLETE above a body that says `verdict FAIL`, and `graft report` exits 3, not 1. Probe: bit flip plus a failpoint at Exit of Verify
+REQUEST: lead: FR-E-06 not met: evidence.rs:269 compares path text, so `\\localhost\C$\runs` or `\\?\UNC\localhost\C$\runs` is not on `C:\` and the run directory lands on the source disk. Probe: path_is_on_disk is false for both; that canonicalize keeps the UNC form is from reading, not run on Windows
+REQUEST: lead: FR-R-01 not met for Phase::Snapshot: no journal entry carries it, the snapshot is taken at graft-cli/src/windows.rs:260 before the run directory and journal exist. No destination write comes before it; journal it or amend the requirement
+
+NOTE: the runner.rs and evidence.rs items are ENGINE files, ENGINE takes them if queued
+NOTE: read and found met: FR-C-01 to C-07, FR-D-01 to D-04, D-06 and D-07 (with D-17 and D-46), FR-V-01, V-02, V-03, V-05, V-06, FR-R-02 to R-06, FR-E-01 to E-05
+NOTE: FR-E-04 is met by environment.txt (T-EVID-04); verdict.txt, all that `graft report` prints, has no serial, model, capacity or sector size
+NOTE: a REFUSED verdict.txt reads `verdict ABORTED` on line 3, the body computes its own verdict from an empty outcome
+NOTE: REFUSALS.md says a failed detection call surfaces as REFUSED, windows.rs:98 reports a failed enumeration as ABORTED, exit 3
+NOTE: FR-C-02, without elevation only the elevation refusal is printed, the other findings cannot be gathered
+NOTE: FR-R-02, the destination is flushed only after the last segment (runner.rs:429), safe because resume compares bytes and never skips on a record
+NOTE: the engine's own refusal returns leave no manifest.tsv or log.txt; graft makes the same checks before the run directory exists, so it does not reach them
+
+DONE: E35, five requirements not met: FR-D-05, FR-V-04, FR-V-07, FR-E-06, FR-R-01
+READY: engine/e35-reaudit
+
+## E36: the E35 findings
+
+- (a) mismatches found before a cancel or read error are kept. With any mismatch, `run` and `resume` return FAIL (verdict.txt, printed summary, exit 1, `graft report`) whatever fails later; `RunReport.stopped` carries the later error
+- (b) the run directory must be under a mount point of a disk that is neither source nor destination, longest mount point wins, checked on the typed and the canonical path before anything is created
+- (c) the snapshot is taken by `BlockDevice::prepare`, inside a journalled Phase::Snapshot; automount is switched off after the snapshot, not before
+- (d) a failed detection call is REFUSED; line 3 of verdict.txt states the recorded verdict
+- (e) verdict.txt carries serial, model, capacity and sector size of both disks
+- every new test fails with its fix removed; the calls in windows.rs are cfg(windows) and have no unit test
+
+NOTE: lead: R17 now needs a third disk for evidence, REFUSALS.md and LIMITS.md do not say so
+NOTE: lead: `main` with D-56 is merged into this branch, the windows.rs conflict is resolved to the hook, so automount still goes off after the snapshot
+NOTE: winf: graft-gui does not show `RunReport.stopped`
+
+DONE: E36
+READY: engine/e36-findings
+
+## Standby: audit of E36
+
+STACKED on engine/e36-findings
+
+- cargo-mutants over the E36 lines, windows.rs left out: 51 mutants, 43 caught, 8 unviable, 0 missed
+- hand mutations found five that survived: the failed verdict dropping identity or taking its verdict line from the outcome, a partial verify counting only what it read, a failed after-snapshot step being ignored, a refusal without `stopped`; each now fails a test
+- fixed: a snapshot step that failed with anything but a refusal left a run directory without verdict.txt, it now records ABORTED
+- source reads before the snapshot: none found, resume_check and `verify` read only the destination
+
+DONE: standby audit of E36
+READY: engine/e36-survivors
+
+## E37: automounting already off
+
+STACKED on engine/e36-survivors
+
+- D-58: `run` and `resume` ask `auto_mount_enabled()` before the snapshot; off prints one warning naming `mountvol /E` and writes it as the first line of log.txt, a failed query is REFUSED
+- the line is written when the run directory is made, so a run the engine refuses keeps it
+- every new test fails with its part of the change removed; the query call in windows.rs is cfg(windows) and has no unit test
+
+NOTE: winf: in the GUI the warning reaches only log.txt, `graft-gui` calls `run_on_this_machine` and has no console
+
+DONE: E37
+READY: engine/e37-automount

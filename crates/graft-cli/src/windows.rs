@@ -1,18 +1,19 @@
 use crate::{
-    completed_resume, end_run, load_run_record, plan_command, preflight, probe_report,
-    report_command, resume_arguments, resume_cancellable, selfcheck, source_report, transfer,
-    verify_destination, Machine, Options, Stop, Transferred, EXIT_PASS, EXIT_USAGE,
+    after_resume_preflight, automount_notice, completed_resume, detected, end_run,
+    evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
+    resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
+    verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred, EXIT_ABORTED,
+    EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
-use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
-use graft_engine::guarded::check_destroy_confirmation;
+use graft_engine::device::CancelToken;
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::Progress;
 use graft_winf::{
-    cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts, is_elevated,
-    lock_and_dismount, open_destination, open_source, read_source_facts, AutoMountGuard,
-    SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
+    auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
+    is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
+    AutoMountGuard, SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -47,36 +48,7 @@ Keep the evidence directory on a third disk. Keep the source disk until the
 destination has started Windows on its own.
 ";
 
-struct Disk {
-    inner: WinDisk,
-    info: DeviceInfo,
-}
-
-impl Disk {
-    fn new(inner: WinDisk, serial: &str) -> Disk {
-        let mut info = inner.info().clone();
-        info.serial = serial.to_string();
-        Disk { inner, info }
-    }
-}
-
-impl BlockDevice for Disk {
-    fn info(&self) -> &DeviceInfo {
-        &self.info
-    }
-
-    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
-        self.inner.read_at(offset, buffer)
-    }
-
-    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
-        self.inner.write_at(offset, data)
-    }
-
-    fn flush(&mut self) -> Result<(), DeviceError> {
-        self.inner.flush()
-    }
-}
+type Disk = Named<WinDisk>;
 
 #[cfg(feature = "live-vhd")]
 mod live {
@@ -114,7 +86,7 @@ fn engine_stop(error: GraftError) -> Stop {
 }
 
 fn elevated() -> Result<(), Stop> {
-    if is_elevated().map_err(aborted)? {
+    if detected(is_elevated())? {
         Ok(())
     } else {
         Err(Stop::refused(
@@ -124,7 +96,7 @@ fn elevated() -> Result<(), Stop> {
 }
 
 fn disks() -> Result<Vec<DiskFacts>, Stop> {
-    let mut found = enumerate_disk_facts().map_err(aborted)?;
+    let mut found = detected(enumerate_disk_facts())?;
     for disk in &mut found {
         name_for_live(disk);
     }
@@ -156,10 +128,9 @@ fn source_index(options: &Options, disks: &[DiskFacts]) -> Result<u32, Stop> {
 fn source_facts(index: u32) -> Result<SourceFacts, Stop> {
     #[cfg(feature = "live-vhd")]
     if let Some(root) = live::source_root(index) {
-        return graft_winf::read_vhd_source_facts(index, &root).map_err(aborted);
+        return detected(graft_winf::read_vhd_source_facts(index, &root));
     }
-    let mut facts =
-        read_source_facts(index).map_err(|error| Stop::refused(format!("refused: {error}")))?;
+    let mut facts = detected(read_source_facts(index))?;
     name_for_live(&mut facts.disk);
     Ok(facts)
 }
@@ -180,6 +151,16 @@ pub fn machine_facts(options: &Options) -> Result<(SourceFacts, DiskFacts), Stop
     let found = disks()?;
     let destination = destination_facts(options, &found)?;
     let source = source_facts(source_index(options, &found)?)?;
+    if let Some(directory) = &options.evidence {
+        let directory = Path::new(directory);
+        evidence_allowed(
+            directory,
+            directory,
+            &found,
+            source.disk.index,
+            destination.index,
+        )?;
+    }
     Ok((source, destination))
 }
 
@@ -199,26 +180,41 @@ fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
         .collect()
 }
 
+#[cfg(feature = "live-vhd")]
+fn stand_in(index: u32, serial: &str) -> bool {
+    serial == format!("LIVEVHD{index}")
+}
+
+#[cfg(not(feature = "live-vhd"))]
+fn stand_in(_: u32, _: &str) -> bool {
+    false
+}
+
 fn open_reading(index: u32, serial: &str) -> Result<Disk, Stop> {
-    Ok(Disk::new(open_source(index).map_err(aborted)?, serial))
+    Named::new(
+        open_source(index).map_err(aborted)?,
+        serial,
+        stand_in(index, serial),
+    )
 }
 
 #[cfg(feature = "live-vhd")]
 fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
-    let opened = if destination.serial == format!("LIVEVHD{}", destination.index) {
+    let stands_in = stand_in(destination.index, &destination.serial);
+    let opened = if stands_in {
         graft_winf::open_destination_vhd(destination.index, destination.capacity_bytes)
     } else {
         open_destination(destination.index, &destination.serial)
     };
     let disk = opened.map_err(|error| Stop::refused(format!("refused: {error}")))?;
-    Ok(Disk::new(disk, &destination.serial))
+    Named::new(disk, &destination.serial, stands_in)
 }
 
 #[cfg(not(feature = "live-vhd"))]
 fn open_writing(destination: &DiskFacts) -> Result<Disk, Stop> {
     let disk = open_destination(destination.index, &destination.serial)
         .map_err(|error| Stop::refused(format!("refused: {error}")))?;
-    Ok(Disk::new(disk, &destination.serial))
+    Named::new(disk, &destination.serial, false)
 }
 
 fn lock_volumes(destination: &DiskFacts) -> Result<Vec<VolumeLock>, Stop> {
@@ -251,7 +247,7 @@ where
         ));
     }
     let _privilege = enable_manage_volume().map_err(aborted)?;
-    let _automount = AutoMountGuard::disable().map_err(aborted)?;
+    let mut automount_off = None;
     let volumes = mounted_copies(source);
     if volumes.is_empty() {
         return Err(aborted("no mounted source volume to snapshot"));
@@ -266,9 +262,22 @@ where
         .collect();
     let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
     let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
-    let mut reader =
-        SnapshotBackedSource::open(&mut provider, &mut raw, &extents, SNAPSHOT_TIMEOUT)
-            .map_err(engine_stop)?;
+    let mut reader = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &extents,
+        SNAPSHOT_TIMEOUT,
+        Box::new(|| {
+            let automount =
+                AutoMountGuard::disable().map_err(|error| GraftError::Io(error.to_string()))?;
+            automount_off = Some(RestoreOnDrop::new(
+                move || automount.restore().map_err(|error| error.to_string()),
+                |message: &str| eprintln!("{message}"),
+            ));
+            Ok(())
+        }),
+    )
+    .map_err(engine_stop)?;
     let locks = lock_volumes(destination)?;
     let mut writer = open_writing(destination)?;
     let mut boot = WinBootWriter::for_destination(destination.index, SourceStore::System);
@@ -288,13 +297,22 @@ pub struct MachineRun {
     pub destination: DiskFacts,
 }
 
+fn automount_warning() -> Result<Option<String>, Stop> {
+    let notice = automount_notice(auto_mount_enabled())?;
+    if let Some(line) = &notice {
+        eprintln!("{line}");
+    }
+    Ok(notice)
+}
+
 pub fn run_on_this_machine(
     options: &Options,
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<MachineRun, Stop> {
     let (source, destination) = machine_facts(options)?;
-    let checked = preflight(options, &source, &destination)?;
+    let mut checked = preflight(options, &source, &destination)?;
+    checked.notice = automount_warning()?;
     let done = with_devices(&source, &destination, |reader, writer, boot| {
         let mut machine = Machine {
             source_facts: source.clone(),
@@ -323,31 +341,42 @@ pub fn resume_on_this_machine(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<i32, Stop> {
-    let (_, serial, destroy) = resume_arguments(options)?;
+    let (journal, _, _) = resume_arguments(options)?;
     let (source, destination) = machine_facts(options)?;
-    if !serial.eq_ignore_ascii_case(&destination.serial) {
-        return Err(Stop::refused(format!(
-            "resume refused: typed serial {serial} does not match destination {}",
-            destination.serial
-        )));
-    }
-    check_destroy_confirmation(destroy, &destination.serial)
-        .map_err(|error| Stop::refused(format!("resume {error}")))?;
-    with_devices(&source, &destination, |reader, writer, boot| {
-        let mut machine = Machine {
-            source_facts: source.clone(),
-            destination_facts: destination.clone(),
-            source: reader,
-            destination: writer,
-        };
-        Ok(resume_cancellable(
-            options,
-            &mut machine,
-            cancel,
-            progress,
-            Some(boot),
-        ))
-    })
+    let journal = Path::new(journal);
+    let run_root = resume_lock_path(journal);
+    evidence_allowed(
+        journal,
+        run_root.parent().unwrap_or(&run_root),
+        &disks()?,
+        source.disk.index,
+        destination.index,
+    )?;
+    after_resume_preflight(
+        options,
+        &source,
+        &destination,
+        || completed_resume(options).unwrap_or(EXIT_ABORTED),
+        || {
+            let notice = automount_warning()?;
+            with_devices(&source, &destination, |reader, writer, boot| {
+                let mut machine = Machine {
+                    source_facts: source.clone(),
+                    destination_facts: destination.clone(),
+                    source: reader,
+                    destination: writer,
+                };
+                Ok(resume_noting(
+                    options,
+                    &mut machine,
+                    cancel,
+                    progress,
+                    Some(boot),
+                    notice.as_deref(),
+                ))
+            })
+        },
+    )
 }
 
 fn with_progress<T>(work: impl FnOnce(&CancelToken, &Progress) -> T) -> Result<T, Stop> {

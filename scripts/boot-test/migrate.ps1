@@ -1,0 +1,85 @@
+param([string]$Letter)
+$out = "$($Letter):\log"
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+
+function Graft([string]$name, [string[]]$arguments) {
+    Say "STEP $name"
+    & C:\graft-test\graft.exe @arguments 2>&1 | ForEach-Object {
+        $line = "$_"
+        Add-Content -Path "$out\$name.txt" -Value $line
+        Say "$name $line"
+    }
+    $code = $LASTEXITCODE
+    Say "EXIT $name=$code"
+    return $code
+}
+
+New-Item -ItemType Directory -Force -Path C:\graft-test\payload | Out-Null
+$random = New-Object System.Random 7
+$lines = foreach ($index in 1..24) {
+    $bytes = New-Object byte[] (($index * 1048576) + $index)
+    $random.NextBytes($bytes)
+    $path = "C:\graft-test\payload\file$index.bin"
+    [System.IO.File]::WriteAllBytes($path, $bytes)
+    "$((Get-FileHash $path -Algorithm SHA256).Hash) $path"
+}
+Set-Content -Path C:\graft-test\payload.sha256 -Value $lines
+
+Get-Disk | ForEach-Object { Say "DISK number=$($_.Number) size=$($_.Size) style=$($_.PartitionStyle) serial=$($_.SerialNumber)" }
+$target = Get-Disk | Where-Object { $_.Size -eq 85899345920 } | Select-Object -First 1
+if (-not $target) { Say "ERROR no destination disk"; return }
+$number = "$($target.Number)"
+
+$null = Graft "probe" @("probe", "--destination", $number)
+$found = Get-Content "$out\probe.txt" | Where-Object { $_ -match "^\s+disk $number .*serial (.+)$" } | Select-Object -First 1
+if (-not ($found -match "serial (.+)$")) { Say "ERROR no serial in the probe output"; return }
+$serial = $Matches[1].Trim()
+Say "SERIAL $serial"
+
+Add-Type -Namespace Graft -Name Raw -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, System.IntPtr security, uint disposition, uint flags, System.IntPtr template);'
+
+function OemId([string]$path, [long]$offset) {
+    $handle = [Graft.Raw]::CreateFile($path, [uint32]2147483648, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+    $stream = New-Object System.IO.FileStream($handle, [System.IO.FileAccess]::Read)
+    $null = $stream.Seek($offset, "Begin")
+    $bytes = New-Object byte[] 4096
+    $null = $stream.Read($bytes, 0, 4096)
+    $stream.Dispose()
+    return [System.Text.Encoding]::ASCII.GetString($bytes, 3, 8).Trim()
+}
+
+$system = Get-Partition -DriveLetter C
+$extra = New-Partition -DiskNumber $system.DiskNumber -UseMaximumSize -AssignDriveLetter
+$spare = "$($extra.DriveLetter)"
+$null = Format-Volume -DriveLetter $spare -FileSystem NTFS -Confirm:$false
+$password = ConvertTo-SecureString ([guid]::NewGuid().ToString()) -AsPlainText -Force
+$null = Enable-BitLocker -MountPoint "$($spare):" -PasswordProtector -Password $password -UsedSpaceOnly -SkipHardwareTest
+foreach ($attempt in 1..60) {
+    if ((Get-BitLockerVolume -MountPoint "$($spare):").VolumeStatus -eq "FullyEncrypted") { break }
+    Start-Sleep -Seconds 5
+}
+Say "BITLOCKERSTATE $((Get-BitLockerVolume -MountPoint "$($spare):").VolumeStatus)"
+$through = OemId "\\.\$($spare):" 0
+$beneath = OemId "\\.\PhysicalDrive$($system.DiskNumber)" (Get-Partition -DriveLetter $spare).Offset
+$code = @(Graft "bitlocker" @("plan", "--destination", $number))[-1]
+$refused = [int]($code -eq 2 -and [bool](Select-String -Path "$out\bitlocker.txt" -Pattern "R08" -Quiet))
+Say "BITLOCKER volume=$through disk=$beneath refused=$refused"
+Remove-Partition -DriveLetter $spare -Confirm:$false
+
+Initialize-Disk -Number $number -PartitionStyle GPT
+$old = New-Partition -DiskNumber $number -Size 1GB
+$null = $old | Format-Volume -FileSystem NTFS -NewFileSystemLabel "OLDDATA" -Confirm:$false
+$left = @(Get-Partition -DiskNumber $number | Where-Object { $_.Type -eq "Basic" })
+$lettered = @($left | Where-Object { [int]$_.DriveLetter -ne 0 })
+Say "USEDDISK partitions=$($left.Count) letters=$($lettered.Count)"
+
+reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
+$null = Graft "plan" @("plan", "--destination", $number)
+$run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
+$verify = -1
+$record = Get-ChildItem "$($Letter):\evidence" -Recurse -Filter manifest.tsv -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($record) {
+    $verify = @(Graft "verify" @("verify", "--evidence", $record.DirectoryName, "--destination", $number))[-1]
+}
+Copy-Item C:\graft-test\agent.log "$out\agent.log" -Force
+Say "MIGRATED run=$run verify=$verify"

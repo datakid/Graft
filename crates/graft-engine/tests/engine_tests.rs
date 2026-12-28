@@ -156,7 +156,9 @@ fn config() -> RunConfig {
         failpoint: None,
         windows_build: 22631,
         destination_model: "Destination NVMe".to_string(),
+        source_model: source_disk().model,
         progress: graft_engine::Progress::default(),
+        clock: graft_engine::runner::monotonic_millis,
     }
 }
 
@@ -874,6 +876,7 @@ fn u_res_journal_records_every_phase() {
         "Preflight",
         "Plan",
         "Confirm",
+        "Snapshot",
         "LockDestination",
         "PartitionTable",
         "Copy",
@@ -886,11 +889,6 @@ fn u_res_journal_records_every_phase() {
         expected.push((phase, Event::Exit));
     }
     assert_eq!(sequence, expected);
-    assert!(report
-        .journal
-        .entries()
-        .iter()
-        .all(|entry| entry.phase.as_str() != "Snapshot"));
 }
 
 #[test]
@@ -2328,6 +2326,8 @@ fn resume_in<S: BlockDevice, D: BlockDevice>(
     let request = graft_engine::Resume {
         earlier,
         source_partitions: &facts.partitions,
+        source_serial: "SRC0001",
+        source_model: &source_disk().model,
     };
     let result = graft_engine::resume(
         request,
@@ -2570,6 +2570,8 @@ fn u_res_resume_refuses_a_source_whose_partitions_differ() {
         let request = graft_engine::Resume {
             earlier: &stopped.earlier,
             source_partitions: &partitions,
+            source_serial: "SRC0001",
+            source_model: &source_disk().model,
         };
         assert_eq!(
             resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
@@ -2584,6 +2586,8 @@ fn u_res_resume_refuses_a_source_whose_partitions_differ() {
     let request = graft_engine::Resume {
         earlier: &stopped.earlier,
         source_partitions: &reordered,
+        source_serial: "SRC0001",
+        source_model: &source_disk().model,
     };
     assert_eq!(
         resume_check(request, &mut stopped.destination, "Destination NVMe", MIB),
@@ -6036,4 +6040,532 @@ fn u_evid_dot_dot_is_resolved_before_the_disk_check() {
     assert!(!on("D:\\a\\x", "D:\\a\\x\\..\\evidence"));
     assert!(on("E:\\", "E:\\..\\evidence"));
     assert!(on("E:\\", "E:\\a\\..\\..\\evidence"));
+}
+
+fn plan_with(
+    plan: &LayoutPlan,
+    kind: PartitionKind,
+    change: impl Fn(&mut graft_core::layout::TargetPartition),
+) -> LayoutPlan {
+    let mut altered = plan.clone();
+    altered
+        .partitions
+        .iter_mut()
+        .filter(|partition| partition.kind == kind)
+        .for_each(change);
+    altered
+}
+
+#[test]
+fn u_boot_windows_entry_must_match_the_plan_exactly() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let altered = [
+        plan_with(&plan, PartitionKind::Windows, |p| p.first_lba += 1),
+        plan_with(&plan, PartitionKind::Windows, |p| p.last_lba -= 1),
+        plan_with(&plan, PartitionKind::Windows, |p| {
+            p.new_unique_guid = plan.disk_guid
+        }),
+    ];
+    for wrong in &altered {
+        let checks = check_boot_configuration(&mut destination, wrong).unwrap();
+        assert_eq!(
+            checks[1],
+            (
+                BootCheck::Failed,
+                "destination Windows partition absent from destination table".to_string()
+            )
+        );
+    }
+}
+
+#[test]
+fn u_esp_a_read_that_ends_at_the_partition_end_is_allowed() {
+    let (mut destination, plan) = destination_with_esp(&fat32_esp_image(b"BOOTMGFWEFI"));
+    let mut loader = |sectors: u64| {
+        let shorter = plan_with(&plan, PartitionKind::Esp, |p| {
+            p.last_lba = p.first_lba + sectors - 1
+        });
+        check_boot_configuration(&mut destination, &shorter).unwrap()[0].0
+    };
+    assert_eq!(loader(6), BootCheck::BootLoaderPresent);
+    assert_eq!(loader(5), BootCheck::Unverified);
+}
+
+#[test]
+fn u_verify_reads_a_record_longer_than_one_chunk() {
+    let (_source, mut destination, plan) = devices();
+    let mut writer = GuardedWriter::new(&plan, "DST0001", "SRC0001");
+    writer.arm("DST0001").unwrap();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    let offset = windows.first_lba * 512;
+    let mut data = vec![0x11u8; 4 * 1024 * 1024 + 512];
+    data[4 * 1024 * 1024..].fill(0xAB);
+    writer.write(&mut destination, offset, &data).unwrap();
+    let record = graft_core::manifest::SegmentRecord {
+        partition: windows.source_index,
+        offset,
+        len: data.len() as u64,
+        digest: graft_core::manifest::digest_bytes(&data),
+        verified: false,
+    };
+    let report = graft_engine::runner::verify_records(
+        &mut writer,
+        &mut destination,
+        &[record],
+        None,
+        &graft_engine::Progress::default(),
+    )
+    .unwrap();
+    assert_eq!(report.total_segments(), 1);
+    assert!(report.is_clean(), "{}", report.render_text());
+}
+
+#[test]
+fn u_res_resume_refuses_another_source_disk() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{resume_admit, Boundary};
+    let stopped = stopped_at("res-identity", Phase::Copy, Boundary::Enter);
+    let facts = source_facts();
+    let info = stopped.destination.info().clone();
+    let model = source_disk().model;
+    let admit = |earlier: &graft_engine::EarlierRun, serial: &str, source_model: &str| {
+        resume_admit(
+            graft_engine::Resume {
+                earlier,
+                source_partitions: &facts.partitions,
+                source_serial: serial,
+                source_model,
+            },
+            &info,
+            "Destination NVMe",
+            MIB,
+        )
+    };
+    assert_eq!(admit(&stopped.earlier, "SRC0001", &model), Ok(Phase::Copy));
+    for (serial, source_model) in [("SRC0002", model.as_str()), ("SRC0001", "Another model")] {
+        assert!(matches!(
+            admit(&stopped.earlier, serial, source_model),
+            Err(GraftError::Refused(_))
+        ));
+    }
+    let mut silent = graft_core::journal::Journal::new();
+    for entry in stopped.earlier.journal.entries() {
+        if !entry.detail.starts_with("source serial=") {
+            silent.append(entry.phase, entry.event, &entry.detail);
+        }
+    }
+    let unrecorded = graft_engine::EarlierRun {
+        journal: silent,
+        plan: stopped.earlier.plan.clone(),
+        manifest: stopped.earlier.manifest.clone(),
+    };
+    assert!(matches!(
+        admit(&unrecorded, "SRC0001", &model),
+        Err(GraftError::JournalCorrupt(_))
+    ));
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+#[test]
+fn u_boot_recheck_that_hashed_nothing_is_not_made() {
+    use graft_engine::recheck::{recheck, Outcome, CONTENT};
+    let (mut source, mut destination, plan) = devices();
+    let store_root =
+        std::env::temp_dir().join(format!("graft-recheck-none-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    let store = graft_engine::evidence::Evidence::create(&store_root, "run-n").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let manifest =
+        graft_core::manifest::Manifest::parse(&store.read("manifest.tsv").unwrap()).unwrap();
+    let mut rewritten = plan.clone();
+    rewritten
+        .partitions
+        .retain(|target| matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows));
+    let content = |plan: &LayoutPlan, destination: &mut MockDevice| {
+        recheck(destination, plan, &manifest, MIB)
+            .into_iter()
+            .find(|check| check.name == CONTENT)
+            .unwrap()
+    };
+    assert_eq!(content(&plan, &mut destination).outcome, Outcome::Holds);
+    let none = content(&rewritten, &mut destination);
+    assert_eq!(none.outcome, Outcome::NotMade, "{}", none.detail);
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+fn ticking() -> u64 {
+    static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NOW.fetch_add(250, std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn u_run_report_times_copy_and_verify_on_run_and_resume() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::Boundary;
+    let (mut source, mut destination, plan) = devices();
+    let mut settings = config();
+    settings.clock = ticking;
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        (report.outcome.copy_millis, report.outcome.verify_millis),
+        (250, 250)
+    );
+    let mut stopped = stopped_at("timed", Phase::Copy, Boundary::Enter);
+    let (mut source, _destination, _plan) = devices();
+    let (result, _store) = resume_in(
+        &stopped.earlier,
+        &mut source,
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-t",
+        &settings,
+    );
+    let resumed = result.unwrap();
+    assert_eq!(
+        (resumed.outcome.copy_millis, resumed.outcome.verify_millis),
+        (250, 250)
+    );
+    let first = graft_engine::runner::monotonic_millis();
+    std::thread::sleep(Duration::from_millis(5));
+    assert!(graft_engine::runner::monotonic_millis() >= first + 5);
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+struct Trip {
+    inner: MockDevice,
+    at: u64,
+    cancel: Option<graft_engine::device::CancelToken>,
+}
+
+impl BlockDevice for Trip {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        if offset == self.at {
+            match &self.cancel {
+                Some(token) => token.cancel(),
+                None => return Err(DeviceError::Io("tripped read".to_string())),
+            }
+        }
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+enum AfterMismatch {
+    ReadError,
+    Cancel,
+    FailureAtVerifyExit,
+}
+
+fn mismatch_then(tag: &str, then: AfterMismatch) -> (RunReport, String) {
+    let (mut source, destination, plan) = devices();
+    let second = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512 + 1024 * 1024)
+        .unwrap();
+    let token = graft_engine::device::CancelToken::new();
+    let mut destination = Trip {
+        inner: destination.with_fault(MockFault::BitFlipAt(plan.partitions[0].first_lba * 512)),
+        at: match then {
+            AfterMismatch::FailureAtVerifyExit => u64::MAX,
+            _ => second,
+        },
+        cancel: matches!(then, AfterMismatch::Cancel).then(|| token.clone()),
+    };
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-m").unwrap();
+    let mut config = config();
+    if matches!(then, AfterMismatch::FailureAtVerifyExit) {
+        config.failpoint = Some(graft_engine::runner::Failpoint {
+            phase: graft_core::journal::Phase::Verify,
+            boundary: graft_engine::runner::Boundary::Exit,
+        });
+    }
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config,
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let text = store.read("verdict.txt").unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
+    (report, text)
+}
+
+fn assert_failed_with_one_mismatch(report: &RunReport, text: &str) {
+    assert_eq!(report.verdict, Verdict::Fail);
+    assert_eq!(report.outcome.mismatches.len(), 1);
+    assert!(text.starts_with("FAIL\n"), "{text}");
+    assert!(text.contains("verdict                FAIL\n"), "{text}");
+    assert!(text.contains("segments mismatched    1\n"), "{text}");
+    assert!(
+        text.contains("first mismatch         partition 0"),
+        "{text}"
+    );
+    assert!(text.contains("\ndestination_serial DST0001\n"), "{text}");
+}
+
+#[test]
+fn u_verify_a_mismatch_survives_a_later_read_error() {
+    let (report, text) = mismatch_then("keep-read", AfterMismatch::ReadError);
+    assert_failed_with_one_mismatch(&report, &text);
+    assert!(report.stopped.unwrap().contains("tripped read"));
+}
+
+#[test]
+fn u_verify_a_mismatch_survives_a_cancel() {
+    let (report, text) = mismatch_then("keep-cancel", AfterMismatch::Cancel);
+    assert_failed_with_one_mismatch(&report, &text);
+}
+
+#[test]
+fn u_verify_a_failure_after_verify_stays_a_fail() {
+    let (report, text) = mismatch_then("keep-late", AfterMismatch::FailureAtVerifyExit);
+    assert_failed_with_one_mismatch(&report, &text);
+    assert!(report.stopped.unwrap().contains("failpoint"));
+}
+
+#[test]
+fn u_evid_a_refused_verdict_reads_refused_on_line_three() {
+    let (mut source, _, plan) = devices();
+    let mut destination = MockDevice::new("destination", "OTHER", 128 * 1024 * 1024, 512);
+    let directory = evidence_directory("refused-line");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-r").unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Refused);
+    let text = store.read("verdict.txt").unwrap();
+    assert_eq!(text.lines().nth(2), Some("verdict                REFUSED"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_evid_verdict_names_both_disks() {
+    let (mut source, mut destination, plan) = devices();
+    let directory = evidence_directory("identity");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-i").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let text = store.read("verdict.txt").unwrap();
+    for line in [
+        "source_serial SRC0001",
+        "source_model Source NVMe",
+        "source_capacity 67108864",
+        "source_sector 512",
+        "destination_serial DST0001",
+        "destination_model Destination NVMe",
+        "destination_capacity 134217728",
+        "destination_sector 512",
+    ] {
+        assert!(text.lines().any(|found| found == line), "{line}: {text}");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_the_snapshot_is_taken_inside_its_journalled_phase() {
+    let (_, mut destination, plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-journal");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-s").unwrap();
+    let mut seen = String::new();
+    {
+        let mut source = SnapshotBackedSource::deferred(
+            &mut provider,
+            &mut raw,
+            &two_extents(),
+            Duration::from_secs(30),
+            Box::new(|| {
+                seen = store.read("journal.tsv")?;
+                Ok(())
+            }),
+        )
+        .unwrap();
+        assert!(source.read_at(0, &mut [0u8; 512]).is_err());
+        run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&store),
+            None,
+        )
+        .unwrap();
+    }
+    assert!(seen.contains("\tSnapshot\tenter\t"), "{seen}");
+    assert!(!seen.contains("\tSnapshot\texit\t"), "{seen}");
+    let journal = store.read("journal.tsv").unwrap();
+    assert!(journal.contains("\tSnapshot\texit\t"), "{journal}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_a_snapshot_refused_during_the_run_writes_nothing() {
+    let (_, mut destination, plan) = devices();
+    let mut provider =
+        snapshot_provider().with_fault(MockSnapshotFault::CreateFails("vss".to_string()));
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-refused");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-x").unwrap();
+    let mut source = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &two_extents(),
+        Duration::from_secs(30),
+        Box::new(|| Ok(())),
+    )
+    .unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Refused);
+    assert!(report.stopped.unwrap().contains("vss"));
+    assert_eq!(destination.resident_bytes(), 0);
+    let verdict = store.read("verdict.txt").unwrap();
+    assert!(verdict.starts_with("REFUSED\n"), "{verdict}");
+    assert!(
+        verdict.contains("\nverdict                REFUSED\n"),
+        "{verdict}"
+    );
+    assert!(verdict.contains("\nsource_serial SRC0001\n"), "{verdict}");
+    let journal = store.read("journal.tsv").unwrap();
+    assert!(journal.contains("\tSnapshot\texit\t"), "{journal}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_verify_a_cancelled_verify_counts_the_segments_left_over() {
+    let (mut source, destination, plan) = devices();
+    let second = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512 + 1024 * 1024)
+        .unwrap();
+    let token = graft_engine::device::CancelToken::new();
+    let mut destination = Trip {
+        inner: destination,
+        at: second,
+        cancel: Some(token.clone()),
+    };
+    let directory = evidence_directory("cancel-count");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-c").unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let copied = store.read("manifest.tsv").unwrap();
+    let records = graft_core::manifest::Manifest::parse(&copied)
+        .unwrap()
+        .records()
+        .len() as u64;
+    assert_eq!(report.verdict, Verdict::Aborted);
+    assert_eq!(report.outcome.segments_total, records);
+    assert!(report.outcome.segments_verified > 0);
+    assert!(report.outcome.segments_verified < records);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_a_failure_after_the_snapshot_aborts_before_any_write() {
+    let (_, mut destination, plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-hook");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-h").unwrap();
+    let mut source = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &two_extents(),
+        Duration::from_secs(30),
+        Box::new(|| Err(GraftError::Io("automount stayed on".to_string()))),
+    )
+    .unwrap();
+    let error = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("automount stayed on"));
+    assert_eq!(destination.resident_bytes(), 0);
+    let verdict = store.read("verdict.txt").unwrap();
+    assert!(
+        verdict.starts_with("ABORTED\n") && verdict.contains("automount stayed on"),
+        "{verdict}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }

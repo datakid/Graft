@@ -270,3 +270,39 @@ NOTE: `winf-live` on main 7155b64 (run 51811350602) failed in `w_leak_04`: `Writ
 NOTE: winf/vss-writer-retry makes a new snapshot set for that one code, 10 s apart, three attempts inside the caller timeout, then refuses as before. The decision is `retries_writer`, tested on Linux; the loop itself has no test, a failing writer cannot be produced on demand.
 REQUEST: lead: merge it, or say the first retryable failure should refuse. Separately, WINF-CONTRACT §4 and FR-S-05 refuse for the NTFS writer only, the code refuses for any failed writer. Which is meant?
 READY: winf/vss-writer-retry f7ad2fa run 51851824782, all green; contains winf/w20-frame-time
+DONE: W20
+NOTE: W20: on Windows the window is a `Session` over `graft_cli`; the source disk is never offered, nothing is preselected, a real run needs a records folder. `SimulatedSession` now goes through `preflight` and `transfer`; its pretend source has no drive letter, or R17 refuses it on Windows.
+NOTE: whole window run on windows-2022 (branch probe/gui-real, run 51859189818): `Shell` + `MachineSession`, VHD to VHD, PASS 238/238, payload equal. Only the probe reads a virtual disk as the source; nothing of it is on this branch. No run has seen a real PC.
+REQUEST: lead: nothing sets `copy_millis` or `verify_millis`, every verdict report says 0 ms.
+READY: winf/w20-real-session 75eeaa4 run 51903543255, all green
+NOTE: W21 measured before code, probe/winre, boot-test run 51965604659. Source: `reagentc /info` Enabled, partition 4; boot store has a `ramdisk=` loader, a device options entry and `recoverysequence` on the default loader; `ReAgent.xml` `WinreLocation` names the disk GUID and byte offset. Copy: `ReAgent.xml` equals the source's and names the source disk, the fresh `bcdboot` store has no recovery entry, status Disabled.
+NOTE: tried offline `reagentc /setreimage /path <copy> /target <copy>`: exit 0, source `ReAgent.xml` and store unchanged, the copy's XML got `ImageLocation`, `WinREStaged` 1, `InstallState` 0; still Disabled, and `reagentc /enable` on the booted copy said 1614 image not found. Not used. Plan: the boot writer adds the two entries to the destination store with `bcdedit /store` and points the copied `ReAgent.xml` at the destination disk, only when the source's says enabled.
+NOTE: W21 cause found: ReAgentc takes a loader as Windows RE only if it has element 46000010 = true (`bcdedit /set {id} custom:46000010 yes`); the client's plain `bcdedit /enum` does not show it. Measured on windows-2025 and windows-11-arm: rebuilt entries read Disabled without it, Enabled with it, on the system store and on a /store file. The copy's log said "WinRE Guid could not be determined (0x2)".
+NOTE: W21 second cause, the copy said `BCD recovery entry points to invalid location` with `Winre.wim` present: `with_devices` switches automount off before the snapshot, so the copy's Windows inherits automount off, `mountvol` shows the new recovery volume `NOT MOUNTABLE UNTIL A VOLUME MOUNT POINT IS CREATED`, and it reads Disabled until the volume is mounted once. It is the user's setting on the copy, not only recovery: new drives would get no letter.
+REQUEST: lead: `graft-cli/src/windows.rs` `with_devices`, move `AutoMountGuard::disable` and its `RestoreOnDrop` from above `mounted_copies` to just above `lock_volumes`, so the snapshot holds the user's own setting and nothing is written before automount is off (FR-W-03). Exact diff is in probe/w21-verify 90b92b5. Merge it with winf/w21-winre; without it boot-test stays red on WINRE.
+NOTE: W21 proof, probe/w21-verify 90b92b5 (main 6e397db + winf/w21-winre + that diff), boot-test run 52035913153 green, ci run 52035913133 green: source Enabled, copy Enabled, `NoAutoMount` unset on the copy, `reagentc /boottore` reached the recovery screen.
+NOTE: a killed or power-lost run leaves automount off on the source (the guard's Drop does not run), and a later run would copy that setting.
+NOTE: `winf-live` on 9015a74 failed once in `live_cli_tests`: `verify` stopped on `GetVolumeInformationW` Win32 error 87 for a volume GUID path, passed on rerun. Intermittent, not traced.
+READY: winf/w21-winre 26c0ff3 run 52055901851, only `ownership` red (R95); merge with the REQUEST diff above
+NOTE: W22: `build.rs` passes `/MANIFEST:EMBED` and `/MANIFESTUAC` to the MSVC linker for bins; `tests/manifest_tests.rs` reads the built exe in the `gui` job, so `ci.yml` is untouched. Without the arguments it fails (probe/w22-without, run 52056163318). `[[bin]] test = false` so no test harness carries the manifest. The simulation now asks for rights too; `cargo run` from a plain shell fails with error 740.
+DONE: W22
+READY: winf/w22-elevate 0d26bf2 run 52056159344, all green
+NOTE: two W21 lines are only on winf/w21-winre dbe4547: a killed run leaves automount off on the source; `verify` once failed in `winf-live` with Win32 error 87.
+NOTE: WINF queue is empty after W22; `volume.rs` and `device.rs` untouched (R99).
+NOTE: W23 cause: `verify` lists every volume, and the fresh recovery volume on the destination arrived while automount was off, so it has no mount point and is offline (`IOCTL_VOLUME_IS_OFFLINE` succeeds). `GetVolumeInformationW` on it answers 21, which is kept (247 of 247 passes, run 52108526480), but now and then the first query answers 87 and every later one 21: seen once in about 280 looped runs, run 52103095263 job 161108404658, then 21 at every retry over 9 s. Why Windows gives 87 once is not known.
+NOTE: W23 fix: `volume_information` asks once more after 50 ms on 87 only, then the old rule applies; a second 87 still fails. The tests with the measured 87, 21 sequence failed before it. The loop is too rare to prove the fix by itself.
+NOTE: a second flake from the same loop, not W23, not traced: `run` ended `BOOT-CONFIG-FAILED`, `bcdboot` exit 31 `BCD strings MUI load failure Y:\Windows\System32\bootstr.dll (2)` (run 52103095263 job 161108404630, one in about 280).
+
+DONE: W23
+READY: winf/w23-error87 362b61b run 52114242333 all green, boot-test run 52114247179 green
+
+NOTE: W24: `Finished` carries `RunReport.stopped`; the verdict screen shows `Stopped early: ...` under the headline. `w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why` fails with the line removed from `view.rs`.
+DONE: W24
+READY: winf/w24-stopped 713ee5f run 52182660268 all green
+
+NOTE: W25 cause: the Windows drive letter just given to the copy was not ready. Run 52176372082 job 161343247801: `bcdboot` exit 31, then `Y:\` answers 21 to every read; 500 ms later the same `bcdboot` call returns 0. Whether it was already not ready before `bcdboot` started is not measured.
+NOTE: W25 fix, two guards: `mount` waits (60 s at most) while a new root answers 21; if `bcdboot` fails and a root then answers 21, wait and run it once more. `u_dest_*not_ready*` and `u_dest_a_tool_*` cover the logic; `w_boot_16` takes its own volume offline, where `metadata` still answered and `read_dir` gave 21.
+NOTE: W25 proof limit: 667 looped runs with the first guard only (run 52185919741, both attempts) had no failure and never saw 21 at the mount, so the flake did not recur and neither guard has been seen working on it. One wait saw 1005 on `Z:\` (ESP) and the run passed; 1005 is not retried.
+NOTE: one `winf-live` runner froze on 50cd07f (run 52230389666 job 161516628448, step timeout not enforced, no log). The rerun passed, and 12 full `graft-winf` live passes did not hang (probe/w25-hang run 52237555069). Cause unknown.
+DONE: W25
+READY: winf/w25-bcdboot 50cd07f run 52230389666 all green, boot-test run 52230387447 green; contains winf/w24-stopped

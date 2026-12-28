@@ -96,6 +96,31 @@ fn w_boot_02_the_destination_store_has_exactly_one_windows_entry() {
 }
 
 #[test]
+fn w_boot_02_entries_copied_from_the_source_store_do_not_survive() {
+    let _serial = serialised();
+    let (esp, _source, mut writer) = installed("w_boot_02_copied");
+    let store = esp.file(r"EFI\Microsoft\Boot\BCD").display().to_string();
+    tool(
+        &system32("bcdedit.exe"),
+        &[
+            "/store",
+            &store,
+            "/copy",
+            "{default}",
+            "/d",
+            "from the source",
+        ],
+    );
+    let inherited = writer.read_back().expect("read_back").windows_entry_count;
+    writer
+        .install_boot_files(&plan())
+        .expect("install over an inherited store");
+    let rebuilt = writer.read_back().expect("read_back").windows_entry_count;
+    assert_eq!(inherited, 2);
+    assert_eq!(rebuilt, 1);
+}
+
+#[test]
 fn w_boot_03_the_entry_device_matches_the_disk_and_partition_of_the_windows_volume() {
     let _serial = serialised();
     let (_esp, _source, mut writer) = installed("w_boot_03");

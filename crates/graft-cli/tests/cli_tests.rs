@@ -155,7 +155,8 @@ use graft_cli::{EXIT_ABORTED, EXIT_FAIL, EXIT_PASS};
 use graft_core::journal::{Event, Journal, Phase};
 use graft_core::layout::LayoutPlan;
 use graft_core::verdict::{RunOutcome, Verdict};
-use graft_engine::mock::{MockBootWriter, MockDevice};
+use graft_engine::device::BlockDevice as _;
+use graft_engine::mock::{MockBootWriter, MockDevice, MockFault};
 use graft_engine::runner::{run, Boundary, Failpoint, RunConfig};
 use graft_engine::Evidence;
 
@@ -206,7 +207,9 @@ fn interrupted_at(tag: &str, phase: Phase, boundary: Boundary) -> Interrupted {
         failpoint: Some(Failpoint { phase, boundary }),
         windows_build: source_facts.windows_build,
         destination_model: graft_cli::destination_for(&options).model,
+        source_model: source_facts.disk.model.clone(),
         progress: graft_engine::Progress::default(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     assert!(run(
         &plan,
@@ -415,7 +418,15 @@ fn u_cli_resume_refused_when_typed_serial_differs() {
 fn u_cli_resume_refused_when_destination_serial_changed() {
     let mut state = interrupted_at("serial", Phase::Copy, Boundary::Enter);
     state.destination.set_serial("OTHER-DISK");
-    let code = resume_on(&state.journal_path, "OTHER-DISK", &mut state.destination);
+    let mut facts = demo_facts();
+    facts.1.serial = "OTHER-DISK".to_string();
+    let code = resume_to(
+        &state.journal_path,
+        "OTHER-DISK",
+        &mut state.destination,
+        facts,
+        None,
+    );
     assert_eq!(code, EXIT_REFUSED);
     let _ = std::fs::remove_dir_all(&state.directory);
 }
@@ -1132,6 +1143,7 @@ fn u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write() {
         plan,
         evidence_root: None,
         journal: Journal::new(),
+        stopped: None,
     };
     for (verdict, expected) in [
         (Verdict::Pass, 0),
@@ -1151,7 +1163,81 @@ fn u_cli_exit_finish_run_follows_the_verdict_and_the_environment_write() {
     std::fs::create_dir_all(store.root().join("environment.txt")).unwrap();
     let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
     assert_eq!(code, EXIT_ABORTED);
+    report.verdict = Verdict::Fail;
+    let code = graft_cli::finish_run(&report, Some(&store), &source, &destination, 22631);
+    assert_eq!(code, 1);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_a_failed_detection_call_is_a_refusal() {
+    let stop = graft_cli::detected::<(), _>(Err("CreateFileW failed")).unwrap_err();
+    assert_eq!(stop.code, graft_cli::EXIT_REFUSED);
+    assert!(stop.message.starts_with("refused: CreateFileW failed"));
+}
+
+#[test]
+fn u_cli_evidence_must_lie_on_a_known_third_disk() {
+    let options = parse(&args(&["run"])).unwrap();
+    let on = |index: u32, letter: &str| {
+        let mut disk = graft_cli::destination_for(&options);
+        disk.index = index;
+        disk.volumes = vec![graft_core::facts::VolumeFacts {
+            guid_path: format!(r"\\?\Volume{{{index}}}\"),
+            mount_point: Some(letter.to_string()),
+            label: String::new(),
+            fs: "NTFS".to_string(),
+            encrypted: false,
+            page_file: false,
+            hibernation_file: false,
+            disk_index: index,
+            offset_bytes: 0,
+            len_bytes: 1,
+        }];
+        disk
+    };
+    let disks = [
+        on(0, r"C:\"),
+        on(1, r"E:\"),
+        on(2, r"D:\"),
+        on(0, r"D:\mnt\"),
+    ];
+    let check = |typed: &str, canonical: &str| {
+        graft_cli::evidence_allowed(
+            std::path::Path::new(typed),
+            std::path::Path::new(canonical),
+            &disks,
+            0,
+            1,
+        )
+        .map_err(|stop| stop.message)
+    };
+    assert_eq!(check(r"D:\runs", r"D:\runs"), Ok(()));
+    assert_eq!(check(r"C:\link", r"D:\runs"), Ok(()));
+    for (typed, canonical, why) in [
+        (r"C:\runs", r"C:\runs", "source disk"),
+        (r"E:\runs", r"E:\runs", "destination disk"),
+        (r"D:\mnt\runs", r"D:\mnt\runs", "source disk"),
+        (r"D:\link", r"C:\runs", "source disk"),
+        (
+            r"\\localhost\C$\runs",
+            r"\\localhost\C$\runs",
+            "not under a mount point",
+        ),
+        (
+            r"D:\runs",
+            r"\\?\UNC\localhost\C$\runs",
+            "not under a mount point",
+        ),
+        (r"X:\runs", r"D:\runs", "not under a mount point"),
+        (r"Z:\runs", r"Z:\runs", "not under a mount point"),
+    ] {
+        let message = check(typed, canonical).unwrap_err();
+        assert!(
+            message.contains("R17") && message.contains(why),
+            "{typed}: {message}"
+        );
+    }
 }
 
 #[test]
@@ -1630,4 +1716,399 @@ fn u_cli_a_relative_evidence_directory_is_checked_as_an_absolute_path() {
     let found = graft_cli::resolved_path(std::path::Path::new(r"graft-not-there\evidence"));
     assert!(found.is_absolute(), "{}", found.display());
     assert!(found.ends_with(r"graft-not-there\evidence"));
+}
+
+fn resume_gate_reaches_devices(
+    journal_path: &str,
+    typed: &str,
+    erase: &str,
+    accept: Option<&str>,
+    facts: (graft_core::facts::SourceFacts, graft_core::facts::DiskFacts),
+) -> (bool, i32) {
+    let mut words = vec![
+        "resume",
+        "--journal",
+        journal_path,
+        "--confirm-serial",
+        typed,
+        "--confirm-destroy",
+        erase,
+    ];
+    if let Some(value) = accept {
+        words.extend(["--accept-warnings", value]);
+    }
+    let options = parse(&args(&words)).unwrap();
+    let mut reached = false;
+    let result = graft_cli::after_resume_preflight(
+        &options,
+        &facts.0,
+        &facts.1,
+        || EXIT_PASS,
+        || {
+            reached = true;
+            Ok(EXIT_PASS)
+        },
+    );
+    (reached, result.unwrap_or_else(|stop| stop.code))
+}
+
+#[test]
+fn u_cli_resume_opens_no_device_until_every_refusal_is_settled() {
+    let state = interrupted_at("gate", Phase::Copy, Boundary::Enter);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let journal = state.journal_path.as_str();
+    let lock_path = graft_cli::resume_lock_path(std::path::Path::new(journal));
+    let good = Some(serial.as_str());
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, good, demo_facts()),
+        (true, EXIT_PASS)
+    );
+    let refused = (false, EXIT_REFUSED);
+    assert_eq!(
+        resume_gate_reaches_devices(journal, "WRONG", &erase, good, demo_facts()),
+        refused
+    );
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, "ERASE WRONG", good, demo_facts()),
+        refused
+    );
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, None, demo_facts()),
+        refused
+    );
+    let mut evidence_on_source = demo_facts();
+    evidence_on_source.0.disk.volumes[0].mount_point =
+        Some(lock_path.parent().unwrap().display().to_string());
+    let mut not_elevated = demo_facts();
+    not_elevated.0.elevated = false;
+    let mut other_source = demo_facts();
+    other_source.0.disk.serial = "ANOTHER-SOURCE".to_string();
+    let mut other_model = demo_facts();
+    other_model.0.disk.model = "another model".to_string();
+    for facts in [evidence_on_source, not_elevated, other_source, other_model] {
+        assert_eq!(
+            resume_gate_reaches_devices(journal, &serial, &erase, good, facts),
+            refused
+        );
+    }
+    assert!(!lock_path.exists());
+    let held = graft_cli::platform::acquire_run_lock(&lock_path).unwrap();
+    assert_eq!(
+        resume_gate_reaches_devices(journal, &serial, &erase, good, demo_facts()),
+        refused
+    );
+    drop(held);
+    let (complete, directory) = completed_journal("gate-done", Some(Verdict::Pass));
+    assert_eq!(
+        resume_gate_reaches_devices(&complete, &serial, &erase, good, demo_facts()),
+        (false, EXIT_PASS)
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_disk_that_reports_another_serial_is_refused() {
+    let device = || MockDevice::new("opened", "OWN-1", 1 << 20, 512);
+    let mismatch = graft_cli::Named::new(device(), "OTHER-2", false)
+        .map(|_| ())
+        .unwrap_err();
+    assert_eq!(mismatch.code, EXIT_REFUSED);
+    assert!(mismatch.message.contains("OWN-1") && mismatch.message.contains("OTHER-2"));
+    assert!(graft_cli::Named::new(device(), "OTHER-2", true).is_err());
+    let same = graft_cli::Named::new(device(), "own-1", false).unwrap();
+    assert_eq!(same.info().serial, "own-1");
+    let blank = || MockDevice::new("virtual", "", 1 << 20, 512);
+    assert!(graft_cli::Named::new(blank(), "LIVEVHD3", false).is_err());
+    assert!(graft_cli::Named::new(blank(), "LIVEVHD3", true).is_ok());
+}
+
+#[test]
+fn u_cli_failed_automount_restore_names_the_command() {
+    let mut said = Vec::new();
+    drop(graft_cli::RestoreOnDrop::new(
+        || Ok(()),
+        |message| said.push(message.to_string()),
+    ));
+    assert!(said.is_empty());
+    drop(graft_cli::RestoreOnDrop::new(
+        || Err("access denied".to_string()),
+        |message| said.push(message.to_string()),
+    ));
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("access denied") && said[0].contains("mountvol /E"));
+}
+
+#[test]
+fn u_evid_stopped_run_keeps_the_environment_and_a_log() {
+    let directory = std::env::temp_dir().join(format!("graft-cli-stopped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let options = parse(&args(&[
+        "run",
+        "--destination",
+        "1",
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let checked = graft_cli::preflight(&options, &facts.0, &facts.1)
+        .map_err(|stop| stop.message)
+        .unwrap();
+    let sector = checked.plan.sector_size;
+    let source_bytes = (checked.plan.source_last_used_lba + 1) * u64::from(sector);
+    let destination_bytes = checked.plan.destination_sectors * u64::from(sector);
+    let mut filled = MockDevice::new("source", &facts.0.disk.serial, source_bytes, sector);
+    filled.fill(0x9A);
+    let mut source = filled.with_fault(MockFault::ReadErrorAt(
+        checked.plan.partitions[0].source_first_lba * u64::from(sector),
+    ));
+    let mut destination =
+        MockDevice::new("destination", &facts.1.serial, destination_bytes, sector);
+    let model = facts.1.model.clone();
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let done = graft_cli::transfer(
+        &options,
+        &checked,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+    )
+    .map_err(|stop| stop.message)
+    .unwrap();
+    assert!(done.outcome.is_err());
+    let environment = done.store.read("environment.txt").unwrap();
+    assert!(environment.contains(&format!("destination_model {model}")));
+    assert!(environment.contains("source_capacity "));
+    let log = done.store.read("log.txt").unwrap();
+    assert!(log.starts_with("stopped: ") && log.contains("mock read error"));
+    drop(done.lock);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_refusals_come_before_the_run_lock_is_taken() {
+    let mut state = interrupted_at("before-lock", Phase::Copy, Boundary::Enter);
+    let lock = graft_cli::resume_lock_path(std::path::Path::new(&state.journal_path));
+    std::fs::create_dir_all(&lock).unwrap();
+    let serial = demo_serial();
+    let mut resume = |phrase: &str| {
+        let options = parse(&args(&[
+            "resume",
+            "--journal",
+            &state.journal_path,
+            "--confirm-serial",
+            &serial,
+            "--confirm-destroy",
+            phrase,
+            "--accept-warnings",
+            &serial,
+        ]))
+        .unwrap();
+        let facts = demo_facts();
+        let mut source = MockDevice::new("source", &facts.0.disk.serial, 8 * 1024 * 1024, 512);
+        let mut machine = graft_cli::Machine {
+            source_facts: facts.0,
+            destination_facts: facts.1,
+            source: &mut source,
+            destination: &mut state.destination,
+        };
+        graft_cli::resume_with(&options, &mut machine, None)
+    };
+    assert_eq!(resume("ERASE SOMETHING-ELSE"), EXIT_REFUSED);
+    assert_eq!(resume(&erase_demo()), EXIT_ABORTED);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+struct Unflushable(graft_engine::device::DeviceInfo);
+
+impl graft_engine::device::BlockDevice for Unflushable {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        &self.0
+    }
+
+    fn read_at(&mut self, _: u64, _: &mut [u8]) -> Result<(), graft_engine::device::DeviceError> {
+        Ok(())
+    }
+
+    fn write_at(&mut self, _: u64, _: &[u8]) -> Result<(), graft_engine::device::DeviceError> {
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        Err(graft_engine::device::DeviceError::ShortWrite {
+            wanted: 1,
+            wrote: 0,
+        })
+    }
+}
+
+#[test]
+fn u_cli_a_named_disk_passes_reads_writes_and_flushes_to_the_disk_it_wraps() {
+    let device = MockDevice::new("opened", "OWN-1", 1 << 20, 512);
+    let info = device.info().clone();
+    let mut named = graft_cli::Named::new(device, "OWN-1", false).unwrap();
+    named.write_at(512, &[9u8; 512]).unwrap();
+    let mut back = [0u8; 512];
+    named.read_at(512, &mut back).unwrap();
+    assert_eq!(back, [9u8; 512]);
+    let mut failing = graft_cli::Named::new(Unflushable(info), "OWN-1", false).unwrap();
+    assert!(failing.flush().is_err());
+}
+
+fn transfer_log(tag: &str, enabled: bool, opened: Option<&str>) -> String {
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let directory = std::env::temp_dir().join(format!("graft-cli-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let mut checked = graft_cli::preflight(&options, &facts.0, &facts.1)
+        .map_err(|stop| stop.message)
+        .unwrap();
+    checked.notice = graft_cli::automount_notice(Ok::<bool, &str>(enabled))
+        .map_err(|stop| stop.message)
+        .unwrap();
+    let sector = checked.plan.sector_size;
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (checked.plan.source_last_used_lba + 1) * u64::from(sector),
+        sector,
+    );
+    let mut destination = MockDevice::new(
+        "destination",
+        opened.unwrap_or(&facts.1.serial),
+        checked.plan.destination_sectors * u64::from(sector),
+        sector,
+    );
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let done = graft_cli::transfer(
+        &options,
+        &checked,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+    )
+    .map_err(|stop| stop.message)
+    .unwrap();
+    assert!(done.outcome.is_ok());
+    let log = done.store.read("log.txt").unwrap();
+    drop(done.lock);
+    let _ = std::fs::remove_dir_all(&directory);
+    log
+}
+
+#[test]
+fn u_cli_automount_on_is_not_mentioned() {
+    let log = transfer_log("automount-on", true, None);
+    assert!(log.starts_with("segments "), "{log}");
+}
+
+#[test]
+fn u_cli_automount_off_warns_in_the_log_of_a_run() {
+    let log = transfer_log("automount-off", false, None);
+    let first = log.lines().next().unwrap();
+    assert!(
+        first.starts_with("warning: ")
+            && first.contains("start with automounting off")
+            && first.contains("`mountvol /E` turns it on"),
+        "{log}"
+    );
+    assert!(log.contains("\nsegments "), "{log}");
+}
+
+#[test]
+fn u_cli_automount_off_is_logged_before_the_engine_decides_anything() {
+    let log = transfer_log("automount-refused", false, Some("ANOTHER-DISK"));
+    assert!(
+        log.starts_with("warning: ") && log.lines().count() == 1,
+        "{log}"
+    );
+}
+
+#[test]
+fn u_cli_automount_off_warns_in_the_log_of_a_resume() {
+    let mut state = interrupted_at("automount-resume", Phase::Copy, Boundary::Enter);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let options = parse(&args(&[
+        "resume",
+        "--journal",
+        &state.journal_path,
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (facts.0.last_used_lba() + 1) * 512,
+        512,
+    );
+    source.fill(0x9A);
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut state.destination,
+    };
+    graft_cli::resume_noting(
+        &options,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+        Some("warning: automounting is off"),
+    );
+    let warned = std::fs::read_dir(&state.directory)
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path().join("log.txt")).ok())
+        .any(|log| log.starts_with("warning: automounting is off\n"));
+    assert!(warned);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_a_failed_automount_query_is_a_refusal() {
+    let stop = graft_cli::automount_notice(Err::<bool, _>("mount manager refused")).unwrap_err();
+    assert_eq!(stop.code, EXIT_REFUSED);
+    assert!(stop.message.contains("mount manager refused"));
 }

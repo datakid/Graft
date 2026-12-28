@@ -14,8 +14,10 @@ use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::manifest::Manifest;
 use graft_core::policy::{evaluate, Decision, Request};
 use graft_engine::boot::BootWriter;
-use graft_engine::device::{BlockDevice, CancelToken};
-use graft_engine::evidence::{refuse_evidence_on_target, run_id_at, Evidence};
+use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
+use graft_engine::evidence::{
+    outcome_text, refuse_evidence_off_list, refuse_evidence_on_target, run_id_at, Evidence,
+};
 use graft_engine::guarded::check_destroy_confirmation;
 use graft_engine::lock::RunLock;
 use graft_engine::mock::MockDevice;
@@ -409,11 +411,53 @@ fn run_lock_is_held(options: &Options) -> bool {
     }
 }
 
-pub fn resolved_path(directory: &Path) -> PathBuf {
-    let absolute = match std::env::current_dir() {
+fn absolute_path(directory: &Path) -> PathBuf {
+    match std::env::current_dir() {
         Ok(current) if cfg!(windows) => current.join(directory),
         _ => directory.to_path_buf(),
+    }
+}
+
+pub fn detected<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, Stop> {
+    result.map_err(|error| Stop::refused(format!("refused: {error}")))
+}
+
+const AUTOMOUNT_OFF: &str = "warning: automounting is off, the copy will start with automounting off; `mountvol /E` turns it on";
+
+pub fn automount_notice<E: std::fmt::Display>(
+    enabled: Result<bool, E>,
+) -> Result<Option<String>, Stop> {
+    Ok((!detected(enabled)?).then(|| AUTOMOUNT_OFF.to_string()))
+}
+
+fn noted(store: Evidence, notice: Option<&str>) -> Result<Evidence, GraftError> {
+    let Some(line) = notice else {
+        return Ok(store);
     };
+    let store = store.noting(line);
+    store.write_log("")?;
+    Ok(store)
+}
+
+pub fn evidence_allowed(
+    typed: &Path,
+    run_root: &Path,
+    disks: &[DiskFacts],
+    source: u32,
+    destination: u32,
+) -> Result<(), Stop> {
+    refuse_evidence_off_list(
+        &absolute_path(typed),
+        &resolved_path(run_root),
+        disks,
+        source,
+        destination,
+    )
+    .map_err(|error| Stop::refused(format!("refused: {error}")))
+}
+
+pub fn resolved_path(directory: &Path) -> PathBuf {
+    let absolute = absolute_path(directory);
     for ancestor in absolute.ancestors() {
         if let Ok(found) = std::fs::canonicalize(ancestor) {
             return match absolute.strip_prefix(ancestor) {
@@ -534,6 +578,7 @@ pub struct Preflight {
     pub seed: [u8; 32],
     pub serial: String,
     pub destroy: String,
+    pub notice: Option<String>,
 }
 
 pub fn preflight(
@@ -578,6 +623,7 @@ pub fn preflight(
     )
     .map_err(|message| Stop::refused(format!("refused: {message}")))?;
     Ok(Preflight {
+        notice: None,
         plan,
         decision,
         seed,
@@ -626,10 +672,19 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
     };
     std::fs::create_dir_all(&root).map_err(|error| unusable(&error))?;
     let lock = locked(&lock_path, "refused")?;
-    let store = Evidence::create_new(&root, &run_id_now()).map_err(|error| unusable(&error))?;
+    let store = Evidence::create_new(&root, &run_id_now())
+        .and_then(|store| noted(store, checked.notice.as_deref()))
+        .map_err(|error| unusable(&error))?;
     let typed = options.accept_warnings.clone().unwrap_or_default();
     record_accepted_warnings(&store, &checked.decision, &typed)
         .map_err(|error| Stop::aborted(format!("warnings not recorded: {error}")))?;
+    store
+        .write_environment(&environment_text(
+            &machine.source_facts.disk,
+            &machine.destination_facts,
+            machine.source_facts.windows_build,
+        ))
+        .map_err(|error| unusable(&error))?;
     let config = RunConfig {
         run_id: store.run_id().to_string(),
         typed_serial: checked.serial.clone(),
@@ -640,7 +695,9 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
         failpoint: None,
         windows_build: machine.source_facts.windows_build,
         destination_model: machine.destination_facts.model.clone(),
+        source_model: machine.source_facts.disk.model.clone(),
         progress: progress.clone(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     let outcome = run(
         &checked.plan,
@@ -915,6 +972,204 @@ pub fn resume_with<S: BlockDevice, D: BlockDevice>(
     )
 }
 
+pub struct ResumeReady {
+    pub earlier: graft_engine::runner::EarlierRun,
+    pub decision: Decision,
+    pub root: PathBuf,
+    pub lock_path: PathBuf,
+}
+
+pub enum ResumeChecked {
+    Complete,
+    Ready(Box<ResumeReady>),
+}
+
+pub fn resume_preflight(
+    options: &Options,
+    source: &SourceFacts,
+    destination: &DiskFacts,
+) -> Result<ResumeChecked, Stop> {
+    let (journal_path, serial, destroy) = resume_arguments(options)?;
+    check_destroy_confirmation(destroy, &destination.serial)
+        .map_err(|error| Stop::refused(format!("resume {error}")))?;
+    let text = std::fs::read_to_string(journal_path).map_err(|error| Stop {
+        code: EXIT_USAGE,
+        message: format!("cannot read {journal_path}: {error}"),
+    })?;
+    let unreadable =
+        |error: &dyn std::fmt::Display| Stop::aborted(format!("journal unreadable: {error}"));
+    let journal = graft_core::journal::Journal::parse(&text).map_err(|error| unreadable(&error))?;
+    let class =
+        graft_engine::runner::classify_journal(&journal).map_err(|error| unreadable(&error))?;
+    if class == graft_engine::runner::RunClass::Complete {
+        return Ok(ResumeChecked::Complete);
+    }
+    let lock_path = resume_lock_path(Path::new(journal_path));
+    match platform::inspect_run_lock(&lock_path) {
+        Ok(graft_engine::lock::LockState::Held(holder)) => {
+            return Err(Stop::refused(format!(
+                "resume refused: run lock held by process {}",
+                holder.pid
+            )))
+        }
+        Ok(_) => {}
+        Err(error) => return Err(Stop::aborted(format!("run lock unusable: {error}"))),
+    }
+    if !destination.serial.eq_ignore_ascii_case(serial) {
+        return Err(Stop::refused(format!(
+            "resume refused: typed serial {serial} does not match destination {}",
+            destination.serial
+        )));
+    }
+    let earlier = graft_engine::runner::load_earlier_run(Path::new(journal_path), journal)
+        .map_err(|error| Stop::refused(format!("resume refused: {error}")))?;
+    let request = Resume {
+        earlier: &earlier,
+        source_partitions: &source.partitions,
+        source_serial: &source.disk.serial,
+        source_model: &source.disk.model,
+    };
+    let info = DeviceInfo {
+        name: String::new(),
+        serial: destination.serial.clone(),
+        capacity_bytes: destination.capacity_bytes,
+        sector_size: destination.sector_size,
+        writable: false,
+    };
+    graft_engine::runner::resume_admit(
+        request,
+        &info,
+        &destination.model,
+        graft_engine::CHUNK_BYTES,
+    )
+    .map_err(resume_stop)?;
+    let root = lock_path
+        .parent()
+        .map_or_else(PathBuf::new, Path::to_path_buf);
+    refuse_evidence_on_target(&root, &source.disk, destination)
+        .map_err(|error| Stop::refused(format!("resume refused: {error}")))?;
+    let decision = evaluate(
+        source,
+        destination,
+        &Request {
+            source_index: source.disk.index,
+            destination_index: destination.index,
+            destination_serial_expected: serial.to_string(),
+            evidence_on_source_or_destination: false,
+            run_lock_held: false,
+        },
+        Some(&earlier.plan),
+    );
+    let refused = |message: String| {
+        print!("{}", decision.render_text());
+        Stop::refused(message)
+    };
+    if !decision.allowed {
+        return Err(refused("resume refused: no device was written".to_string()));
+    }
+    warnings_accepted(
+        &decision,
+        options.accept_warnings.as_deref(),
+        &destination.serial,
+    )
+    .map_err(|message| refused(format!("resume refused: {message}")))?;
+    Ok(ResumeChecked::Ready(Box::new(ResumeReady {
+        earlier,
+        decision,
+        root,
+        lock_path,
+    })))
+}
+
+pub fn after_resume_preflight<T>(
+    options: &Options,
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    already_complete: impl FnOnce() -> T,
+    open_devices: impl FnOnce() -> Result<T, Stop>,
+) -> Result<T, Stop> {
+    match resume_preflight(options, source, destination)? {
+        ResumeChecked::Complete => Ok(already_complete()),
+        ResumeChecked::Ready(_) => open_devices(),
+    }
+}
+
+pub struct Named<D> {
+    inner: D,
+    info: DeviceInfo,
+}
+
+impl<D: BlockDevice> Named<D> {
+    pub fn new(inner: D, enumerated: &str, stand_in: bool) -> Result<Named<D>, Stop> {
+        let own = inner.info().serial.trim();
+        let excepted = stand_in && own.is_empty();
+        if !excepted && !own.eq_ignore_ascii_case(enumerated.trim()) {
+            return Err(Stop::refused(format!(
+                "refused: the disk opened has serial \"{own}\", not \"{enumerated}\", no device was written"
+            )));
+        }
+        let mut info = inner.info().clone();
+        info.serial = enumerated.to_string();
+        Ok(Named { inner, info })
+    }
+}
+
+impl<D: BlockDevice> BlockDevice for Named<D> {
+    fn info(&self) -> &DeviceInfo {
+        &self.info
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.inner.flush()
+    }
+}
+
+pub const AUTOMOUNT_RESTORE_COMMAND: &str = "mountvol /E";
+
+pub struct RestoreOnDrop<R: FnOnce() -> Result<(), String>, W: FnMut(&str)> {
+    restore: Option<R>,
+    report: W,
+}
+
+impl<R: FnOnce() -> Result<(), String>, W: FnMut(&str)> RestoreOnDrop<R, W> {
+    pub fn new(restore: R, report: W) -> Self {
+        RestoreOnDrop {
+            restore: Some(restore),
+            report,
+        }
+    }
+}
+
+impl<R: FnOnce() -> Result<(), String>, W: FnMut(&str)> Drop for RestoreOnDrop<R, W> {
+    fn drop(&mut self) {
+        let Some(restore) = self.restore.take() else {
+            return;
+        };
+        if let Err(error) = restore() {
+            (self.report)(&format!(
+                "automatic mounting of new volumes was not turned back on: {error}. Run `{AUTOMOUNT_RESTORE_COMMAND}` from an administrator prompt."
+            ));
+        }
+    }
+}
+
+fn resume_stop(error: GraftError) -> Stop {
+    match error {
+        GraftError::JournalCorrupt(message) => {
+            Stop::aborted(format!("journal unreadable: {message}"))
+        }
+        other => Stop::refused(format!("resume refused: {other}")),
+    }
+}
+
 pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
     options: &Options,
     machine: &mut Machine<'_, S, D>,
@@ -922,61 +1177,43 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
     progress: &Progress,
     boot: Option<&mut dyn BootWriter>,
 ) -> i32 {
-    let (journal_path, serial, destroy) = match resume_arguments(options) {
+    resume_noting(options, machine, cancel, progress, boot, None)
+}
+
+pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
+    options: &Options,
+    machine: &mut Machine<'_, S, D>,
+    cancel: &CancelToken,
+    progress: &Progress,
+    boot: Option<&mut dyn BootWriter>,
+    notice: Option<&str>,
+) -> i32 {
+    let (_, serial, destroy) = match resume_arguments(options) {
         Ok(value) => value,
         Err(stop) => return stop.report(),
     };
-    let destination_serial = machine.destination.info().serial.clone();
-    if let Err(error) = check_destroy_confirmation(destroy, &destination_serial) {
-        eprintln!("resume {error}");
-        return EXIT_REFUSED;
-    }
-    let text = match std::fs::read_to_string(journal_path) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("cannot read {journal_path}: {error}");
-            return EXIT_USAGE;
-        }
+    let checked = match resume_preflight(options, &machine.source_facts, &machine.destination_facts)
+    {
+        Ok(ResumeChecked::Complete) => return completed_resume(options).unwrap_or(EXIT_ABORTED),
+        Ok(ResumeChecked::Ready(value)) => value,
+        Err(stop) => return stop.report(),
     };
-    let journal = match graft_core::journal::Journal::parse(&text) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("journal unreadable: {error}");
-            return EXIT_ABORTED;
-        }
-    };
-    let class = match graft_engine::runner::classify_journal(&journal) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("journal unreadable: {error}");
-            return EXIT_ABORTED;
-        }
-    };
-    if class == graft_engine::runner::RunClass::Complete {
-        return completed_resume(options).unwrap_or(EXIT_ABORTED);
-    }
-    let lock_path = resume_lock_path(std::path::Path::new(journal_path));
+    let ResumeReady {
+        earlier,
+        decision,
+        root,
+        lock_path,
+    } = *checked;
+    print!("{}", decision.render_text());
     let _run_lock = match locked(&lock_path, "resume refused") {
         Ok(lock) => lock,
         Err(stop) => return stop.report(),
     };
-    if !destination_serial.eq_ignore_ascii_case(serial) {
-        eprintln!(
-            "resume refused: typed serial {serial} does not match destination {destination_serial}"
-        );
-        return EXIT_REFUSED;
-    }
-    let earlier =
-        match graft_engine::runner::load_earlier_run(std::path::Path::new(journal_path), journal) {
-            Ok(value) => value,
-            Err(error) => {
-                eprintln!("resume refused: {error}");
-                return EXIT_REFUSED;
-            }
-        };
     let request = Resume {
         earlier: &earlier,
         source_partitions: &machine.source_facts.partitions,
+        source_serial: &machine.source_facts.disk.serial,
+        source_model: &machine.source_facts.disk.model,
     };
     match graft_engine::runner::resume_check(
         request,
@@ -985,61 +1222,27 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
         graft_engine::CHUNK_BYTES,
     ) {
         Ok(phase) => println!("resuming a run interrupted in {}", phase.as_str()),
-        Err(GraftError::JournalCorrupt(message)) => {
-            eprintln!("journal unreadable: {message}");
-            return EXIT_ABORTED;
-        }
-        Err(error) => {
-            eprintln!("resume refused: {error}");
-            return EXIT_REFUSED;
-        }
+        Err(error) => return resume_stop(error).report(),
     }
-    let root = lock_path
-        .parent()
-        .map_or_else(std::path::PathBuf::new, std::path::Path::to_path_buf);
-    if let Err(error) = refuse_evidence_on_target(
-        &root,
-        &machine.source_facts.disk,
-        &machine.destination_facts,
-    ) {
-        eprintln!("resume refused: {error}");
-        return EXIT_REFUSED;
-    }
-    let decision = evaluate(
-        &machine.source_facts,
-        &machine.destination_facts,
-        &Request {
-            source_index: machine.source_facts.disk.index,
-            destination_index: machine.destination_facts.index,
-            destination_serial_expected: serial.to_string(),
-            evidence_on_source_or_destination: false,
-            run_lock_held: false,
-        },
-        Some(&earlier.plan),
-    );
-    print!("{}", decision.render_text());
-    if !decision.allowed {
-        eprintln!("resume refused: no device was written");
-        return EXIT_REFUSED;
-    }
-    if let Err(message) = warnings_accepted(
-        &decision,
-        options.accept_warnings.as_deref(),
-        &destination_serial,
-    ) {
-        eprintln!("resume refused: {message}");
-        return EXIT_REFUSED;
-    }
-    let store = match Evidence::create_new(&root, &run_id_now()) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("evidence directory unusable: {error}");
-            return EXIT_ABORTED;
-        }
-    };
+    let store =
+        match Evidence::create_new(&root, &run_id_now()).and_then(|store| noted(store, notice)) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("evidence directory unusable: {error}");
+                return EXIT_ABORTED;
+            }
+        };
     let typed = options.accept_warnings.clone().unwrap_or_default();
     if let Err(error) = record_accepted_warnings(&store, &decision, &typed) {
         eprintln!("warnings not recorded: {error}");
+        return EXIT_ABORTED;
+    }
+    if let Err(error) = store.write_environment(&environment_text(
+        &machine.source_facts.disk,
+        &machine.destination_facts,
+        machine.source_facts.windows_build,
+    )) {
+        eprintln!("evidence directory unusable: {error}");
         return EXIT_ABORTED;
     }
     let config = RunConfig {
@@ -1052,7 +1255,9 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
         failpoint: None,
         windows_build: machine.source_facts.windows_build,
         destination_model: machine.destination_facts.model.clone(),
+        source_model: machine.source_facts.disk.model.clone(),
         progress: progress.clone(),
+        clock: graft_engine::runner::monotonic_millis,
     };
     let outcome = resume(
         request,
@@ -1144,7 +1349,10 @@ pub fn finish_run(
     destination: &DiskFacts,
     windows_build: u32,
 ) -> i32 {
-    print!("{}", report.outcome.render_text());
+    print!("{}", outcome_text(report.verdict, &report.outcome));
+    if let Some(error) = &report.stopped {
+        println!("stopped                {error}");
+    }
     println!();
     println!("{}", environment_text(source, destination, windows_build));
     if let Some(store) = store {
@@ -1152,7 +1360,9 @@ pub fn finish_run(
             write_full_environment(store, source, destination, windows_build, report.verdict)
         {
             eprintln!("environment.txt not written: {error}");
-            return EXIT_ABORTED;
+            if report.verdict != graft_core::verdict::Verdict::Fail {
+                return EXIT_ABORTED;
+            }
         }
     }
     if let Some(root) = &report.evidence_root {
@@ -1214,7 +1424,9 @@ pub fn selfcheck() -> String {
             failpoint: None,
             windows_build: source.windows_build,
             destination_model: destination.model.clone(),
+            source_model: source.disk.model.clone(),
             progress: graft_engine::Progress::default(),
+            clock: graft_engine::runner::monotonic_millis,
         };
         match run(
             &plan,

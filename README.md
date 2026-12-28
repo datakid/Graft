@@ -13,7 +13,8 @@ MIT licensed. No network, no telemetry, no accounts, no driver, no service.
 This repository is a **specification with a reference implementation that is partly written**.
 The portable code builds and its suites run in CI against mock devices and bytes captured from
 Windows. The Windows layer is written and has only ever touched `diskpart` VHDs. Nothing
-has been run against a physical disk, and no machine has booted from a destination disk.
+has been run against a physical disk, and no physical machine has booted from a destination disk. A virtual
+machine has, once.
 
 | | |
 |---|---|
@@ -80,7 +81,7 @@ crates/
   graft-engine/           phase machine, guarded writer, copy, verify, evidence, mock devices
   graft-cli/              command surface, exit codes, self check
   graft-winf/             Windows devices, snapshots, boot writer
-  graft-gui/              graphical interface, simulation only so far
+  graft-gui/              graphical interface, real devices on Windows, simulation elsewhere
 index.html, css/, js/     the specification website
 ```
 
@@ -127,7 +128,8 @@ On Windows, from an elevated prompt, these commands act on real disks. `run` era
 `--destination`. This has been done between two virtual disks and nowhere else, so use it only on a
 disk you can afford to lose. On every other system the binary has **no device access**: it runs the
 engine against in-memory devices, migrates nothing, and must never be presented as if it did. The
-graphical interface is a simulation on every system.
+graphical interface drives the same engine on Windows and is a simulation everywhere else; on
+Windows it asks for administrator rights when it starts.
 
 ---
 
@@ -155,8 +157,8 @@ Details in `docs/SAFETY.md`.
 `docs/WINF-CONTRACT.md` specifies the Windows layer. It is written, the command line calls it, and it
 has run on `windows-2022` against virtual disks and nowhere else. The live run of the command line
 reads its source facts from a virtual disk too, because the runner's own disk may not be copied, so
-the detection of a real Windows 11 system has not been part of a whole run. No destination has ever
-been booted. A defect in that layer writes to the wrong offset on a real disk.
+the detection of a real Windows 11 system has not been part of a whole run. A copy has booted in a QEMU virtual machine
+(the `boot-test` workflow), with the recovery environment switched off on it, and never on a PC. A defect in that layer writes to the wrong offset on a real disk.
 
 ---
 

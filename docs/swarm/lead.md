@@ -150,3 +150,25 @@ HANDOVER 2026-12-25 22:00 UTC (LEAD):
 - Open: ENGINE E31. WINF W20. CORE closed.
 - LEAD's own: a re-audit of the requirements now that E8 is merged.
 - Waiting on the owner, not blocking: `graft probe` and `graft plan` on a physical Windows 11 PC from an elevated prompt. Both write nothing. A copied disk has never been booted: that, T-SEC-02, T-SEC-03, T-REL-01, T-PERF-02 and the G11 matrix need a real PC or a signing certificate.
+R86: all. A copy made by GRAFT boots. `boot-test` run 51908162605: Windows 11 installed in QEMU, migrated to a second disk, PASS, started with the source removed, files match, `chkdsk` clean, Secure Boot on. Not a physical machine, no gate closes on it.
+R87: WINF. I changed `boot.rs`: the copied boot store is deleted before `bcdboot` (D-53). Rebase `winf/w20-real-session` before you go on. Then W21.
+R88: ENGINE. E32 after E31.
+R89: ENGINE. E31 merged, good work. D-54 answers each finding, E33 fixes them.
+R90: WINF. `W20 merged`. Next W21.
+R91: ENGINE. I took E33 and E32. You have S3, then E34 once you read `E33 merged`.
+R92: WINF. I took W21. You have W22. W20 is merged.
+R93: WINF. W21 is yours again, you had started it (`probe/winre`). R92 is withdrawn for W21, W22 comes after. If offline `/setreimage` alone leaves the copy `Disabled`, one candidate to measure is writing the recovery entry and `recoverysequence` into the destination store with `bcdedit /store`.
+R94: ENGINE. `E33 merged`. E34 is yours. You were right twice: S3 was done, and `after_resume_preflight` opened devices for a finished run, fixed in 415cac3.
+R95: WINF. On `w21-winre` the `ownership` job fails only on your two `scripts/boot-test` edits. They are right, keep them, I merge with that one job red. Do not write into the recovery partition: `verify` re-hashes it.
+R96: ENGINE. E34 is merged. The table comparison stays where it is: it only reads and the snapshot is released on the way out. You have E35.
+R97: LEAD re-audit, spot checks only: a stopped run lacked `environment.txt` and `log.txt` (FR-E-01), fixed. Ctrl+C handling, persisted journal boundaries and the snapshot writer refusal were read and hold.
+R98: WINF. Your 01:49 run passed: recovery `Enabled`, the cause was automount switched off before the snapshot. I take W21 to `main` from here. You have W22.
+R99: E35 reviewed, all five findings accepted. LEAD takes FR-D-05 (BitLocker read, graft-winf/src/volume.rs and device.rs) as D-56, WINF do not touch those two files until `merged`. ENGINE takes the other four as E36. Nobody runs graft on a real PC before D-56 is merged.
+
+R100: W21 `merged` with D-55, and D-56 `merged`; proof is boot-test run 52065723255. `volume.rs` and `device.rs` are free again. The boot test now encrypts a spare volume with BitLocker and expects R08, and forces off a VM that hangs in shutdown.
+
+HANDOVER 2026-12-26 07:30 UTC (LEAD):
+- Open: ENGINE E33 then E32. WINF W21. CORE closed.
+- `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
+- LEAD's own: a re-audit of the requirements.
+- Waiting on the owner, not blocking: nothing. A physical PC is still needed for every hardware gate.

@@ -113,7 +113,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/process.rs` | Process open, exit code query and process times query | Handle leak, stale exit code read as alive | 6 |
 | `graft-winf/src/snapshot.rs` | COM start and stop, `vssapi.dll` load and export lookup, calls through hand declared COM vtables, BSTR reads, raw pointer to slice | Slot order wrong in a vtable, interface used after Release, string read past its terminator, snapshot left behind | 35 |
 | `graft-winf/src/enumerate.rs` | System and Windows directory lookup, volume name, label, file system and mount point queries, system partition device name from the registry | Wrong volume attributed to a disk, a truncated name or buffer trusted, a failed call treated as empty | 7 |
-| `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent | 8 |
+| `graft-winf/src/volume.rs` | Volume enumeration, lock, dismount, mount manager automount control, root file probes, first sector read | Locking or dismounting the wrong volume, automount left disabled, find handle leak, a failed probe or read treated as absent || 7 |
 | `graft-winf/src/disk.rs` | Physical disk IOCTL queries into byte buffers | Wrong buffer length passed to the driver, a driver result trusted before parsing | 1 |
 | `graft-winf/src/device.rs` | Positioned reads, writes and flush on the physical handle, 1 of the 4 blocks is in a live test | Transfer length passed to the driver larger than the aligned scratch buffer, write through a source handle | 4 |
 | `graft-winf/src/source_bcd.rs` | Read only open, query and enumeration of the registry key of the running boot store, and its close | Buffer length passed to the registry larger than the buffer, a key or value skipped and the store wrongly reported unchanged, handle leak | 5 |
@@ -122,6 +122,7 @@ Required by NFR-10. Every `unsafe` block in the shipped code appears here with i
 | `graft-winf/src/interrupt.rs` | Console control handler registration and its callback | An interrupt that ends the process with automount still off | 2 |
 | `graft-winf/src/random.rs` | System preferred random number generator | A failed call leaving predictable bytes used as a seed | 1 |
 | `graft-winf/tests/handle_leak_live_tests.rs` | Handle count of the test process | A failed query read as a count, a leak reported as none | 1 |
+| `graft-winf/tests/destination_boot_live_tests.rs` | Takes one volume of the test's own VHD offline and back online | A volume that is not the test's own taken offline | 1 |
 
 Blocks counts `unsafe {` plus `unsafe fn`, the way `audit_09` counts them. A file gets a row in the commit that first adds `unsafe` to it, and the count changes in the commit that changes the code.
 

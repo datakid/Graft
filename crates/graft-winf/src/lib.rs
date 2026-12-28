@@ -38,6 +38,7 @@ pub mod transfer;
 #[cfg(windows)]
 pub mod volume;
 pub mod vss_abi;
+pub mod winre;
 
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
@@ -57,6 +58,8 @@ pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 pub use handle::Handle;
 #[cfg(windows)]
 pub use interrupt::cancel_on_interrupt;
+#[cfg(windows)]
+pub use mount::wait_for_root;
 #[cfg(windows)]
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]

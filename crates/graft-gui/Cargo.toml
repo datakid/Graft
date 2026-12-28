@@ -14,6 +14,7 @@ path = "src/lib.rs"
 [[bin]]
 name = "graft-gui"
 path = "src/main.rs"
+test = false
 
 [features]
 probe-vhd = ["graft-cli/live-vhd"]

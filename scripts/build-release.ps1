@@ -2,6 +2,7 @@ $ErrorActionPreference = "Stop"
 
 $root = (Get-Location).Path
 $flags = @(
+    "-C", "target-feature=+crt-static",
     "-C", "link-arg=/Brepro",
     "-C", "link-arg=/PDBALTPATH:%_PDB%",
     "--remap-path-prefix=$root=."

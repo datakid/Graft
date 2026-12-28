@@ -54,7 +54,7 @@ That is the whole claim. It is a narrow, testable, useful claim.
 
 - UEFI with GPT only. BIOS/MBR is refused with R13/R07.
 - Secure Boot may be on or off. Secure Boot off produces warning W02.
-- The destination receives the Windows boot files, a BCD store naming the destination volume, and the UEFI fallback loader `\EFI\Boot\bootx64.efi`. No firmware variable of the running PC is written, so the PC's boot order does not change. To start the destination, pick its disk in the firmware boot menu. The source boot configuration is not modified.
+- The destination receives the Windows boot files, a BCD store naming the destination volume, and the UEFI fallback loader `\EFI\Boot\bootx64.efi`. The store copied with the source EFI system partition is discarded and rebuilt, so boot settings changed on the source with `bcdedit`, such as test signing or a custom entry, are not carried over. No firmware variable of the running PC is written, so the PC's boot order does not change. To start the destination, pick its disk in the firmware boot menu. The source boot configuration is not modified.
 - Creating the destination boot files makes Windows rewrite its own boot store file on the source disk: the sequence number goes up by one, no setting changes. GRAFT compares the settings, not the bytes of that file (SWARM-PLAN D-26). No GRAFT code writes to the source disk.
 - Dual-boot systems with a third-party boot manager are unsupported.
 - Windows installed on a disk GPT with a non-standard boot layout may fail verification; that is
@@ -90,7 +90,10 @@ matter that GRAFT does not influence and does not address.
 - Copy, flush, verify and report phases are resumable.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
   interruption in those phases requires a full re-run.
-- A resume is refused if the destination identity changed, the journal is inconsistent, or a
+- Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.
+- The recovery environment is registered for the copy only when the source has it enabled.
+- Run evidence needs a third local drive. A network share is not accepted.
+- A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 
 The boot step gives the destination ESP and Windows volume temporary drive letters and removes them on every exit path. A process that is killed removes nothing, the letters stay until they are removed by hand or the destination disk is unplugged.
