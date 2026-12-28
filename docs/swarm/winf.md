@@ -306,3 +306,5 @@ NOTE: W25 proof limit: 667 looped runs with the first guard only (run 5218591974
 NOTE: one `winf-live` runner froze on 50cd07f (run 52230389666 job 161516628448, step timeout not enforced, no log). The rerun passed, and 12 full `graft-winf` live passes did not hang (probe/w25-hang run 52237555069). Cause unknown.
 DONE: W25
 READY: winf/w25-bcdboot 50cd07f run 52230389666 all green, boot-test run 52230387447 green; contains winf/w24-stopped
+
+NOTE: W25 guard seen working: probe/w25-guards run 52289762833, 932 looped passes of 50cd07f, the mount wait saw 21 on `Y:\` once (job 161710132352) and the pass went green; no `bcdboot` failure, so the second guard was not exercised. One runner (job 161710132561) saw 1005 on `Z:\` in 47 of 93 passes, all green.
