@@ -93,6 +93,7 @@ matter that GRAFT does not influence and does not address.
 - Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.
 - The recovery environment is registered for the copy only when the source has it enabled.
 - Run evidence needs a third local drive. A network share is not accepted.
+- After a reboot or a reconnect, Windows may give a half-copied destination volume a drive letter, and `resume` then refuses. Remove that letter (Disk Management, or `mountvol E:\ /D`) and run the same `resume` again.
 - A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 
