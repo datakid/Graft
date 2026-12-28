@@ -126,14 +126,21 @@ fn finished(
 ) -> Result<Finished, Stop> {
     write_full_environment(store, source, destination, windows_build, report.verdict)
         .map_err(|error| Stop::aborted(format!("environment.txt not written: {error}")))?;
-    Ok(Finished {
-        verdict: report.verdict,
-        segments_total: report.outcome.segments_total,
-        segments_verified: report.outcome.segments_verified,
-        mismatches: report.outcome.mismatches.len(),
-        report: report.outcome.render_text(),
-        evidence: report.evidence_root.clone(),
-    })
+    Ok(Finished::from_report(report))
+}
+
+impl Finished {
+    pub fn from_report(report: &RunReport) -> Finished {
+        Finished {
+            verdict: report.verdict,
+            segments_total: report.outcome.segments_total,
+            segments_verified: report.outcome.segments_verified,
+            mismatches: report.outcome.mismatches.len(),
+            report: report.outcome.render_text(),
+            evidence: report.evidence_root.clone(),
+            stopped: report.stopped.clone(),
+        }
+    }
 }
 
 pub fn settle(
