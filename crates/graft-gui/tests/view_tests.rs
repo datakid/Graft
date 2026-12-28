@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Shape};
 use graft_cli::{demo_destination, demo_source, Stop};
+use graft_core::facts::{DiskFacts, VolumeFacts};
 use graft_core::journal::Journal;
 use graft_core::layout::build_plan;
 use graft_core::verdict::{Mismatch, RunOutcome, Verdict};
@@ -11,6 +12,7 @@ use graft_engine::device::CancelToken;
 use graft_engine::runner::RunReport;
 use graft_engine::Progress;
 use graft_gui::fonts::system_fonts;
+use graft_gui::request::listing;
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::shell::Shell;
 use graft_gui::state::{Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
@@ -170,6 +172,7 @@ fn held_listing() -> Listing {
     Listing {
         source: "source".to_string(),
         disks: vec![Candidate {
+            contents: Vec::new(),
             index: 1,
             text: "disk one".to_string(),
         }],
@@ -391,4 +394,70 @@ fn w26_automounting_on_adds_no_warning_and_an_unknown_state_is_refused() {
     let unknown = held_survey(&choice).with_automount(Err("access denied".to_string()));
     let stop = unknown.expect_err("an unknown state is refused");
     assert!(stop.message.contains("access denied"), "{}", stop.message);
+}
+
+struct Disks(Vec<DiskFacts>);
+
+impl Session for Disks {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(listing(&demo_source(), &self.0))
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        Err(Stop::refused("not run in this test".to_string()))
+    }
+}
+
+fn volume(mount_point: Option<&str>, label: &str, fs: &str, offset: u64, len: u64) -> VolumeFacts {
+    VolumeFacts {
+        guid_path: format!("volume-{offset}"),
+        mount_point: mount_point.map(str::to_string),
+        label: label.to_string(),
+        fs: fs.to_string(),
+        encrypted: false,
+        page_file: false,
+        hibernation_file: false,
+        disk_index: 1,
+        offset_bytes: offset,
+        len_bytes: len,
+    }
+}
+
+fn destination_screen(volumes: Vec<VolumeFacts>) -> Vec<(String, Color32)> {
+    let ctx = context();
+    let mut disk = demo_destination();
+    disk.volumes = volumes;
+    let mut shell = Shell::new(Arc::new(Disks(vec![disk])));
+    forward(&mut shell, &ctx);
+    assert_eq!(shell.app().screen(), Screen::Destination);
+    assert_eq!(shell.app().chosen(), None);
+    draw(&ctx, &mut shell)
+}
+
+#[test]
+fn w28_each_volume_of_a_candidate_is_listed_with_or_without_a_letter() {
+    let texts = destination_screen(vec![
+        volume(None, "", "", 900_000_000_000, 650_000_000),
+        volume(Some("E:\\"), "Photos", "NTFS", 1_048_576, 500_000_000_000),
+    ]);
+    let at = |needle: &str| texts.iter().position(|(text, _)| text == needle);
+    let first = at("E: · Photos · NTFS · 500 GB");
+    let second = at("no letter · no label · unknown file system · 650 MB");
+    assert!(first.is_some() && second.is_some(), "{texts:?}");
+    assert!(first < second, "disk order: {texts:?}");
+    assert!(!contains(&texts, "no volumes"), "{texts:?}");
+}
+
+#[test]
+fn w28_an_empty_candidate_says_it_has_no_volumes() {
+    let texts = destination_screen(Vec::new());
+    assert!(contains(&texts, "no volumes"), "{texts:?}");
 }

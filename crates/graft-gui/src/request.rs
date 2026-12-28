@@ -4,7 +4,7 @@ use std::path::Path;
 use graft_cli::{
     automount_notice, check, run_seed, seed_from, source_report, Options, Stop, Transferred,
 };
-use graft_core::facts::{DiskFacts, SourceFacts};
+use graft_core::facts::{DiskFacts, SourceFacts, VolumeFacts};
 use graft_engine::evidence::Evidence;
 use graft_engine::runner::{write_full_environment, RunReport};
 
@@ -86,9 +86,41 @@ pub fn listing(source: &SourceFacts, disks: &[DiskFacts]) -> Listing {
             .map(|disk| Candidate {
                 index: disk.index,
                 text: disk.describe(),
+                contents: contents(disk),
             })
             .collect(),
     }
+}
+
+fn contents(disk: &DiskFacts) -> Vec<String> {
+    let mut volumes: Vec<&VolumeFacts> = disk.volumes.iter().collect();
+    if volumes.is_empty() {
+        return vec!["no volumes".to_string()];
+    }
+    volumes.sort_by_key(|volume| volume.offset_bytes);
+    volumes.into_iter().map(volume_line).collect()
+}
+
+fn volume_line(volume: &VolumeFacts) -> String {
+    let letter = volume
+        .mount_point
+        .as_deref()
+        .map_or("no letter", |path| path.trim_end_matches('\\'));
+    let label = if volume.label.is_empty() {
+        "no label"
+    } else {
+        &volume.label
+    };
+    let file_system = if volume.fs.is_empty() {
+        "unknown file system"
+    } else {
+        &volume.fs
+    };
+    let size = match volume.len_bytes {
+        bytes if bytes >= 1_000_000_000 => format!("{} GB", bytes / 1_000_000_000),
+        bytes => format!("{} MB", bytes / 1_000_000),
+    };
+    format!("{letter} · {label} · {file_system} · {size}")
 }
 
 pub fn survey_from(

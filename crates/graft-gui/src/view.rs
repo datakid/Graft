@@ -141,6 +141,11 @@ fn destination(ui: &mut Ui, app: &mut App) {
         {
             app.choose(disk.index);
         }
+        ui.indent(("contents", disk.index), |ui| {
+            for line in &disk.contents {
+                ui.label(RichText::new(line).monospace());
+            }
+        });
     }
     if !app.is_simulation() {
         ui.add_space(8.0);

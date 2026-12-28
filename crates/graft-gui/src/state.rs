@@ -43,6 +43,7 @@ impl Screen {
 pub struct Candidate {
     pub index: u32,
     pub text: String,
+    pub contents: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -36,10 +36,12 @@ fn listing() -> Listing {
         source: "source".to_string(),
         disks: vec![
             Candidate {
+                contents: Vec::new(),
                 index: 1,
                 text: "first".to_string(),
             },
             Candidate {
+                contents: Vec::new(),
                 index: 2,
                 text: "second".to_string(),
             },
