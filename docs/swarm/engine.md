@@ -392,3 +392,28 @@ NOTE: winf: graft-gui does not show `RunReport.stopped`
 
 DONE: E36
 READY: engine/e36-findings
+
+## Standby: audit of E36
+
+STACKED on engine/e36-findings
+
+- cargo-mutants over the E36 lines, windows.rs left out: 51 mutants, 43 caught, 8 unviable, 0 missed
+- hand mutations found five that survived: the failed verdict dropping identity or taking its verdict line from the outcome, a partial verify counting only what it read, a failed after-snapshot step being ignored, a refusal without `stopped`; each now fails a test
+- fixed: a snapshot step that failed with anything but a refusal left a run directory without verdict.txt, it now records ABORTED
+- source reads before the snapshot: none found, resume_check and `verify` read only the destination
+
+DONE: standby audit of E36
+READY: engine/e36-survivors
+
+## E37: automounting already off
+
+STACKED on engine/e36-survivors
+
+- D-58: `run` and `resume` ask `auto_mount_enabled()` before the snapshot; off prints one warning naming `mountvol /E` and writes it as the first line of log.txt, a failed query is REFUSED
+- the line is written when the run directory is made, so a run the engine refuses keeps it
+- every new test fails with its part of the change removed; the query call in windows.rs is cfg(windows) and has no unit test
+
+NOTE: winf: in the GUI the warning reaches only log.txt, `graft-gui` calls `run_on_this_machine` and has no console
+
+DONE: E37
+READY: engine/e37-automount

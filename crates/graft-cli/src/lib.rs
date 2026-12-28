@@ -422,6 +422,23 @@ pub fn detected<T, E: std::fmt::Display>(result: Result<T, E>) -> Result<T, Stop
     result.map_err(|error| Stop::refused(format!("refused: {error}")))
 }
 
+const AUTOMOUNT_OFF: &str = "warning: automounting is off, the copy will start with automounting off; `mountvol /E` turns it on";
+
+pub fn automount_notice<E: std::fmt::Display>(
+    enabled: Result<bool, E>,
+) -> Result<Option<String>, Stop> {
+    Ok((!detected(enabled)?).then(|| AUTOMOUNT_OFF.to_string()))
+}
+
+fn noted(store: Evidence, notice: Option<&str>) -> Result<Evidence, GraftError> {
+    let Some(line) = notice else {
+        return Ok(store);
+    };
+    let store = store.noting(line);
+    store.write_log("")?;
+    Ok(store)
+}
+
 pub fn evidence_allowed(
     typed: &Path,
     run_root: &Path,
@@ -561,6 +578,7 @@ pub struct Preflight {
     pub seed: [u8; 32],
     pub serial: String,
     pub destroy: String,
+    pub notice: Option<String>,
 }
 
 pub fn preflight(
@@ -605,6 +623,7 @@ pub fn preflight(
     )
     .map_err(|message| Stop::refused(format!("refused: {message}")))?;
     Ok(Preflight {
+        notice: None,
         plan,
         decision,
         seed,
@@ -653,7 +672,9 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
     };
     std::fs::create_dir_all(&root).map_err(|error| unusable(&error))?;
     let lock = locked(&lock_path, "refused")?;
-    let store = Evidence::create_new(&root, &run_id_now()).map_err(|error| unusable(&error))?;
+    let store = Evidence::create_new(&root, &run_id_now())
+        .and_then(|store| noted(store, checked.notice.as_deref()))
+        .map_err(|error| unusable(&error))?;
     let typed = options.accept_warnings.clone().unwrap_or_default();
     record_accepted_warnings(&store, &checked.decision, &typed)
         .map_err(|error| Stop::aborted(format!("warnings not recorded: {error}")))?;
@@ -1156,6 +1177,17 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
     progress: &Progress,
     boot: Option<&mut dyn BootWriter>,
 ) -> i32 {
+    resume_noting(options, machine, cancel, progress, boot, None)
+}
+
+pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
+    options: &Options,
+    machine: &mut Machine<'_, S, D>,
+    cancel: &CancelToken,
+    progress: &Progress,
+    boot: Option<&mut dyn BootWriter>,
+    notice: Option<&str>,
+) -> i32 {
     let (_, serial, destroy) = match resume_arguments(options) {
         Ok(value) => value,
         Err(stop) => return stop.report(),
@@ -1192,13 +1224,14 @@ pub fn resume_cancellable<S: BlockDevice, D: BlockDevice>(
         Ok(phase) => println!("resuming a run interrupted in {}", phase.as_str()),
         Err(error) => return resume_stop(error).report(),
     }
-    let store = match Evidence::create_new(&root, &run_id_now()) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("evidence directory unusable: {error}");
-            return EXIT_ABORTED;
-        }
-    };
+    let store =
+        match Evidence::create_new(&root, &run_id_now()).and_then(|store| noted(store, notice)) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("evidence directory unusable: {error}");
+                return EXIT_ABORTED;
+            }
+        };
     let typed = options.accept_warnings.clone().unwrap_or_default();
     if let Err(error) = record_accepted_warnings(&store, &decision, &typed) {
         eprintln!("warnings not recorded: {error}");

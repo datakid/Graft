@@ -6340,6 +6340,7 @@ fn assert_failed_with_one_mismatch(report: &RunReport, text: &str) {
         text.contains("first mismatch         partition 0"),
         "{text}"
     );
+    assert!(text.contains("\ndestination_serial DST0001\n"), "{text}");
 }
 
 #[test]
@@ -6481,9 +6482,90 @@ fn u_snap_a_snapshot_refused_during_the_run_writes_nothing() {
     )
     .unwrap();
     assert_eq!(report.verdict, Verdict::Refused);
+    assert!(report.stopped.unwrap().contains("vss"));
     assert_eq!(destination.resident_bytes(), 0);
-    assert!(store.read("verdict.txt").unwrap().starts_with("REFUSED\n"));
+    let verdict = store.read("verdict.txt").unwrap();
+    assert!(verdict.starts_with("REFUSED\n"), "{verdict}");
+    assert!(
+        verdict.contains("\nverdict                REFUSED\n"),
+        "{verdict}"
+    );
+    assert!(verdict.contains("\nsource_serial SRC0001\n"), "{verdict}");
     let journal = store.read("journal.tsv").unwrap();
     assert!(journal.contains("\tSnapshot\texit\t"), "{journal}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_verify_a_cancelled_verify_counts_the_segments_left_over() {
+    let (mut source, destination, plan) = devices();
+    let second = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512 + 1024 * 1024)
+        .unwrap();
+    let token = graft_engine::device::CancelToken::new();
+    let mut destination = Trip {
+        inner: destination,
+        at: second,
+        cancel: Some(token.clone()),
+    };
+    let directory = evidence_directory("cancel-count");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-c").unwrap();
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let copied = store.read("manifest.tsv").unwrap();
+    let records = graft_core::manifest::Manifest::parse(&copied)
+        .unwrap()
+        .records()
+        .len() as u64;
+    assert_eq!(report.verdict, Verdict::Aborted);
+    assert_eq!(report.outcome.segments_total, records);
+    assert!(report.outcome.segments_verified > 0);
+    assert!(report.outcome.segments_verified < records);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_snap_a_failure_after_the_snapshot_aborts_before_any_write() {
+    let (_, mut destination, plan) = devices();
+    let mut provider = snapshot_provider();
+    let mut raw = MockDevice::new("source", "SRC0001", 64 * 1024 * 1024, 512);
+    let directory = evidence_directory("snap-hook");
+    let store = graft_engine::evidence::Evidence::create_new(&directory, "run-h").unwrap();
+    let mut source = SnapshotBackedSource::deferred(
+        &mut provider,
+        &mut raw,
+        &two_extents(),
+        Duration::from_secs(30),
+        Box::new(|| Err(GraftError::Io("automount stayed on".to_string()))),
+    )
+    .unwrap();
+    let error = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("automount stayed on"));
+    assert_eq!(destination.resident_bytes(), 0);
+    let verdict = store.read("verdict.txt").unwrap();
+    assert!(
+        verdict.starts_with("ABORTED\n") && verdict.contains("automount stayed on"),
+        "{verdict}"
+    );
     let _ = std::fs::remove_dir_all(&directory);
 }

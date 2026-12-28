@@ -2,11 +2,11 @@ use crate::bcd::{
     bcdboot_arguments, bcdedit_arguments, device_drive_letter, fallback_action, locate_letter,
     parse_enum_all, windows_loaders, BcdEntry, FallbackAction,
 };
-use crate::destination::{planned_volumes, volume_at, PlannedVolumes};
+use crate::destination::{planned_volumes, run_again_if_not_ready, volume_at, PlannedVolumes};
 use crate::disk::{read_gpt_ids, update_disk_properties};
 use crate::enumerate::{device_name, system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
-use crate::mount::{mount, DriveRoot};
+use crate::mount::{mount, waited_for_root, DriveRoot};
 use crate::parse::gpt_partition_id_at;
 use crate::random::os_random;
 use crate::source_bcd::SourceStore;
@@ -230,7 +230,11 @@ impl WinBootWriter {
         let arguments = bcdboot_arguments(windows_root, esp_root).ok_or_else(|| {
             BootError::Install("bcdboot arguments are not drive roots".to_string())
         })?;
-        let output = run_tool("bcdboot.exe", &arguments).map_err(BootError::Install)?;
+        let output = run_again_if_not_ready(
+            || run_tool("bcdboot.exe", &arguments).map_err(BootError::Install),
+            |output| output.code == 0,
+            || waited_for_root(windows_root) | waited_for_root(esp_root),
+        )?;
         if output.code != 0 {
             return Err(BootError::Install(format!(
                 "bcdboot exited with {}: {}",

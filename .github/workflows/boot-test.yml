@@ -17,15 +17,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: build the command line
+      - name: build the command line and the window
         shell: pwsh
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p graft-cli
+        run: cargo build --release --locked -p graft-cli -p graft-gui
       - uses: actions/upload-artifact@v4
         with:
-          name: graft-exe
-          path: target/release/graft.exe
+          name: graft-windows
+          path: |
+            target/release/graft.exe
+            target/release/graft-gui.exe
           if-no-files-found: error
 
   boot:
@@ -36,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: graft-exe
+          name: graft-windows
           path: ${{ runner.temp }}/exe
       - name: free disk and install the virtual machine tools
         run: |

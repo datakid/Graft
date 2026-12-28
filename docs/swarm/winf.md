@@ -295,3 +295,14 @@ NOTE: a second flake from the same loop, not W23, not traced: `run` ended `BOOT-
 
 DONE: W23
 READY: winf/w23-error87 362b61b run 52114242333 all green, boot-test run 52114247179 green
+
+NOTE: W24: `Finished` carries `RunReport.stopped`; the verdict screen shows `Stopped early: ...` under the headline. `w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why` fails with the line removed from `view.rs`.
+DONE: W24
+READY: winf/w24-stopped 713ee5f run 52182660268 all green
+
+NOTE: W25 cause: the Windows drive letter just given to the copy was not ready. Run 52176372082 job 161343247801: `bcdboot` exit 31, then `Y:\` answers 21 to every read; 500 ms later the same `bcdboot` call returns 0. Whether it was already not ready before `bcdboot` started is not measured.
+NOTE: W25 fix, two guards: `mount` waits (60 s at most) while a new root answers 21; if `bcdboot` fails and a root then answers 21, wait and run it once more. `u_dest_*not_ready*` and `u_dest_a_tool_*` cover the logic; `w_boot_16` takes its own volume offline, where `metadata` still answered and `read_dir` gave 21.
+NOTE: W25 proof limit: 667 looped runs with the first guard only (run 52185919741, both attempts) had no failure and never saw 21 at the mount, so the flake did not recur and neither guard has been seen working on it. One wait saw 1005 on `Z:\` (ESP) and the run passed; 1005 is not retried.
+NOTE: one `winf-live` runner froze on 50cd07f (run 52230389666 job 161516628448, step timeout not enforced, no log). The rerun passed, and 12 full `graft-winf` live passes did not hang (probe/w25-hang run 52237555069). Cause unknown.
+DONE: W25
+READY: winf/w25-bcdboot 50cd07f run 52230389666 all green, boot-test run 52230387447 green; contains winf/w24-stopped

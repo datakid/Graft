@@ -242,6 +242,7 @@ impl Session for LargeCopy {
             mismatches: report.outcome.mismatches.len(),
             report: report.outcome.render_text(),
             evidence: report.evidence_root,
+            stopped: report.stopped,
         })
     }
 }

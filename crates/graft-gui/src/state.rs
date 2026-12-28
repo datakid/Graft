@@ -85,6 +85,7 @@ pub struct Finished {
     pub mismatches: usize,
     pub report: String,
     pub evidence: Option<String>,
+    pub stopped: Option<String>,
 }
 
 impl Finished {
