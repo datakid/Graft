@@ -1,8 +1,9 @@
 use crate::{
-    after_resume_preflight, completed_resume, detected, end_run, evidence_allowed, load_run_record,
-    plan_command, preflight, probe_report, report_command, resume_arguments, resume_cancellable,
-    resume_lock_path, selfcheck, source_report, transfer, verify_destination, Machine, Named,
-    Options, RestoreOnDrop, Stop, Transferred, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
+    after_resume_preflight, automount_notice, completed_resume, detected, end_run,
+    evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
+    resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
+    verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred, EXIT_ABORTED,
+    EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -10,9 +11,9 @@ use graft_engine::device::CancelToken;
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::Progress;
 use graft_winf::{
-    cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts, is_elevated,
-    lock_and_dismount, open_destination, open_source, read_source_facts, AutoMountGuard,
-    SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
+    auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
+    is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
+    AutoMountGuard, SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -296,13 +297,22 @@ pub struct MachineRun {
     pub destination: DiskFacts,
 }
 
+fn automount_warning() -> Result<Option<String>, Stop> {
+    let notice = automount_notice(auto_mount_enabled())?;
+    if let Some(line) = &notice {
+        eprintln!("{line}");
+    }
+    Ok(notice)
+}
+
 pub fn run_on_this_machine(
     options: &Options,
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<MachineRun, Stop> {
     let (source, destination) = machine_facts(options)?;
-    let checked = preflight(options, &source, &destination)?;
+    let mut checked = preflight(options, &source, &destination)?;
+    checked.notice = automount_warning()?;
     let done = with_devices(&source, &destination, |reader, writer, boot| {
         let mut machine = Machine {
             source_facts: source.clone(),
@@ -348,6 +358,7 @@ pub fn resume_on_this_machine(
         &destination,
         || completed_resume(options).unwrap_or(EXIT_ABORTED),
         || {
+            let notice = automount_warning()?;
             with_devices(&source, &destination, |reader, writer, boot| {
                 let mut machine = Machine {
                     source_facts: source.clone(),
@@ -355,12 +366,13 @@ pub fn resume_on_this_machine(
                     source: reader,
                     destination: writer,
                 };
-                Ok(resume_cancellable(
+                Ok(resume_noting(
                     options,
                     &mut machine,
                     cancel,
                     progress,
                     Some(boot),
+                    notice.as_deref(),
                 ))
             })
         },

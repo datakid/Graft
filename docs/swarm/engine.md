@@ -404,3 +404,16 @@ STACKED on engine/e36-findings
 
 DONE: standby audit of E36
 READY: engine/e36-survivors
+
+## E37: automounting already off
+
+STACKED on engine/e36-survivors
+
+- D-58: `run` and `resume` ask `auto_mount_enabled()` before the snapshot; off prints one warning naming `mountvol /E` and writes it as the first line of log.txt, a failed query is REFUSED
+- the line is written when the run directory is made, so a run the engine refuses keeps it
+- every new test fails with its part of the change removed; the query call in windows.rs is cfg(windows) and has no unit test
+
+NOTE: winf: in the GUI the warning reaches only log.txt, `graft-gui` calls `run_on_this_machine` and has no console
+
+DONE: E37
+READY: engine/e37-automount

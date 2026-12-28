@@ -41,6 +41,7 @@ pub struct Evidence {
     root: PathBuf,
     run_id: String,
     identity: String,
+    note: String,
 }
 
 impl Evidence {
@@ -52,6 +53,7 @@ impl Evidence {
             root: directory,
             run_id: run_id.to_string(),
             identity: String::new(),
+            note: String::new(),
         })
     }
 
@@ -70,6 +72,7 @@ impl Evidence {
                         root: directory,
                         run_id: id,
                         identity: String::new(),
+                        note: String::new(),
                     })
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -84,6 +87,13 @@ impl Evidence {
     pub fn describing(&self, identity: &str) -> Evidence {
         Evidence {
             identity: identity.to_string(),
+            ..self.clone()
+        }
+    }
+
+    pub fn noting(&self, line: &str) -> Evidence {
+        Evidence {
+            note: format!("{line}\n"),
             ..self.clone()
         }
     }
@@ -207,7 +217,7 @@ impl Evidence {
     }
 
     pub fn write_log(&self, text: &str) -> Result<(), GraftError> {
-        self.write_synced("log.txt", text)
+        self.write_synced("log.txt", &format!("{}{text}", self.note))
     }
 
     pub fn read(&self, name: &str) -> Result<String, GraftError> {
