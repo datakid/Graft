@@ -13,7 +13,7 @@ use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::manifest::Manifest;
 use graft_core::policy::{evaluate, Decision, Request};
-use graft_engine::boot::BootWriter;
+use graft_engine::boot::{BootError, BootReadBack, BootWriter};
 use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
 use graft_engine::evidence::{
     outcome_text, refuse_evidence_off_list, refuse_evidence_on_target, run_id_at, Evidence,
@@ -1129,6 +1129,32 @@ impl<D: BlockDevice> BlockDevice for Named<D> {
 
     fn flush(&mut self) -> Result<(), DeviceError> {
         self.inner.flush()
+    }
+}
+
+pub struct UnlockedForBoot<'a, L, B: BootWriter> {
+    locks: &'a mut Option<L>,
+    boot: B,
+}
+
+impl<'a, L, B: BootWriter> UnlockedForBoot<'a, L, B> {
+    pub fn new(locks: &'a mut Option<L>, boot: B) -> Self {
+        UnlockedForBoot { locks, boot }
+    }
+}
+
+impl<L, B: BootWriter> BootWriter for UnlockedForBoot<'_, L, B> {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        drop(self.locks.take());
+        self.boot.install_boot_files(plan)
+    }
+
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.boot.ensure_fallback_loader(plan)
+    }
+
+    fn read_back(&mut self) -> Result<BootReadBack, BootError> {
+        self.boot.read_back()
     }
 }
 
