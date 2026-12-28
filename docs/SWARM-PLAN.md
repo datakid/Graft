@@ -215,7 +215,7 @@ Live tests need a VHD created by CI with `diskpart`. They sit behind feature `li
 
 | Topic | Decision |
 |---|---|
-| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Console`, `Win32_System_Com`, `Win32_System_LibraryLoader`, `Win32_System_Registry`, `Win32_Security_Cryptography`. Any `Win32_Networking*` feature fails `audit_13`. |
+| Bindings | `windows-sys` 0.59 only. Allowed features: `Win32_Foundation`, `Win32_Storage_FileSystem`, `Win32_System_IO`, `Win32_System_Ioctl`, `Win32_System_Threading`, `Win32_Security`, `Win32_System_Memory`, `Win32_System_Diagnostics_Debug`, `Win32_System_SystemInformation`, `Win32_System_Console`, `Win32_System_Com`, `Win32_System_LibraryLoader`, `Win32_System_Registry`, `Win32_Security_Cryptography`, `Win32_System_Power`. Any `Win32_Networking*` feature fails `audit_13`. |
 | Errors | every failing call returns `WinError` carrying API name and `GetLastError`. No defaults, no `unwrap`, no `expect` outside tests. |
 | Source safety | no function in the crate can open a physical disk with write access except `open_destination`, which takes the expected serial. |
 | Alignment | buffers allocated with `std::alloc::Layout` at 4096 alignment, lengths multiples of the sector size, checked before the syscall. |

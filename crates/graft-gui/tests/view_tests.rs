@@ -453,13 +453,16 @@ fn w28_each_volume_of_a_candidate_is_listed_with_or_without_a_letter() {
     let second = at("no letter · no label · unknown file system · 650 MB");
     assert!(first.is_some() && second.is_some(), "{texts:?}");
     assert!(first < second, "disk order: {texts:?}");
-    assert!(!contains(&texts, "no volumes"), "{texts:?}");
+    assert!(!contains(&texts, "no volumes Windows can see"), "{texts:?}");
 }
 
 #[test]
 fn w28_an_empty_candidate_says_it_has_no_volumes() {
     let texts = destination_screen(Vec::new());
-    assert!(contains(&texts, "no volumes"), "{texts:?}");
+    assert!(
+        contains(&texts, "no volumes Windows can see; it may still hold data"),
+        "{texts:?}"
+    );
 }
 
 fn running() -> (Shell, egui::Context) {

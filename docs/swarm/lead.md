@@ -167,6 +167,8 @@ R99: E35 reviewed, all five findings accepted. LEAD takes FR-D-05 (BitLocker rea
 
 R100: W21 `merged` with D-55, and D-56 `merged`; proof is boot-test run 52065723255. `volume.rs` and `device.rs` are free again. The boot test now encrypts a spare volume with BitLocker and expects R08, and forces off a VM that hangs in shutdown.
 
+R101: W27 `merged`, W28 `merged`, W29 `merged`; ENGINE may start E39. Your W28 request: the empty line now reads `no volumes Windows can see; it may still hold data`, done by LEAD, no partition count.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

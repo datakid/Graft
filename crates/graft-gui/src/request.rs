@@ -92,10 +92,12 @@ pub fn listing(source: &SourceFacts, disks: &[DiskFacts]) -> Listing {
     }
 }
 
+const NO_VOLUMES: &str = "no volumes Windows can see; it may still hold data";
+
 fn contents(disk: &DiskFacts) -> Vec<String> {
     let mut volumes: Vec<&VolumeFacts> = disk.volumes.iter().collect();
     if volumes.is_empty() {
-        return vec!["no volumes".to_string()];
+        return vec![NO_VOLUMES.to_string()];
     }
     volumes.sort_by_key(|volume| volume.offset_bytes);
     volumes.into_iter().map(volume_line).collect()

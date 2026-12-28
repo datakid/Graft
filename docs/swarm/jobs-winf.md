@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W27, then W28, then W29. W26 and everything before it are DONE and merged.
+NOW: W30. W29 and everything before it are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -50,6 +50,7 @@ NOW: W27, then W28, then W29. W26 and everything before it are DONE and merged.
 | W27 | D-59. A `KeepAwake` guard in `graft-winf`: `SetThreadExecutionState` with `ES_CONTINUOUS` and `ES_SYSTEM_REQUIRED` on a thread that lives as long as the guard, cleared on drop. ENGINE wires it as E39. | a live test that the previous state comes back on drop; SAFETY.md row |
 | W28 | Choosing the destination is the one step where a mistake destroys data. In `graft-gui`, show under each candidate disk what is on it now: every volume with drive letter, label, file system and size, or `no volumes`. Plain lines, taken from the `DiskFacts` already listed; no new device call, nothing preselected. | tests for a disk with two volumes, one without a letter, and an empty disk, each failing without the change |
 | W29 | The progress screen shows bytes but no time. Add elapsed time and an estimate of the time left for the phase that is running, from the bytes done in it. No estimate before there is enough to base one on, and never a finished-looking state before the verdict (FR-U-06). | tests with a driven clock, not the real one |
+| W30 | Your W29 note: the progress bar reads 100 % during boot setup and report, before the verdict. It must not look finished before the verdict is on screen (FR-U-06), and it should say which step is running. | a test that fails without it |
 
 ## STANDBY
 
