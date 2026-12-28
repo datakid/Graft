@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W24, then W25. W23 and everything before it are DONE and merged.
+NOW: W26. W25 and everything before it are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -46,6 +46,7 @@ NOW: W24, then W25. W23 and everything before it are DONE and merged.
 | W23 | Your note: `verify` once stopped `winf-live` with Win32 error 87 from `GetVolumeInformationW` on a volume GUID path. Loop that test on a `probe/` branch until it fails again, name the cause, then fix it where it lives. A retry is allowed only with the measured reason in your notes. | cause in your notes with the run that shows it, and a test or a loop that failed before the fix and passes after |
 | W24 | `graft-gui` does not show `RunReport.stopped`: a run that ends FAIL on a mismatch and then stops on a later error must show both the verdict and that line. | a test that fails without it |
 | W25 | Your second flake: `run` ended `BOOT-CONFIG-FAILED`, `bcdboot` exit 31, `bootstr.dll (2)`, about one in 280. Name the cause on a `probe/` branch, then fix it where it lives. A retry only with the measured reason. | cause in your notes with the run that shows it, and a test that fails before the fix |
+| W26 | E37 note: the automounting warning reaches only log.txt for someone using `graft-gui`. Show it on the Checks screen before the run. | a test that fails without it |
 
 ## STANDBY
 
