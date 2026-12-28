@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W26. W25 and everything before it are DONE and merged.
+NOW: W26, then W27. W25 and everything before it are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -47,6 +47,7 @@ NOW: W26. W25 and everything before it are DONE and merged.
 | W24 | `graft-gui` does not show `RunReport.stopped`: a run that ends FAIL on a mismatch and then stops on a later error must show both the verdict and that line. | a test that fails without it |
 | W25 | Your second flake: `run` ended `BOOT-CONFIG-FAILED`, `bcdboot` exit 31, `bootstr.dll (2)`, about one in 280. Name the cause on a `probe/` branch, then fix it where it lives. A retry only with the measured reason. | cause in your notes with the run that shows it, and a test that fails before the fix |
 | W26 | E37 note: the automounting warning reaches only log.txt for someone using `graft-gui`. Show it on the Checks screen before the run. | a test that fails without it |
+| W27 | D-59. A `KeepAwake` guard in `graft-winf`: `SetThreadExecutionState` with `ES_CONTINUOUS` and `ES_SYSTEM_REQUIRED` on a thread that lives as long as the guard, cleared on drop. ENGINE wires it as E39. | a live test that the previous state comes back on drop; SAFETY.md row |
 
 ## STANDBY
 

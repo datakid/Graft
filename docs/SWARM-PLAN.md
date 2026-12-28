@@ -139,6 +139,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-56 | D-12 amended: the sector that is checked for `-FVE-FS-` is read from the physical disk at the volume's first extent, never through the volume device, where an unlocked BitLocker volume reads as plain NTFS. |
 | D-57 | E35: a mismatch found by Verify gives FAIL whatever stops the run later; the run directory is accepted only under a mount point of a local disk that is neither source nor destination; the journal opens before the snapshot; a failed detection call is REFUSED. Job E36. |
 | D-58 | Automounting already off when a run starts is the user's setting and the copy inherits it: Graft warns and names `mountvol /E`, and changes nothing. Job E37. |
+| D-59 | Graft asks Windows not to sleep while `run`, `resume` or `verify` is working. The display may still turn off. Jobs W27 and E39. |
 
 ## 5. Ownership
 

@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: nothing. E37 and everything before it are DONE and merged.
+NOW: E38. E37 and everything before it are DONE and merged. E39 waits for `W27 merged`.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -51,6 +51,8 @@ NOW: nothing. E37 and everything before it are DONE and merged.
 | E35 | Re-audit `docs/SPEC.md` groups FR-D, FR-C, FR-V, FR-R and FR-E against the code, not against the test names. For each requirement, find the line that meets it, or the input that breaks it. LEAD only spot checked. | one `REQUEST: lead:` line per requirement not met, or a line saying which groups you read and found met |
 | E36 | Your E35 findings, decided. (a) A Verify that is cancelled or hits a read error keeps every mismatch already found; any mismatch gives FAIL in verdict.txt, the summary line, the exit code and `graft report`, whatever fails later. (b) FR-E-06 becomes an allow list: the canonical run directory must lie under a mount point of a local disk that is neither source nor destination (longest mount point wins); UNC, mapped, substituted and unknown paths are refused before anything is created. (c) Open the run directory and journal before the snapshot and journal Phase::Snapshot on both sides. (d) A failed detection call reports REFUSED as REFUSALS.md says; line 3 of a REFUSED verdict.txt reads REFUSED. (e) verdict.txt also carries source and destination serial, model, capacity and sector size. | one test per item, each shown to fail without its fix |
 | E37 | D-58. Before the snapshot, ask `graft_winf::volume::auto_mount_enabled()`. When it says off, print one warning that the copy will start with automounting off and that `mountvol /E` turns it on, and write the same line to log.txt. A failed query is REFUSED, as any detection is. | a test for each of on, off and failed query, shown to fail without the change |
+| E38 | `resume` has never run against real Windows devices. In `graft-cli/tests/live_cli_tests.rs`, stop a run between two VHDs during Transfer with the cancel token, then `resume` it to PASS with the payload equal. Second case: detach and reattach the destination with automounting on before resuming, as after a reboot. If Windows gives it a drive letter and `resume` refuses, do not change the refusal: put the exact output and what the user has to do in your notes. | both cases run in `winf-live`; the first one shown to fail when resume copies nothing |
+| E39 | D-59, after `W27 merged`. Hold `graft_winf::KeepAwake` for the whole of `run`, `resume` and `verify`, on the command line and so in the window. A failed request is one warning, never a stop. | a test that the guard is taken and released on success, failure and cancel |
 
 ## STANDBY
 
