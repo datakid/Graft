@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W23. W22 and everything before it are DONE and merged.
+NOW: W24, then W25. W23 and everything before it are DONE and merged.
 
 | Job | Start here | Done when |
 |---|---|---|
@@ -44,6 +44,8 @@ NOW: W23. W22 and everything before it are DONE and merged.
 | W21 | The copy has its recovery environment switched off: `reagentc /info` on the booted copy says `Disabled` (boot-test run 51908162605). First measure whether it was `Enabled` on the source, add the line to `scripts/boot-test/migrate.ps1`. Then make the boot writer register the copied WinRE partition on the destination, offline, without touching the running system store or `ReAgent.xml` of the source. Say in your notes what you ran and what it changed before you write code. FR-B-04 stays. | `boot.ps1` reports `Enabled` and the boot-test fails if it does not |
 | W22 | `graft-gui.exe` asks for administrator rights when started, so a double click does not end in "not elevated". Embed the manifest from a `build.rs` with linker arguments, bins only, Windows MSVC only, no new dependency. `graft.exe` stays as it is, `help` and `probe` must work without rights. | a CI step reads `requireAdministrator` out of the built exe and fails without it, `gui` green |
 | W23 | Your note: `verify` once stopped `winf-live` with Win32 error 87 from `GetVolumeInformationW` on a volume GUID path. Loop that test on a `probe/` branch until it fails again, name the cause, then fix it where it lives. A retry is allowed only with the measured reason in your notes. | cause in your notes with the run that shows it, and a test or a loop that failed before the fix and passes after |
+| W24 | `graft-gui` does not show `RunReport.stopped`: a run that ends FAIL on a mismatch and then stops on a later error must show both the verdict and that line. | a test that fails without it |
+| W25 | Your second flake: `run` ended `BOOT-CONFIG-FAILED`, `bcdboot` exit 31, `bootstr.dll (2)`, about one in 280. Name the cause on a `probe/` branch, then fix it where it lives. A retry only with the measured reason. | cause in your notes with the run that shows it, and a test that fails before the fix |
 
 ## STANDBY
 

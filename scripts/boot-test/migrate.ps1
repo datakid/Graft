@@ -66,6 +66,13 @@ $refused = [int]($code -eq 2 -and [bool](Select-String -Path "$out\bitlocker.txt
 Say "BITLOCKER volume=$through disk=$beneath refused=$refused"
 Remove-Partition -DriveLetter $spare -Confirm:$false
 
+Initialize-Disk -Number $number -PartitionStyle GPT
+$old = New-Partition -DiskNumber $number -Size 1GB
+$null = $old | Format-Volume -FileSystem NTFS -NewFileSystemLabel "OLDDATA" -Confirm:$false
+$left = @(Get-Partition -DiskNumber $number | Where-Object { $_.Type -eq "Basic" })
+$lettered = @($left | Where-Object { [int]$_.DriveLetter -ne 0 })
+Say "USEDDISK partitions=$($left.Count) letters=$($lettered.Count)"
+
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
