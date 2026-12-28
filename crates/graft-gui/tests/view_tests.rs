@@ -162,6 +162,7 @@ fn held_survey(choice: &Choice) -> Survey {
         plan: "plan".to_string(),
         findings: Vec::new(),
         allowed: true,
+        notice: None,
     }
 }
 
@@ -341,4 +342,53 @@ fn w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why() {
         ),
         "{texts:?}"
     );
+}
+
+struct AutomountOff;
+
+impl Session for AutomountOff {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(held_listing())
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        held_survey(choice).with_automount(Ok::<bool, String>(false))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        Err(Stop::refused("not run in this test".to_string()))
+    }
+}
+
+#[test]
+fn w26_the_checks_screen_warns_that_automounting_is_off() {
+    let ctx = context();
+    let mut shell = Shell::new(Arc::new(AutomountOff));
+    for _ in 0..3 {
+        forward(&mut shell, &ctx);
+    }
+    assert_eq!(shell.app().screen(), Screen::Refusals);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "automounting is off"), "{texts:?}");
+    assert!(contains(&texts, "mountvol /E"), "{texts:?}");
+    assert!(!contains(&texts, "No problems found."), "{texts:?}");
+}
+
+#[test]
+fn w26_automounting_on_adds_no_warning_and_an_unknown_state_is_refused() {
+    let choice = Choice {
+        destination: 1,
+        evidence: None,
+    };
+    let on = held_survey(&choice)
+        .with_automount(Ok::<bool, String>(true))
+        .expect("automounting on");
+    assert_eq!(on.notice, None);
+    let unknown = held_survey(&choice).with_automount(Err("access denied".to_string()));
+    let stop = unknown.expect_err("an unknown state is refused");
+    assert!(stop.message.contains("access denied"), "{}", stop.message);
 }

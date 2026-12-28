@@ -49,6 +49,7 @@ fn listing() -> Listing {
 
 fn survey() -> Survey {
     Survey {
+        notice: None,
         choice: Choice {
             destination: 1,
             evidence: None,

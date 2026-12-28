@@ -2,7 +2,9 @@ use graft_cli::windows::{machine_facts, run_on_this_machine};
 use graft_cli::Stop;
 use graft_engine::device::CancelToken;
 use graft_engine::Progress;
-use graft_winf::{cancel_on_interrupt, enumerate_disk_facts, is_elevated, read_source_facts};
+use graft_winf::{
+    auto_mount_enabled, cancel_on_interrupt, enumerate_disk_facts, is_elevated, read_source_facts,
+};
 
 use crate::request::{
     listing, new_seed, run_options, settle, source_disk, survey_from, survey_options,
@@ -36,13 +38,8 @@ impl Session for MachineSession {
     fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
         let seed = new_seed()?;
         let (source, destination) = machine_facts(&survey_options(self.source, choice, &seed))?;
-        Ok(survey_from(
-            self.source,
-            choice,
-            seed,
-            &source,
-            &destination,
-        ))
+        survey_from(self.source, choice, seed, &source, &destination)
+            .with_automount(auto_mount_enabled())
     }
 
     fn run(

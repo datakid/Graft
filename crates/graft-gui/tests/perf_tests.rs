@@ -193,6 +193,7 @@ impl Session for LargeCopy {
 
     fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
         Ok(Survey {
+            notice: None,
             choice: choice.clone(),
             seed: "seed".to_string(),
             destination: "practice destination".to_string(),
