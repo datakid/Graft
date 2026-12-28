@@ -185,6 +185,7 @@ impl Session for LargeCopy {
         Ok(Listing {
             source: "300 GB practice source".to_string(),
             disks: vec![Candidate {
+                contents: Vec::new(),
                 index: 1,
                 text: "practice destination".to_string(),
             }],

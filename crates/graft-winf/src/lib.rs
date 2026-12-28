@@ -24,6 +24,8 @@ pub mod liveness;
 mod mount;
 pub mod parse;
 #[cfg(windows)]
+mod power;
+#[cfg(windows)]
 pub mod privilege;
 pub mod probe;
 #[cfg(windows)]
@@ -60,6 +62,8 @@ pub use handle::Handle;
 pub use interrupt::cancel_on_interrupt;
 #[cfg(windows)]
 pub use mount::wait_for_root;
+#[cfg(windows)]
+pub use power::KeepAwake;
 #[cfg(windows)]
 pub use privilege::{enable_manage_volume, is_elevated, PrivilegeGuard};
 #[cfg(windows)]
