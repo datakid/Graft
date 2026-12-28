@@ -308,3 +308,7 @@ DONE: W25
 READY: winf/w25-bcdboot 50cd07f run 52230389666 all green, boot-test run 52230387447 green; contains winf/w24-stopped
 
 NOTE: W25 guard seen working: probe/w25-guards run 52289762833, 932 looped passes of 50cd07f, the mount wait saw 21 on `Y:\` once (job 161710132352) and the pass went green; no `bcdboot` failure, so the second guard was not exercised. One runner (job 161710132561) saw 1005 on `Z:\` in 47 of 93 passes, all green.
+
+NOTE: W26: `Survey.notice` carries `automount_notice` to the Checks screen; a failed query refuses the survey, as in E37. `w26_the_checks_screen_warns_that_automounting_is_off` fails with the line removed from `view.rs`. The `machine.rs` call is compiled for Windows but no test runs it.
+DONE: W26
+READY: winf/w26-automount 70e2e60 run 52306719868 all green
