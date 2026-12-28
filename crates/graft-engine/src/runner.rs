@@ -983,18 +983,22 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     Ok(())
                 };
                 let started = (config.clock)();
-                let copied = copy_partition(
-                    &mut writer,
-                    destination,
-                    source,
-                    plan,
-                    CopyOptions {
-                        chunk_bytes: config.chunk_bytes,
-                        keep_identical: matches!(work, Work::Resumed(_)),
-                        cancel,
-                    },
-                    &mut completed,
-                );
+                let copied = if matches!(work, Work::Resumed(_)) {
+                    Ok(())
+                } else {
+                    copy_partition(
+                        &mut writer,
+                        destination,
+                        source,
+                        plan,
+                        CopyOptions {
+                            chunk_bytes: config.chunk_bytes,
+                            keep_identical: matches!(work, Work::Resumed(_)),
+                            cancel,
+                        },
+                        &mut completed,
+                    )
+                };
                 outcome.copy_millis = (config.clock)().saturating_sub(started);
                 match copied {
                     Ok(()) => {
