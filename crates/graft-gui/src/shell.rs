@@ -1,6 +1,6 @@
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use graft_cli::Stop;
@@ -15,6 +15,7 @@ pub struct Shell {
     app: App,
     worker: Option<Worker>,
     survey: Option<Receiver<Result<Survey, Stop>>>,
+    opened: Instant,
 }
 
 impl Shell {
@@ -25,6 +26,7 @@ impl Shell {
             app,
             worker: None,
             survey: None,
+            opened: Instant::now(),
         }
     }
 
@@ -42,6 +44,7 @@ impl Shell {
             Action::Back => self.app.back(),
             Action::Start => {
                 if let Some(confirmation) = self.app.start() {
+                    self.app.tick(self.opened.elapsed());
                     let ctx = ctx.clone();
                     self.worker = Some(Worker::start(
                         self.session.clone(),
@@ -94,6 +97,7 @@ impl Shell {
         let Some(worker) = &self.worker else {
             return;
         };
+        self.app.tick(self.opened.elapsed());
         self.app.update_progress(worker.progress());
         if let Some(result) = worker.poll() {
             self.app.finish(result);

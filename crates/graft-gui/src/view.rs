@@ -1,5 +1,6 @@
 use eframe::egui::{self, Color32, RichText, TextEdit, Ui};
 use graft_core::policy::Severity;
+use std::time::Duration;
 
 use crate::state::{App, Screen};
 
@@ -166,6 +167,25 @@ fn destination(ui: &mut Ui, app: &mut App) {
     problem(ui, app);
 }
 
+fn clock_text(time: Duration) -> String {
+    let seconds = time.as_secs();
+    format!(
+        "{}:{:02}:{:02}",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+fn time_left_text(left: Duration) -> String {
+    let minutes = left.as_secs().div_ceil(60);
+    match (minutes / 60, minutes % 60) {
+        _ if left.as_secs() < 60 => "Less than a minute left in this step".to_string(),
+        (0, minutes) => format!("About {minutes} min left in this step"),
+        (hours, minutes) => format!("About {hours} h {minutes} min left in this step"),
+    }
+}
+
 fn progress(ui: &mut Ui, app: &App) {
     ui.heading("Copying and verifying");
     ui.horizontal(|ui| {
@@ -180,6 +200,12 @@ fn progress(ui: &mut Ui, app: &App) {
             progress.total_bytes / 1_000_000,
             progress.verified_bytes / 1_000_000
         ));
+    }
+    if let Some(elapsed) = app.elapsed() {
+        ui.label(format!("Elapsed {}", clock_text(elapsed)));
+    }
+    if let Some(left) = app.time_left() {
+        ui.label(time_left_text(left));
     }
     ui.label("Keep this window open.");
     if app.cancel_requested() {

@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, Shape};
 use graft_cli::{demo_destination, demo_source, Stop};
 use graft_core::facts::{DiskFacts, VolumeFacts};
-use graft_core::journal::Journal;
+use graft_core::journal::{Journal, Phase};
 use graft_core::layout::build_plan;
 use graft_core::verdict::{Mismatch, RunOutcome, Verdict};
 use graft_engine::device::CancelToken;
 use graft_engine::runner::RunReport;
-use graft_engine::Progress;
+use graft_engine::{Progress, ProgressSnapshot};
 use graft_gui::fonts::system_fonts;
 use graft_gui::request::listing;
 use graft_gui::session::{Session, SimulatedSession};
@@ -460,4 +460,80 @@ fn w28_each_volume_of_a_candidate_is_listed_with_or_without_a_letter() {
 fn w28_an_empty_candidate_says_it_has_no_volumes() {
     let texts = destination_screen(Vec::new());
     assert!(contains(&texts, "no volumes"), "{texts:?}");
+}
+
+fn running() -> (Shell, egui::Context) {
+    let ctx = context();
+    let mut shell = Shell::new(Arc::new(FailedThenStopped));
+    for _ in 0..4 {
+        forward(&mut shell, &ctx);
+    }
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    assert!(shell.app().start().is_some());
+    (shell, ctx)
+}
+
+fn at(shell: &mut Shell, seconds: u64, phase: Phase, written: u64, verified: u64) {
+    shell.app().tick(Duration::from_secs(seconds));
+    shell.app().update_progress(ProgressSnapshot {
+        phase,
+        total_bytes: 1000,
+        written_bytes: written,
+        verified_bytes: verified,
+    });
+}
+
+#[test]
+fn w29_elapsed_time_shows_at_once_and_an_estimate_only_with_enough_to_base_it_on() {
+    let (mut shell, ctx) = running();
+    at(&mut shell, 100, Phase::Copy, 0, 0);
+    at(&mut shell, 109, Phase::Copy, 500, 0);
+    assert_eq!(shell.app().time_left(), None, "nine seconds");
+    at(&mut shell, 120, Phase::Copy, 9, 0);
+    assert_eq!(shell.app().time_left(), None, "under one part in a hundred");
+    at(&mut shell, 160, Phase::Copy, 250, 0);
+    assert_eq!(shell.app().time_left(), Some(Duration::from_secs(180)));
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Elapsed 0:01:00"), "{texts:?}");
+    assert!(
+        contains(&texts, "About 3 min left in this step"),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn w29_each_phase_is_timed_from_its_own_start() {
+    let (mut shell, ctx) = running();
+    at(&mut shell, 0, Phase::Copy, 0, 0);
+    at(&mut shell, 3600, Phase::Copy, 1000, 0);
+    at(&mut shell, 3700, Phase::Verify, 1000, 100);
+    assert_eq!(shell.app().time_left(), None, "verification has just begun");
+    at(&mut shell, 3720, Phase::Verify, 1000, 900);
+    assert_eq!(shell.app().time_left(), Some(Duration::from_millis(2500)));
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Elapsed 1:02:00"), "{texts:?}");
+    assert!(
+        contains(&texts, "Less than a minute left in this step"),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn w29_no_estimate_once_the_bytes_are_done_or_outside_copy_and_verify() {
+    let (mut shell, ctx) = running();
+    at(&mut shell, 0, Phase::Verify, 1000, 0);
+    at(&mut shell, 7200, Phase::Verify, 1000, 100);
+    let texts = draw(&ctx, &mut shell);
+    assert!(
+        contains(&texts, "About 18 h 0 min left in this step"),
+        "{texts:?}"
+    );
+    at(&mut shell, 7300, Phase::Verify, 1000, 1000);
+    assert_eq!(shell.app().time_left(), None, "all bytes checked");
+    at(&mut shell, 7400, Phase::BootConfig, 1000, 1000);
+    assert_eq!(shell.app().time_left(), None);
+    let texts = draw(&ctx, &mut shell);
+    assert!(!contains(&texts, "left in this step"), "{texts:?}");
+    assert!(contains(&texts, "Elapsed 2:03:20"), "{texts:?}");
 }

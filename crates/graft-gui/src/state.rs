@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use graft_cli::{Stop, EXIT_REFUSED};
 use graft_core::journal::Phase;
 use graft_core::policy::Finding;
@@ -99,6 +101,24 @@ impl Finished {
     }
 }
 
+const ESTIMATE_AFTER: Duration = Duration::from_secs(10);
+const ESTIMATE_SHARE: u64 = 100;
+
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    phase: Phase,
+    since: Duration,
+    done: u64,
+}
+
+fn done_in_phase(snapshot: &ProgressSnapshot) -> Option<u64> {
+    match snapshot.phase {
+        Phase::Copy => Some(snapshot.written_bytes),
+        Phase::Verify => Some(snapshot.verified_bytes),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct App {
     screen: Screen,
@@ -114,6 +134,9 @@ pub struct App {
     pub typed_warnings: String,
     cancel_requested: bool,
     progress: Option<ProgressSnapshot>,
+    started: Option<Duration>,
+    now: Duration,
+    pace: Option<Pace>,
     result: Option<Result<Finished, Stop>>,
 }
 
@@ -143,6 +166,9 @@ impl App {
             typed_warnings: String::new(),
             cancel_requested: false,
             progress: None,
+            started: None,
+            now: Duration::ZERO,
+            pace: None,
             result: None,
         }
     }
@@ -326,10 +352,43 @@ impl App {
         self.cancel_requested
     }
 
-    pub fn update_progress(&mut self, snapshot: ProgressSnapshot) {
+    pub fn tick(&mut self, now: Duration) {
         if self.screen == Screen::Progress {
-            self.progress = Some(snapshot);
+            self.started.get_or_insert(now);
+            self.now = now;
         }
+    }
+
+    pub fn update_progress(&mut self, snapshot: ProgressSnapshot) {
+        if self.screen != Screen::Progress {
+            return;
+        }
+        self.progress = Some(snapshot);
+        if self.pace.map(|pace| pace.phase) != Some(snapshot.phase) {
+            self.pace = done_in_phase(&snapshot).map(|done| Pace {
+                phase: snapshot.phase,
+                since: self.now,
+                done,
+            });
+        }
+    }
+
+    pub fn elapsed(&self) -> Option<Duration> {
+        self.started.map(|started| self.now.saturating_sub(started))
+    }
+
+    pub fn time_left(&self) -> Option<Duration> {
+        let pace = self.pace?;
+        let progress = self.progress?;
+        let done = done_in_phase(&progress)?;
+        let gained = done.saturating_sub(pace.done);
+        let spent = self.now.saturating_sub(pace.since);
+        let too_little = gained.saturating_mul(ESTIMATE_SHARE) < progress.total_bytes;
+        if spent < ESTIMATE_AFTER || gained == 0 || too_little || done >= progress.total_bytes {
+            return None;
+        }
+        let left = (progress.total_bytes - done) as f64 / gained as f64;
+        Some(spent.mul_f64(left))
     }
 
     pub fn progress(&self) -> Option<ProgressSnapshot> {
