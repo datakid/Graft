@@ -16,7 +16,11 @@ const ROOT_READY_PAUSE: Duration = Duration::from_millis(100);
 
 pub fn wait_for_root(root: &str) -> io::Result<()> {
     let answer = ask_while_not_ready(ROOT_READY_TIMEOUT, ROOT_READY_PAUSE, || {
-        std::fs::read_dir(root).map(drop)
+        let answer = std::fs::read_dir(root).map(drop);
+        if let Err(error) = &answer {
+            eprintln!("PROBEW {root} {:?} {error}", error.raw_os_error());
+        }
+        answer
     });
     match answer {
         Err(error) if error.raw_os_error() == Some(ERROR_NOT_READY as i32) => Err(error),
@@ -29,6 +33,7 @@ pub(crate) fn waited_for_root(root: &str) -> bool {
         std::fs::read_dir(root),
         Err(error) if error.raw_os_error() == Some(ERROR_NOT_READY as i32)
     );
+    eprintln!("PROBEG after a failed tool {root} refused {refused}");
     refused && wait_for_root(root).is_ok()
 }
 

@@ -231,7 +231,15 @@ impl WinBootWriter {
             BootError::Install("bcdboot arguments are not drive roots".to_string())
         })?;
         let output = run_again_if_not_ready(
-            || run_tool("bcdboot.exe", &arguments).map_err(BootError::Install),
+            || {
+                let ran = run_tool("bcdboot.exe", &arguments).map_err(BootError::Install);
+                if let Ok(output) = &ran {
+                    if output.code != 0 {
+                        eprintln!("PROBEG bcdboot exit {} {}", output.code, output.tail());
+                    }
+                }
+                ran
+            },
             |output| output.code == 0,
             || waited_for_root(windows_root) | waited_for_root(esp_root),
         )?;
