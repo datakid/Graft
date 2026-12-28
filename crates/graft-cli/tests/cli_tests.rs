@@ -2112,3 +2112,67 @@ fn u_cli_a_failed_automount_query_is_a_refusal() {
     assert_eq!(stop.code, EXIT_REFUSED);
     assert!(stop.message.contains("mount manager refused"));
 }
+
+struct LockWatch {
+    released: std::rc::Rc<std::cell::Cell<bool>>,
+    released_at_install: std::rc::Rc<std::cell::Cell<Option<bool>>>,
+    inner: MockBootWriter,
+}
+
+impl graft_engine::boot::BootWriter for LockWatch {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), graft_engine::BootError> {
+        self.released_at_install.set(Some(self.released.get()));
+        self.inner.install_boot_files(plan)
+    }
+
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), graft_engine::BootError> {
+        self.inner.ensure_fallback_loader(plan)
+    }
+
+    fn read_back(&mut self) -> Result<graft_engine::BootReadBack, graft_engine::BootError> {
+        self.inner.read_back()
+    }
+}
+
+struct DropFlag(std::rc::Rc<std::cell::Cell<bool>>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.set(true);
+    }
+}
+
+#[test]
+fn u_cli_volume_locks_are_released_before_the_boot_files_are_written() {
+    let plan = graft_cli::plan_for(&parse(&args(&["resume"])).unwrap()).unwrap();
+    let released = std::rc::Rc::new(std::cell::Cell::new(false));
+    let released_at_install = std::rc::Rc::new(std::cell::Cell::new(None));
+    let mut locks = Some(DropFlag(released.clone()));
+    let watch = LockWatch {
+        released: released.clone(),
+        released_at_install: released_at_install.clone(),
+        inner: MockBootWriter::new(),
+    };
+    let mut boot = graft_cli::UnlockedForBoot::new(&mut locks, watch);
+    assert!(!released.get());
+
+    let checks = graft_engine::boot::boot_checks_from_writer(&mut boot, &plan);
+
+    assert_eq!(released_at_install.get(), Some(true));
+    assert_eq!(
+        checks,
+        graft_engine::boot::boot_checks_from_writer(&mut MockBootWriter::new(), &plan)
+    );
+}
+
+#[test]
+fn u_cli_volume_locks_stay_held_when_no_boot_files_are_written() {
+    let released = std::rc::Rc::new(std::cell::Cell::new(false));
+    let mut locks = Some(DropFlag(released.clone()));
+    drop(graft_cli::UnlockedForBoot::new(
+        &mut locks,
+        MockBootWriter::new(),
+    ));
+    assert!(!released.get());
+    assert!(locks.is_some());
+}

@@ -2,14 +2,14 @@ use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
     resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
-    verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred, EXIT_ABORTED,
-    EXIT_PASS, EXIT_USAGE,
+    verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred, UnlockedForBoot,
+    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
 use graft_engine::device::CancelToken;
 use graft_engine::snapshot::SnapshotBackedSource;
-use graft_engine::Progress;
+use graft_engine::{BootWriter, Progress};
 use graft_winf::{
     auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
     is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
@@ -238,7 +238,7 @@ where
     F: FnOnce(
         &mut SnapshotBackedSource<WinSnapshotProvider, Disk>,
         &mut Disk,
-        &mut WinBootWriter,
+        &mut dyn BootWriter,
     ) -> Result<T, Stop>,
 {
     if destination.has_mounted_volume() || destination.system_flag || destination.boot_flag {
@@ -278,9 +278,12 @@ where
         }),
     )
     .map_err(engine_stop)?;
-    let locks = lock_volumes(destination)?;
+    let mut locks = Some(lock_volumes(destination)?);
     let mut writer = open_writing(destination)?;
-    let mut boot = WinBootWriter::for_destination(destination.index, SourceStore::System);
+    let mut boot = UnlockedForBoot::new(
+        &mut locks,
+        WinBootWriter::for_destination(destination.index, SourceStore::System),
+    );
     let result = work(&mut reader, &mut writer, &mut boot);
     drop(boot);
     drop(writer);
