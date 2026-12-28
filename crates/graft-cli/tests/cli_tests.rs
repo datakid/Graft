@@ -1970,3 +1970,145 @@ fn u_cli_a_named_disk_passes_reads_writes_and_flushes_to_the_disk_it_wraps() {
     let mut failing = graft_cli::Named::new(Unflushable(info), "OWN-1", false).unwrap();
     assert!(failing.flush().is_err());
 }
+
+fn transfer_log(tag: &str, enabled: bool, opened: Option<&str>) -> String {
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let directory = std::env::temp_dir().join(format!("graft-cli-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let mut checked = graft_cli::preflight(&options, &facts.0, &facts.1)
+        .map_err(|stop| stop.message)
+        .unwrap();
+    checked.notice = graft_cli::automount_notice(Ok::<bool, &str>(enabled))
+        .map_err(|stop| stop.message)
+        .unwrap();
+    let sector = checked.plan.sector_size;
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (checked.plan.source_last_used_lba + 1) * u64::from(sector),
+        sector,
+    );
+    let mut destination = MockDevice::new(
+        "destination",
+        opened.unwrap_or(&facts.1.serial),
+        checked.plan.destination_sectors * u64::from(sector),
+        sector,
+    );
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let done = graft_cli::transfer(
+        &options,
+        &checked,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+    )
+    .map_err(|stop| stop.message)
+    .unwrap();
+    assert!(done.outcome.is_ok());
+    let log = done.store.read("log.txt").unwrap();
+    drop(done.lock);
+    let _ = std::fs::remove_dir_all(&directory);
+    log
+}
+
+#[test]
+fn u_cli_automount_on_is_not_mentioned() {
+    let log = transfer_log("automount-on", true, None);
+    assert!(log.starts_with("segments "), "{log}");
+}
+
+#[test]
+fn u_cli_automount_off_warns_in_the_log_of_a_run() {
+    let log = transfer_log("automount-off", false, None);
+    let first = log.lines().next().unwrap();
+    assert!(
+        first.starts_with("warning: ")
+            && first.contains("start with automounting off")
+            && first.contains("`mountvol /E` turns it on"),
+        "{log}"
+    );
+    assert!(log.contains("\nsegments "), "{log}");
+}
+
+#[test]
+fn u_cli_automount_off_is_logged_before_the_engine_decides_anything() {
+    let log = transfer_log("automount-refused", false, Some("ANOTHER-DISK"));
+    assert!(
+        log.starts_with("warning: ") && log.lines().count() == 1,
+        "{log}"
+    );
+}
+
+#[test]
+fn u_cli_automount_off_warns_in_the_log_of_a_resume() {
+    let mut state = interrupted_at("automount-resume", Phase::Copy, Boundary::Enter);
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let options = parse(&args(&[
+        "resume",
+        "--journal",
+        &state.journal_path,
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (facts.0.last_used_lba() + 1) * 512,
+        512,
+    );
+    source.fill(0x9A);
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut state.destination,
+    };
+    graft_cli::resume_noting(
+        &options,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+        Some("warning: automounting is off"),
+    );
+    let warned = std::fs::read_dir(&state.directory)
+        .unwrap()
+        .filter_map(|entry| std::fs::read_to_string(entry.unwrap().path().join("log.txt")).ok())
+        .any(|log| log.starts_with("warning: automounting is off\n"));
+    assert!(warned);
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_a_failed_automount_query_is_a_refusal() {
+    let stop = graft_cli::automount_notice(Err::<bool, _>("mount manager refused")).unwrap_err();
+    assert_eq!(stop.code, EXIT_REFUSED);
+    assert!(stop.message.contains("mount manager refused"));
+}

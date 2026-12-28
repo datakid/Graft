@@ -913,6 +913,13 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                 }
                 Err(error) => {
                     stage.close(format!("source not ready: {error}"))?;
+                    if let Some(store) = evidence {
+                        store.write_failed_verdict(
+                            Verdict::Aborted,
+                            &outcome,
+                            &error.to_string(),
+                        )?;
+                    }
                     return Err(error);
                 }
             }
