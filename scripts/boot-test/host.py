@@ -227,6 +227,7 @@ def main():
             60,
         )
         require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
+        require("GRAFT-PROBEALL ready=1 usable=1" in migrate, "probe did not offer the one usable disk")
         require("GRAFT-USEDDISK partitions=1 letters=0" in migrate, "the destination did not start out as a used disk")
         require("GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1" in migrate, "an unlocked BitLocker volume was not refused")
         require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")

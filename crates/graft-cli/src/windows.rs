@@ -1,5 +1,5 @@
 use crate::{
-    after_resume_preflight, automount_notice, completed_resume, detected, end_run,
+    after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
     resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
     verify_destination, while_awake, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
@@ -469,10 +469,7 @@ fn probe(options: &Options) -> Result<i32, Stop> {
         );
     } else {
         print!("{}", source_report(&source));
-        println!("\nother disks");
-        for disk in found.iter().filter(|disk| disk.index != source.disk.index) {
-            println!("  {}", disk.describe());
-        }
+        print!("{}", disks_report(&source, &found));
     }
     Ok(EXIT_PASS)
 }

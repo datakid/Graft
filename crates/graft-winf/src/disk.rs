@@ -6,7 +6,7 @@ use crate::parse::{
     bus_is_storage_spaces, bus_type_from_raw, layout_has_storage_spaces_member, layout_is_dynamic,
     parse_device_descriptor, parse_disk_partition_style, parse_drive_layout, parse_geometry,
     parse_gpt_disk_id, parse_length_info, parse_predict_failure, smart_report_unsupported,
-    DriveLayout, ParseError,
+    DeviceDescriptor, DriveLayout, ParseError,
 };
 use crate::volume::open_device;
 use graft_core::facts::{BusType, DiskFacts, PartitionStyle};
@@ -135,7 +135,8 @@ pub(crate) fn parsed<T>(
 }
 
 pub fn read_disk_identity(index: u32) -> Result<DiskIdentity, WinError> {
-    let handle = open_device(&physical_drive_path(index), GENERIC_READ)?;
+    let handle = open_device(&physical_drive_path(index), GENERIC_READ)
+        .map_err(|error| error.on(&format!("disk {index}")))?;
     identity_from_handle(index, &handle)
 }
 
@@ -210,6 +211,13 @@ pub(crate) fn size_and_sector_from_handle(handle: &Handle) -> Result<(u64, u32),
 }
 
 pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskIdentity, WinError> {
+    let (descriptor, model) =
+        described(handle).map_err(|error| error.on(&format!("disk {index}")))?;
+    let named = format!("disk {index} ({model})");
+    measured(index, handle, descriptor, model).map_err(|error| error.on(&named))
+}
+
+fn described(handle: &Handle) -> Result<(DeviceDescriptor, String), WinError> {
     let property = STORAGE_PROPERTY_QUERY {
         PropertyId: StorageDeviceProperty,
         QueryType: PropertyStandardQuery,
@@ -232,7 +240,15 @@ pub(crate) fn identity_from_handle(index: u32, handle: &Handle) -> Result<DiskId
             "IOCTL_STORAGE_QUERY_PROPERTY: device reports neither vendor nor product id",
         )
     })?;
+    Ok((descriptor, model))
+}
 
+fn measured(
+    index: u32,
+    handle: &Handle,
+    descriptor: DeviceDescriptor,
+    model: String,
+) -> Result<DiskIdentity, WinError> {
     let (capacity_bytes, sector_size) = size_and_sector_from_handle(handle)?;
     let partition_style = parsed(
         "IOCTL_DISK_GET_PARTITION_INFO_EX",

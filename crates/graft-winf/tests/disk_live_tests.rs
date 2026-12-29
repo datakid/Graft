@@ -58,3 +58,9 @@ fn u_enum_01_enumeration_lists_the_vhd_once_with_ascending_unique_indexes() {
         assert!(!disk.model.is_empty());
     }
 }
+
+#[test]
+fn w_enum_07_a_disk_that_cannot_be_opened_is_named() {
+    let error = read_disk_identity(251).expect_err("there is no disk 251");
+    assert!(error.to_string().contains("disk 251"), "{error}");
+}

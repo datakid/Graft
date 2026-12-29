@@ -84,3 +84,20 @@ fn u_error_is_a_std_error_and_clones_equal() {
     assert_ne!(error, WinError::new("CloseHandle", 7, "handle close"));
     assert_ne!(error, WinError::new("CreateFileW", 6, "handle close"));
 }
+
+#[test]
+fn a_failure_can_name_the_device_it_happened_on() {
+    let bare = WinError::new("DeviceIoControl", 1117, "").on("disk 2");
+    assert_eq!(
+        bare.to_string(),
+        "DeviceIoControl failed with Win32 error 1117: disk 2"
+    );
+    let full = WinError::new("DeviceIoControl", 1117, "IOCTL_STORAGE_PREDICT_FAILURE")
+        .on("disk 2 (Model X)");
+    assert_eq!(
+        full.to_string(),
+        "DeviceIoControl failed with Win32 error 1117: disk 2 (Model X): IOCTL_STORAGE_PREDICT_FAILURE"
+    );
+    assert_eq!(full.api(), "DeviceIoControl");
+    assert_eq!(full.code(), 1117);
+}

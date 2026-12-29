@@ -36,6 +36,12 @@ if (-not ($found -match "serial (.+)$")) { Say "ERROR no serial in the probe out
 $serial = $Matches[1].Trim()
 Say "SERIAL $serial"
 
+$null = Graft "probe-all" @("probe")
+$all = @(Get-Content "$out\probe-all.txt")
+$ready = @($all -match "ready to be copied").Count
+$usable = @($all -match "can be a destination").Count
+Say "PROBEALL ready=$ready usable=$usable"
+
 Add-Type -Namespace Graft -Name Raw -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, System.IntPtr security, uint disposition, uint flags, System.IntPtr template);'
 
 function OemId([string]$path, [long]$offset) {

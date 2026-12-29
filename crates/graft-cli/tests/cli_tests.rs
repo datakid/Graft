@@ -2294,3 +2294,79 @@ fn u_cli_a_failed_keep_awake_request_is_one_warning_and_no_stop() {
         "{warnings:?}"
     );
 }
+
+fn listed(change: impl FnOnce(&mut Vec<graft_core::facts::DiskFacts>)) -> String {
+    let (source, destination) = demo_facts();
+    let mut disks = vec![source.disk.clone(), destination];
+    change(&mut disks);
+    graft_cli::disks_report(&source, &disks)
+}
+
+fn mounted(mount_point: Option<&str>, page_file: bool) -> graft_core::facts::VolumeFacts {
+    graft_core::facts::VolumeFacts {
+        guid_path: "volume".to_string(),
+        mount_point: mount_point.map(str::to_string),
+        label: String::new(),
+        fs: "NTFS".to_string(),
+        encrypted: false,
+        page_file,
+        hibernation_file: false,
+        disk_index: 1,
+        offset_bytes: 1 << 20,
+        len_bytes: 1 << 30,
+    }
+}
+
+#[test]
+fn u_cli_probe_says_a_clean_disk_can_be_a_destination() {
+    let report = listed(|_| {});
+    assert!(
+        report.contains("this PC\n    ready to be copied\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("DST-SYNTH-001\n    can be a destination\n"),
+        "{report}"
+    );
+    assert!(!report.contains("SRC-SYNTH-001"), "{report}");
+}
+
+#[test]
+fn u_cli_probe_names_each_reason_a_disk_cannot_be_used() {
+    type Change = fn(&mut Vec<graft_core::facts::DiskFacts>);
+    let cases: [(&str, Change); 9] = [
+        ("R02", |disks| {
+            disks[1].volumes.push(mounted(Some("E:\\"), false))
+        }),
+        ("R03", |disks| disks[1].volumes.push(mounted(None, true))),
+        ("R04", |disks| disks[1].boot_flag = true),
+        ("R05", |disks| disks[1].capacity_bytes = 1 << 20),
+        ("R09", |disks| disks[1].storage_spaces = true),
+        ("R10", |disks| disks[1].sector_size = 4096),
+        ("R16", |disks| disks[1].read_only = true),
+        ("R18", |disks| disks[1].serial = String::new()),
+        ("R18", |disks| {
+            let mut twin = disks[1].clone();
+            twin.index = 2;
+            disks.push(twin);
+        }),
+    ];
+    for (code, change) in cases {
+        let report = listed(change);
+        assert!(
+            report.contains(&format!("\n    {code} ")),
+            "{code}: {report}"
+        );
+        assert!(!report.contains("can be a destination"), "{code}: {report}");
+    }
+}
+
+#[test]
+fn u_cli_probe_says_why_this_pc_cannot_be_copied() {
+    let (mut source, destination) = demo_facts();
+    source.elevated = false;
+    let disks = vec![source.disk.clone(), destination];
+    let report = graft_cli::disks_report(&source, &disks);
+    assert!(report.contains("this PC\n    R11 "), "{report}");
+    assert!(!report.contains("ready to be copied"), "{report}");
+}

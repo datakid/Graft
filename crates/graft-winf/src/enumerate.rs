@@ -306,7 +306,7 @@ pub fn enumerate_disk_facts() -> Result<Vec<DiskFacts>, WinError> {
         .collect();
     let mut volumes = Vec::new();
     for path in enumerate_volume_paths()? {
-        if let Some(record) = volume_record(&path)? {
+        if let Some(record) = volume_record(&path).map_err(|error| error.on(&path))? {
             volumes.push(record);
         }
     }

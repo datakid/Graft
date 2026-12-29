@@ -289,53 +289,13 @@ pub fn serial_is_shared(disks: &[DiskFacts], index: u32) -> bool {
             .any(|disk| disk.index != index && disk.serial.trim().eq_ignore_ascii_case(serial))
 }
 
-pub fn evaluate(
-    source: &SourceFacts,
-    destination: &DiskFacts,
-    request: &Request,
-    plan: Option<&LayoutPlan>,
-) -> Decision {
+fn required_bytes(source: &SourceFacts, plan: Option<&LayoutPlan>) -> u64 {
+    plan.map(|value| value.required_extent_bytes)
+        .unwrap_or_else(|| (source.last_used_lba() + 1) * source.disk.sector_size as u64)
+}
+
+pub fn source_refusals(source: &SourceFacts) -> Vec<Finding> {
     let mut findings = Vec::new();
-
-    if source.disk.index == destination.index || request.source_index == request.destination_index {
-        findings.push(Finding::with_detail(
-            Code::R01,
-            format!(
-                "source disk {} and destination disk {}",
-                source.disk.index, destination.index
-            ),
-        ));
-    }
-
-    if destination.has_mounted_volume() {
-        let mounts: Vec<String> = destination
-            .volumes
-            .iter()
-            .filter_map(|volume| volume.mount_point.clone())
-            .collect();
-        findings.push(Finding::with_detail(Code::R02, mounts.join(", ")));
-    }
-
-    if destination.hosts_page_file() {
-        findings.push(Finding::new(Code::R03));
-    }
-
-    if destination.system_flag || destination.boot_flag {
-        findings.push(Finding::new(Code::R04));
-    }
-
-    let required = plan
-        .map(|value| value.required_extent_bytes)
-        .unwrap_or_else(|| (source.last_used_lba() + 1) * source.disk.sector_size as u64);
-    if destination.capacity_bytes < required {
-        findings.push(Finding::with_detail(
-            Code::R05,
-            format!(
-                "required {} bytes, available {} bytes",
-                required, destination.capacity_bytes
-            ),
-        ));
-    }
 
     if !source.has_esp() {
         findings.push(Finding::new(Code::R06));
@@ -359,28 +319,6 @@ pub fn evaluate(
         .any(|partition| partition.kind == PartitionKind::LdmMeta)
     {
         findings.push(Finding::new(Code::R09));
-    }
-
-    if destination.dynamic || destination.storage_spaces {
-        findings.push(Finding::with_detail(
-            Code::R09,
-            "the destination is a dynamic disk or belongs to a storage pool".to_string(),
-        ));
-    }
-
-    if destination.sector_size != source.disk.sector_size {
-        findings.push(Finding::with_detail(
-            Code::R10,
-            format!(
-                "source {} bytes, destination {} bytes",
-                source.disk.sector_size, destination.sector_size
-            ),
-        ));
-    } else if !matches!(destination.sector_size, 512 | 4096) {
-        findings.push(Finding::with_detail(
-            Code::R10,
-            format!("unsupported {} bytes", destination.sector_size),
-        ));
     }
 
     if !source.elevated {
@@ -409,12 +347,83 @@ pub fn evaluate(
         findings.push(Finding::new(Code::R15));
     }
 
-    if destination.read_only {
-        findings.push(Finding::new(Code::R16));
+    let non_ntfs = source
+        .non_ntfs_windows_partition()
+        .map(|partition| (partition.index, partition.fs.as_str()))
+        .or_else(|| {
+            source
+                .non_ntfs_mounted_volume()
+                .map(|(partition, volume)| (partition.index, volume.fs.as_str()))
+        });
+    if let Some((index, fs)) = non_ntfs {
+        findings.push(Finding::with_detail(
+            Code::R20,
+            format!("partition {index} reports {fs}"),
+        ));
     }
 
-    if request.evidence_on_source_or_destination {
-        findings.push(Finding::new(Code::R17));
+    findings
+}
+
+pub fn destination_refusals(
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    plan: Option<&LayoutPlan>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+
+    if destination.has_mounted_volume() {
+        let mounts: Vec<String> = destination
+            .volumes
+            .iter()
+            .filter_map(|volume| volume.mount_point.clone())
+            .collect();
+        findings.push(Finding::with_detail(Code::R02, mounts.join(", ")));
+    }
+
+    if destination.hosts_page_file() {
+        findings.push(Finding::new(Code::R03));
+    }
+
+    if destination.system_flag || destination.boot_flag {
+        findings.push(Finding::new(Code::R04));
+    }
+
+    let required = required_bytes(source, plan);
+    if destination.capacity_bytes < required {
+        findings.push(Finding::with_detail(
+            Code::R05,
+            format!(
+                "required {} bytes, available {} bytes",
+                required, destination.capacity_bytes
+            ),
+        ));
+    }
+
+    if destination.dynamic || destination.storage_spaces {
+        findings.push(Finding::with_detail(
+            Code::R09,
+            "the destination is a dynamic disk or belongs to a storage pool".to_string(),
+        ));
+    }
+
+    if destination.sector_size != source.disk.sector_size {
+        findings.push(Finding::with_detail(
+            Code::R10,
+            format!(
+                "source {} bytes, destination {} bytes",
+                source.disk.sector_size, destination.sector_size
+            ),
+        ));
+    } else if !matches!(destination.sector_size, 512 | 4096) {
+        findings.push(Finding::with_detail(
+            Code::R10,
+            format!("unsupported {} bytes", destination.sector_size),
+        ));
+    }
+
+    if destination.read_only {
+        findings.push(Finding::new(Code::R16));
     }
 
     if destination.serial.trim().is_empty() {
@@ -422,7 +431,38 @@ pub fn evaluate(
             Code::R18,
             "the destination reports no serial number, so it cannot be confirmed".to_string(),
         ));
-    } else if !request.destination_serial_expected.is_empty()
+    }
+
+    findings
+}
+
+pub fn evaluate(
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    request: &Request,
+    plan: Option<&LayoutPlan>,
+) -> Decision {
+    let mut findings = Vec::new();
+
+    if source.disk.index == destination.index || request.source_index == request.destination_index {
+        findings.push(Finding::with_detail(
+            Code::R01,
+            format!(
+                "source disk {} and destination disk {}",
+                source.disk.index, destination.index
+            ),
+        ));
+    }
+
+    findings.extend(source_refusals(source));
+    findings.extend(destination_refusals(source, destination, plan));
+
+    if request.evidence_on_source_or_destination {
+        findings.push(Finding::new(Code::R17));
+    }
+
+    if !destination.serial.trim().is_empty()
+        && !request.destination_serial_expected.is_empty()
         && !request
             .destination_serial_expected
             .eq_ignore_ascii_case(&destination.serial)
@@ -440,20 +480,7 @@ pub fn evaluate(
         findings.push(Finding::new(Code::R19));
     }
 
-    let non_ntfs = source
-        .non_ntfs_windows_partition()
-        .map(|partition| (partition.index, partition.fs.as_str()))
-        .or_else(|| {
-            source
-                .non_ntfs_mounted_volume()
-                .map(|(partition, volume)| (partition.index, volume.fs.as_str()))
-        });
-    if let Some((index, fs)) = non_ntfs {
-        findings.push(Finding::with_detail(
-            Code::R20,
-            format!("partition {index} reports {fs}"),
-        ));
-    }
+    let required = required_bytes(source, plan);
 
     if destination.removable || destination.bus == crate::facts::BusType::Usb {
         findings.push(Finding::new(Code::W01));

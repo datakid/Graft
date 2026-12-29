@@ -25,6 +25,15 @@ impl WinError {
         }
     }
 
+    pub fn on(mut self, device: &str) -> WinError {
+        self.context = if self.context.is_empty() {
+            device.to_string()
+        } else {
+            format!("{device}: {}", self.context)
+        };
+        self
+    }
+
     pub fn api(&self) -> &'static str {
         self.api
     }

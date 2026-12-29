@@ -12,7 +12,9 @@ use graft_core::facts::{
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::{build_plan, LayoutPlan};
 use graft_core::manifest::Manifest;
-use graft_core::policy::{evaluate, Decision, Request};
+use graft_core::policy::{
+    destination_refusals, evaluate, serial_is_shared, source_refusals, Decision, Finding, Request,
+};
 use graft_engine::boot::{BootError, BootReadBack, BootWriter};
 use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
 use graft_engine::evidence::{
@@ -339,6 +341,55 @@ pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
     let mut out = source_report(source);
     out.push_str("\ndestination\n");
     out.push_str(&format!("  {}\n", destination.describe()));
+    out
+}
+
+fn finding_line(finding: &Finding) -> String {
+    let mut line = format!("    {} {}", finding.code.as_str(), finding.title);
+    if !finding.detail.is_empty() {
+        line.push_str(": ");
+        line.push_str(&finding.detail);
+    }
+    line.push('\n');
+    line
+}
+
+pub fn disks_report(source: &SourceFacts, disks: &[DiskFacts]) -> String {
+    let mut out = String::from("\nthis PC\n");
+    let blocked = source_refusals(source);
+    if blocked.is_empty() {
+        out.push_str("    ready to be copied\n");
+    }
+    for finding in &blocked {
+        out.push_str(&finding_line(finding));
+    }
+    out.push_str("\nother disks\n");
+    let others: Vec<&DiskFacts> = disks
+        .iter()
+        .filter(|disk| disk.index != source.disk.index)
+        .collect();
+    if others.is_empty() {
+        out.push_str("    none found\n");
+    }
+    for disk in others {
+        out.push_str(&format!("  {}\n", disk.describe()));
+        let plan = build_plan(source, disk, &seed_from(&None));
+        let mut reasons: Vec<String> = destination_refusals(source, disk, plan.as_ref().ok())
+            .iter()
+            .map(finding_line)
+            .collect();
+        if serial_is_shared(disks, disk.index) {
+            reasons.push("    R18 another disk reports the same serial\n".to_string());
+        }
+        match plan {
+            _ if !reasons.is_empty() => out.extend(reasons),
+            Ok(_) => out.push_str("    can be a destination\n"),
+            Err(_) if !blocked.is_empty() => {
+                out.push_str("    nothing against this disk, see this PC above\n")
+            }
+            Err(error) => out.push_str(&format!("    cannot be planned: {error}\n")),
+        }
+    }
     out
 }
 
