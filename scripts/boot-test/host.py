@@ -14,6 +14,10 @@ OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
 DESTINATION_BYTES = 80 * GIB
 
 
+class Stuck(SystemExit):
+    pass
+
+
 def sh(*command):
     subprocess.run([str(part) for part in command], check=True)
 
@@ -168,10 +172,27 @@ def phase(work, out, name, devices, minutes, press_key=False):
             machine.kill()
             machine.wait()
             tpm.kill()
-            raise SystemExit(f"::error::phase {name} did not finish in {minutes} minutes")
+            raise Stuck(f"::error::phase {name} did not finish in {minutes} minutes")
     tpm.kill()
     say(f"phase {name} ended after {int(time.monotonic() - started)} s, exit {machine.returncode}")
     return serial.read_bytes().decode("utf-8", "replace") if serial.exists() else ""
+
+
+def install_windows(work, out, iso):
+    for name in ("install", "install-again"):
+        sh("qemu-img", "create", "-q", "-f", "qcow2", work / "src.qcow2", "64G")
+        try:
+            return phase(
+                work, out, name,
+                nvme(work, "src", "GRAFTSRC", boot=1)
+                + cd(iso, "windows", 0, boot=0)
+                + cd(work / "config.iso", "config", 1),
+                45, press_key=True,
+            )
+        except Stuck:
+            if name == "install-again":
+                raise
+            say("::warning::Windows setup hung before Graft ran, installing once more on an empty disk")
 
 
 def require(condition, message):
@@ -197,13 +218,7 @@ def main():
     prepare(work, arguments.exe)
 
     try:
-        install = phase(
-            work, out, "install",
-            nvme(work, "src", "GRAFTSRC", boot=1)
-            + cd(pathlib.Path(arguments.iso).resolve(), "windows", 0, boot=0)
-            + cd(work / "config.iso", "config", 1),
-            100, press_key=True,
-        )
+        install = install_windows(work, out, pathlib.Path(arguments.iso).resolve())
         require("GRAFT-INSTALLED" in install, "Windows did not finish installing")
 
         migrate = phase(
