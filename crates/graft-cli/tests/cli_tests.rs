@@ -2176,3 +2176,121 @@ fn u_cli_volume_locks_stay_held_when_no_boot_files_are_written() {
     assert!(!released.get());
     assert!(locks.is_some());
 }
+
+fn awake_transfer(tag: &str, opened: Option<&str>, cancelled: bool) -> Option<i32> {
+    let serial = demo_serial();
+    let erase = erase_demo();
+    let directory = std::env::temp_dir().join(format!("graft-cli-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &serial,
+        "--evidence",
+        directory.to_str().unwrap(),
+    ]))
+    .unwrap();
+    let facts = demo_facts();
+    let checked = graft_cli::preflight(&options, &facts.0, &facts.1)
+        .map_err(|stop| stop.message)
+        .unwrap();
+    let sector = checked.plan.sector_size;
+    let mut source = MockDevice::new(
+        "source",
+        &facts.0.disk.serial,
+        (checked.plan.source_last_used_lba + 1) * u64::from(sector),
+        sector,
+    );
+    let mut destination = MockDevice::new(
+        "destination",
+        opened.unwrap_or(&facts.1.serial),
+        checked.plan.destination_sectors * u64::from(sector),
+        sector,
+    );
+    let mut machine = graft_cli::Machine {
+        source_facts: facts.0,
+        destination_facts: facts.1,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let cancel = graft_engine::device::CancelToken::new();
+    if cancelled {
+        cancel.cancel();
+    }
+    let mut boot = MockBootWriter::new();
+    let released = std::rc::Rc::new(std::cell::Cell::new(false));
+    let done = graft_cli::while_awake(
+        || Ok::<_, &str>(DropFlag(released.clone())),
+        |line| panic!("{line}"),
+        || {
+            assert!(!released.get(), "released before the work");
+            let done = graft_cli::transfer(
+                &options,
+                &checked,
+                &mut machine,
+                &cancel,
+                &graft_engine::Progress::default(),
+                Some(&mut boot),
+            );
+            assert!(!released.get(), "released during the work");
+            done
+        },
+    );
+    assert!(released.get(), "still held after the work");
+    let code = done.ok().map(|done| {
+        let code = graft_cli::end_run(
+            done.outcome,
+            Some(&done.store),
+            &machine.source_facts.disk,
+            &machine.destination_facts,
+            machine.source_facts.windows_build,
+        );
+        drop(done.lock);
+        code
+    });
+    let _ = std::fs::remove_dir_all(&directory);
+    code
+}
+
+#[test]
+fn u_cli_the_machine_is_kept_awake_until_a_run_passes() {
+    assert_eq!(
+        awake_transfer("awake-pass", None, false),
+        Some(graft_cli::EXIT_PASS)
+    );
+}
+
+#[test]
+fn u_cli_the_machine_is_released_when_a_run_fails() {
+    let code = awake_transfer("awake-fail", Some("another-disk"), false);
+    assert_ne!(code, Some(graft_cli::EXIT_PASS));
+    assert_ne!(code, Some(graft_cli::EXIT_ABORTED));
+}
+
+#[test]
+fn u_cli_the_machine_is_released_when_a_run_is_cancelled() {
+    assert_eq!(
+        awake_transfer("awake-cancel", None, true),
+        Some(graft_cli::EXIT_ABORTED)
+    );
+}
+
+#[test]
+fn u_cli_a_failed_keep_awake_request_is_one_warning_and_no_stop() {
+    let mut warnings = Vec::new();
+    let answer = graft_cli::while_awake(
+        || Err::<(), &str>("access is denied"),
+        |line| warnings.push(line.to_string()),
+        || 7,
+    );
+    assert_eq!(answer, 7);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("warning: ") && warnings[0].ends_with("access is denied"),
+        "{warnings:?}"
+    );
+}

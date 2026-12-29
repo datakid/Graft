@@ -2,8 +2,8 @@ use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
     resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
-    verify_destination, Machine, Named, Options, RestoreOnDrop, Stop, Transferred, UnlockedForBoot,
-    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
+    verify_destination, while_awake, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
+    UnlockedForBoot, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -13,7 +13,8 @@ use graft_engine::{BootWriter, Progress};
 use graft_winf::{
     auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
     is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
-    AutoMountGuard, SourceStore, VolumeLock, WinBootWriter, WinDisk, WinSnapshotProvider,
+    AutoMountGuard, KeepAwake, SourceStore, VolumeLock, WinBootWriter, WinDisk,
+    WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -308,7 +309,19 @@ fn automount_warning() -> Result<Option<String>, Stop> {
     Ok(notice)
 }
 
+fn awake<T>(work: impl FnOnce() -> T) -> T {
+    while_awake(KeepAwake::request, |line| eprintln!("{line}"), work)
+}
+
 pub fn run_on_this_machine(
+    options: &Options,
+    cancel: &CancelToken,
+    progress: &Progress,
+) -> Result<MachineRun, Stop> {
+    awake(|| run_awake(options, cancel, progress))
+}
+
+fn run_awake(
     options: &Options,
     cancel: &CancelToken,
     progress: &Progress,
@@ -344,6 +357,10 @@ pub fn resume_on_this_machine(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<i32, Stop> {
+    awake(|| resume_awake(options, cancel, progress))
+}
+
+fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) -> Result<i32, Stop> {
     let (journal, _, _) = resume_arguments(options)?;
     let (source, destination) = machine_facts(options)?;
     let journal = Path::new(journal);
@@ -454,6 +471,10 @@ fn probe(options: &Options) -> Result<i32, Stop> {
 }
 
 fn verify(options: &Options) -> Result<i32, Stop> {
+    awake(|| verify_awake(options))
+}
+
+fn verify_awake(options: &Options) -> Result<i32, Stop> {
     let Some(directory) = &options.evidence else {
         eprintln!("--evidence <run dir> is required");
         return Ok(EXIT_USAGE);
