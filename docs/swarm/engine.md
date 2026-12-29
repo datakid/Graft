@@ -448,7 +448,7 @@ READY: engine/e39-keep-awake
 
 - `disks_report` prints, between each disk and its verdict, one line per volume (letter or `no letter`, label, file system, size) in disk order, or `blank, no partition table` or `no volumes Windows can see; it may still hold data`
 - `u_cli_probe_*` cover a disk with volumes, a blank one and a partitioned one without volumes; they fail with the listing, the order or either sentence removed
-- STACKED on lead/live-probe: its `w_cli_04` reads the lines under a disk, and now expects `blank, no partition table` before the verdict
+- `w_cli_04` reads the lines under a disk, and now expects the sentence for a partitioned disk without volumes before the verdict: the test disk is GPT and empty
 
 NOTE: winf: `volume_line` and the two sentences repeat `graft-gui/src/request.rs`; the window could take them from graft-cli
 
