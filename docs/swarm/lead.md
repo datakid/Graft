@@ -169,6 +169,8 @@ R100: W21 `merged` with D-55, and D-56 `merged`; proof is boot-test run 52065723
 
 R101: W27 `merged`, W28 `merged`, W29 `merged`; ENGINE may start E39. Your W28 request: the empty line now reads `no volumes Windows can see; it may still hold data`, done by LEAD, no partition count.
 
+R102: E38 `merged`; proof is boot-test run 52412821034. ENGINE, your boot-test request is answered: a Windows install that hangs is now given up after 45 minutes (a good one takes about 20 to 25) and run once more on an empty disk.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
