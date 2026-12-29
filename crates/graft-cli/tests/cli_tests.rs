@@ -2294,3 +2294,166 @@ fn u_cli_a_failed_keep_awake_request_is_one_warning_and_no_stop() {
         "{warnings:?}"
     );
 }
+
+fn verdict_on(change: impl FnOnce(&mut graft_core::facts::DiskFacts)) -> Vec<String> {
+    let (source, mut destination) = demo_facts();
+    change(&mut destination);
+    verdicts(&source, &[source.disk.clone(), destination])
+}
+
+fn verdicts(
+    source: &graft_core::facts::SourceFacts,
+    disks: &[graft_core::facts::DiskFacts],
+) -> Vec<String> {
+    graft_cli::other_disks_report(source, disks)
+        .lines()
+        .filter_map(|line| line.strip_prefix("      "))
+        .map(str::to_string)
+        .collect()
+}
+
+fn a_volume(page_file: bool, mount_point: Option<&str>) -> graft_core::facts::VolumeFacts {
+    graft_core::facts::VolumeFacts {
+        guid_path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000009}\\".to_string(),
+        mount_point: mount_point.map(str::to_string),
+        label: String::new(),
+        fs: "NTFS".to_string(),
+        encrypted: false,
+        page_file,
+        hibernation_file: false,
+        disk_index: 1,
+        offset_bytes: 1 << 20,
+        len_bytes: 1 << 20,
+    }
+}
+
+#[test]
+fn u_cli_probe_names_a_disk_that_can_be_a_destination_by_its_serial() {
+    let (source, destination) = demo_facts();
+    let report =
+        graft_cli::other_disks_report(&source, &[source.disk.clone(), destination.clone()]);
+    assert_eq!(
+        report,
+        format!(
+            "\nother disks\n  {}\n      can be a destination\n",
+            destination.describe()
+        )
+    );
+    assert!(report.contains(&destination.serial), "{report}");
+}
+
+#[test]
+fn u_cli_probe_r02_a_disk_in_use() {
+    assert_eq!(
+        verdict_on(|disk| disk.volumes.push(a_volume(false, Some("E:\\")))),
+        ["R02 Destination is in use"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r03_a_disk_with_a_page_file() {
+    assert_eq!(
+        verdict_on(|disk| disk.volumes.push(a_volume(true, None))),
+        ["R03 Destination hosts system paging"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r04_a_system_or_boot_disk() {
+    let expected = ["R04 Destination is an active system disk"];
+    assert_eq!(verdict_on(|disk| disk.system_flag = true), expected);
+    assert_eq!(verdict_on(|disk| disk.boot_flag = true), expected);
+}
+
+#[test]
+fn u_cli_probe_r05_a_disk_too_small() {
+    assert_eq!(
+        verdict_on(|disk| disk.capacity_bytes = 1 << 20),
+        ["R05 Destination too small"]
+    );
+    assert_eq!(
+        verdict_on(|disk| {
+            disk.capacity_bytes = 1 << 20;
+            disk.sector_size = 4096;
+        }),
+        ["R05 Destination too small", "R10 Sector size mismatch"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r05_a_disk_the_layout_does_not_fit_on() {
+    let (source, _) = demo_facts();
+    let exactly_the_used_part = (source.last_used_lba() + 1) * u64::from(source.disk.sector_size);
+    assert_eq!(
+        verdict_on(|disk| disk.capacity_bytes = exactly_the_used_part),
+        ["R05 Destination too small"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r09_a_dynamic_or_pooled_disk() {
+    let expected = ["R09 Non-basic disk"];
+    assert_eq!(verdict_on(|disk| disk.dynamic = true), expected);
+    assert_eq!(verdict_on(|disk| disk.storage_spaces = true), expected);
+}
+
+#[test]
+fn u_cli_probe_r10_another_sector_size() {
+    assert_eq!(
+        verdict_on(|disk| disk.sector_size = 4096),
+        ["R10 Sector size mismatch"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r16_a_read_only_disk() {
+    assert_eq!(
+        verdict_on(|disk| disk.read_only = true),
+        ["R16 Destination read-only"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r18_a_disk_without_a_serial() {
+    assert_eq!(
+        verdict_on(|disk| disk.serial = String::new()),
+        ["R18 Destination identity changed"]
+    );
+}
+
+#[test]
+fn u_cli_probe_r18_two_disks_with_one_serial() {
+    let (source, destination) = demo_facts();
+    let mut twin = destination.clone();
+    twin.index += 1;
+    assert_eq!(
+        verdicts(&source, &[source.disk.clone(), destination, twin]),
+        [
+            "R18 Destination identity changed",
+            "R18 Destination identity changed"
+        ]
+    );
+}
+
+#[test]
+fn u_cli_probe_leaves_out_what_is_not_about_the_disk() {
+    assert_eq!(
+        verdict_on(|disk| {
+            disk.removable = true;
+            disk.partition_style = graft_core::facts::PartitionStyle::Unknown;
+        }),
+        ["can be a destination"]
+    );
+}
+
+#[test]
+fn u_cli_probe_does_not_offer_a_disk_for_a_source_no_layout_fits() {
+    let (mut source, destination) = demo_facts();
+    source.partitions.clear();
+    let lines = verdicts(&source, &[source.disk.clone(), destination]);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("cannot be a destination: "),
+        "{lines:?}"
+    );
+}

@@ -443,3 +443,15 @@ NOTE: lead: in the window a failed request cannot be seen, it goes to stderr onl
 
 DONE: E39
 READY: engine/e39-keep-awake
+
+## E40: probe says which disks can be a destination
+
+- `graft probe` without `--destination` prints under each other disk `can be a destination` or each of R02, R03, R04, R05, R09, R10, R16, R18 that `graft_core::policy` raises for it, `serial_is_shared` included. R05 is also printed when `build_plan` finds no room, which is what `run` refuses on
+- A source no layout can be made from prints `cannot be a destination: <plan error>` rather than offering the disk
+- `u_cli_probe_*`, one per refusal, each fails with its part removed. `w_cli_04` runs the command on the live job's disks
+- The boot test was not run: it reads `probe --destination`, which is unchanged
+
+NOTE: lead: source refusals outside that list (R07, R08 and the like) do not change the line, a disk can read `can be a destination` while `run` still refuses the source. A dynamic source shows R09 on every disk, as `run` would
+
+DONE: E40
+READY: engine/e40-probe-disks

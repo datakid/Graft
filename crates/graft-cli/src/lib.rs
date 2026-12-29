@@ -10,9 +10,9 @@ use graft_core::facts::{
     VolumeFacts,
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
-use graft_core::layout::{build_plan, LayoutPlan};
+use graft_core::layout::{build_plan, LayoutPlan, PlanError};
 use graft_core::manifest::Manifest;
-use graft_core::policy::{evaluate, Decision, Request};
+use graft_core::policy::{evaluate, serial_is_shared, Code, Decision, Request};
 use graft_engine::boot::{BootError, BootReadBack, BootWriter};
 use graft_engine::device::{BlockDevice, CancelToken, DeviceError, DeviceInfo};
 use graft_engine::evidence::{
@@ -24,7 +24,7 @@ use graft_engine::mock::MockDevice;
 use graft_engine::recheck::{recheck, Outcome};
 use graft_engine::runner::{environment_text, write_full_environment, RunConfig, RunReport};
 use graft_engine::{resume, run, Progress, Resume};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub const RUN_LOCK: &str = "run.lock";
@@ -340,6 +340,63 @@ pub fn probe_report(source: &SourceFacts, destination: &DiskFacts) -> String {
     out.push_str("\ndestination\n");
     out.push_str(&format!("  {}\n", destination.describe()));
     out
+}
+
+const DESTINATION_CODES: [Code; 8] = [
+    Code::R02,
+    Code::R03,
+    Code::R04,
+    Code::R05,
+    Code::R09,
+    Code::R10,
+    Code::R16,
+    Code::R18,
+];
+
+pub fn other_disks_report(source: &SourceFacts, disks: &[DiskFacts]) -> String {
+    let mut out = String::from("\nother disks\n");
+    for disk in disks.iter().filter(|disk| disk.index != source.disk.index) {
+        out.push_str(&format!("  {}\n", disk.describe()));
+        for line in destination_verdict(source, disks, disk) {
+            out.push_str(&format!("      {line}\n"));
+        }
+    }
+    out
+}
+
+fn destination_verdict(source: &SourceFacts, disks: &[DiskFacts], disk: &DiskFacts) -> Vec<String> {
+    let plan = build_plan(source, disk, &[0; 32]);
+    let request = Request {
+        source_index: source.disk.index,
+        destination_index: disk.index,
+        destination_serial_expected: String::new(),
+        evidence_on_source_or_destination: false,
+        run_lock_held: false,
+    };
+    let mut codes: BTreeSet<Code> = evaluate(source, disk, &request, plan.as_ref().ok())
+        .codes()
+        .into_iter()
+        .filter(|code| DESTINATION_CODES.contains(code))
+        .collect();
+    if matches!(
+        plan,
+        Err(PlanError::InsufficientCapacity { .. } | PlanError::OutOfBounds { .. })
+    ) {
+        codes.insert(Code::R05);
+    }
+    if serial_is_shared(disks, disk.index) {
+        codes.insert(Code::R18);
+    }
+    if codes.is_empty() {
+        return vec![match plan {
+            Ok(_) => "can be a destination".to_string(),
+            Err(error) => format!("cannot be a destination: {error}"),
+        }];
+    }
+    codes
+        .iter()
+        .map(|code| format!("{} {}", code.as_str(), code.title()))
+        .collect()
 }
 
 pub fn source_report(source: &SourceFacts) -> String {
