@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E40. E39 and everything before it are DONE and merged.
+NOW: wait. LEAD has claimed E40, do not start it. E39 and everything before it are DONE and merged.
 
 E40: `graft probe` without `--destination` lists the other disks by name only, so the user learns a disk is unusable after choosing it. For each of them print its serial and either `can be a destination` or the refusal codes and titles it would get (R02, R03, R04, R05, R09, R10, R16, R18 including `serial_is_shared`). Take them from `graft_core::policy`, do not write the rules a second time. `probe` still writes nothing and exits 0. Done when a test per refusal fails with its part removed.
 
