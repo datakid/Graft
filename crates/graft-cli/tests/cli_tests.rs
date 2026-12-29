@@ -2325,7 +2325,7 @@ fn u_cli_probe_says_a_clean_disk_can_be_a_destination() {
         "{report}"
     );
     assert!(
-        report.contains("DST-SYNTH-001\n    can be a destination\n"),
+        report.contains("DST-SYNTH-001\n    blank, no partition table\n    can be a destination\n"),
         "{report}"
     );
     assert!(!report.contains("SRC-SYNTH-001"), "{report}");
@@ -2369,4 +2369,40 @@ fn u_cli_probe_says_why_this_pc_cannot_be_copied() {
     let report = graft_cli::disks_report(&source, &disks);
     assert!(report.contains("this PC\n    R11 "), "{report}");
     assert!(!report.contains("ready to be copied"), "{report}");
+}
+
+#[test]
+fn u_cli_probe_lists_each_volume_on_a_disk_in_disk_order() {
+    let report = listed(|disks| {
+        let mut small = mounted(None, false);
+        small.offset_bytes = 2 << 30;
+        small.len_bytes = 650_000_000;
+        small.fs = String::new();
+        let mut large = mounted(Some("E:\\"), false);
+        large.label = "Photos".to_string();
+        large.len_bytes = 500_000_000_000;
+        disks[1].volumes = vec![small, large];
+    });
+    assert!(
+        report.contains(
+            "DST-SYNTH-001\n    E: · Photos · NTFS · 500 GB\n    no letter · no label · unknown file system · 650 MB\n    R02 "
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("blank"), "{report}");
+    assert!(!report.contains("no volumes"), "{report}");
+}
+
+#[test]
+fn u_cli_probe_says_a_partitioned_disk_without_volumes_may_hold_data() {
+    let report = listed(|disks| {
+        disks[1].partition_style = graft_core::facts::PartitionStyle::Gpt;
+    });
+    assert!(
+        report.contains(
+            "DST-SYNTH-001\n    no volumes Windows can see; it may still hold data\n    can be a destination\n"
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("blank"), "{report}");
 }

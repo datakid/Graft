@@ -354,6 +354,40 @@ fn finding_line(finding: &Finding) -> String {
     line
 }
 
+fn volume_line(volume: &VolumeFacts) -> String {
+    let letter = volume
+        .mount_point
+        .as_deref()
+        .map_or("no letter", |path| path.trim_end_matches('\\'));
+    let label = if volume.label.is_empty() {
+        "no label"
+    } else {
+        &volume.label
+    };
+    let file_system = if volume.fs.is_empty() {
+        "unknown file system"
+    } else {
+        &volume.fs
+    };
+    let size = match volume.len_bytes {
+        bytes if bytes >= 1_000_000_000 => format!("{} GB", bytes / 1_000_000_000),
+        bytes => format!("{} MB", bytes / 1_000_000),
+    };
+    format!("    {letter} · {label} · {file_system} · {size}\n")
+}
+
+fn contents(disk: &DiskFacts) -> String {
+    let mut volumes: Vec<&VolumeFacts> = disk.volumes.iter().collect();
+    if volumes.is_empty() {
+        return match disk.partition_style {
+            PartitionStyle::Unknown => "    blank, no partition table\n".to_string(),
+            _ => "    no volumes Windows can see; it may still hold data\n".to_string(),
+        };
+    }
+    volumes.sort_by_key(|volume| volume.offset_bytes);
+    volumes.into_iter().map(volume_line).collect()
+}
+
 pub fn disks_report(source: &SourceFacts, disks: &[DiskFacts]) -> String {
     let mut out = String::from("\nthis PC\n");
     let blocked = source_refusals(source);
@@ -373,6 +407,7 @@ pub fn disks_report(source: &SourceFacts, disks: &[DiskFacts]) -> String {
     }
     for disk in others {
         out.push_str(&format!("  {}\n", disk.describe()));
+        out.push_str(&contents(disk));
         let plan = build_plan(source, disk, &seed_from(&None));
         let mut reasons: Vec<String> = destination_refusals(source, disk, plan.as_ref().ok())
             .iter()

@@ -443,3 +443,14 @@ NOTE: lead: in the window a failed request cannot be seen, it goes to stderr onl
 
 DONE: E39
 READY: engine/e39-keep-awake
+
+## E41: probe lists what is on each disk
+
+- `disks_report` prints, between each disk and its verdict, one line per volume (letter or `no letter`, label, file system, size) in disk order, or `blank, no partition table` or `no volumes Windows can see; it may still hold data`
+- `u_cli_probe_*` cover a disk with volumes, a blank one and a partitioned one without volumes; they fail with the listing, the order or either sentence removed
+- STACKED on lead/live-probe: its `w_cli_04` reads the lines under a disk, and now expects `blank, no partition table` before the verdict
+
+NOTE: winf: `volume_line` and the two sentences repeat `graft-gui/src/request.rs`; the window could take them from graft-cli
+
+DONE: E41
+READY: engine/e41-probe-volumes
