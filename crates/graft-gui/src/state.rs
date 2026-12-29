@@ -101,6 +101,9 @@ impl Finished {
     }
 }
 
+pub const STEPS: u8 = 5;
+const BAR_CEILING: f32 = 0.99;
+
 const ESTIMATE_AFTER: Duration = Duration::from_secs(10);
 const ESTIMATE_SHARE: u64 = 100;
 
@@ -403,6 +406,29 @@ impl App {
                 (done as f64 / (2.0 * progress.total_bytes as f64)) as f32
             }
             _ => 0.0,
+        }
+    }
+
+    pub fn bar(&self) -> Option<f32> {
+        match self.progress.map(|progress| progress.phase) {
+            Some(Phase::BootConfig | Phase::Report | Phase::Done) => None,
+            _ => Some(self.fraction().min(BAR_CEILING)),
+        }
+    }
+
+    pub fn step(&self) -> u8 {
+        match self.progress.map(|progress| progress.phase) {
+            None
+            | Some(Phase::Preflight)
+            | Some(Phase::Plan)
+            | Some(Phase::Confirm)
+            | Some(Phase::Snapshot)
+            | Some(Phase::LockDestination)
+            | Some(Phase::PartitionTable) => 1,
+            Some(Phase::Copy) | Some(Phase::Flush) => 2,
+            Some(Phase::Verify) => 3,
+            Some(Phase::BootConfig) => 4,
+            Some(Phase::Report) | Some(Phase::Done) => STEPS,
         }
     }
 

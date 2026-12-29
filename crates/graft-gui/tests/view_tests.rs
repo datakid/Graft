@@ -540,3 +540,34 @@ fn w29_no_estimate_once_the_bytes_are_done_or_outside_copy_and_verify() {
     assert!(!contains(&texts, "left in this step"), "{texts:?}");
     assert!(contains(&texts, "Elapsed 2:03:20"), "{texts:?}");
 }
+
+fn percentages(texts: &[(String, Color32)]) -> Vec<&str> {
+    texts
+        .iter()
+        .filter_map(|(text, _)| text.ends_with('%').then_some(text.as_str()))
+        .collect()
+}
+
+#[test]
+fn w30_nothing_on_the_progress_screen_looks_finished_before_the_verdict() {
+    let (mut shell, ctx) = running();
+    for (phase, written, verified, step, bar) in [
+        (Phase::PartitionTable, 0, 0, "Step 1 of 5", Some("0%")),
+        (Phase::Copy, 500, 0, "Step 2 of 5", Some("25%")),
+        (Phase::Verify, 1000, 500, "Step 3 of 5", Some("75%")),
+        (Phase::Verify, 1000, 1000, "Step 3 of 5", Some("99%")),
+        (Phase::BootConfig, 1000, 1000, "Step 4 of 5", None),
+        (Phase::Report, 1000, 1000, "Step 5 of 5", None),
+        (Phase::Done, 1000, 1000, "Step 5 of 5", None),
+    ] {
+        at(&mut shell, 1, phase, written, verified);
+        let texts = draw(&ctx, &mut shell);
+        let line = format!("{step}: {}", shell.app().activity());
+        assert!(contains(&texts, &line), "{phase:?} {texts:?}");
+        assert_eq!(
+            percentages(&texts),
+            bar.into_iter().collect::<Vec<_>>(),
+            "{phase:?} {texts:?}"
+        );
+    }
+}
