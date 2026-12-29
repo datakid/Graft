@@ -474,21 +474,33 @@ fn w28_an_empty_candidate_says_it_has_no_volumes() {
 }
 
 #[test]
-fn w32_a_candidate_without_a_partition_table_says_it_is_blank() {
+fn w32_a_candidate_without_a_partition_table_says_so() {
     let texts = destination_screen_of(PartitionStyle::Unknown, Vec::new());
-    assert!(contains(&texts, "blank, no partition table"), "{texts:?}");
+    assert!(
+        contains(
+            &texts,
+            "no partition table Windows can read; it may still hold data"
+        ),
+        "{texts:?}"
+    );
     assert!(!contains(&texts, "no volumes Windows can see"), "{texts:?}");
 }
 
 #[test]
-fn w32_a_candidate_with_a_table_and_no_volumes_is_not_called_blank() {
+fn w32_a_candidate_with_a_table_is_not_said_to_lack_one() {
     for style in [PartitionStyle::Gpt, PartitionStyle::Mbr] {
         let texts = destination_screen_of(style, Vec::new());
         assert!(
             contains(&texts, "no volumes Windows can see; it may still hold data"),
             "{texts:?}"
         );
-        assert!(!contains(&texts, "blank, no partition table"), "{texts:?}");
+        assert!(
+            !contains(
+                &texts,
+                "no partition table Windows can read; it may still hold data"
+            ),
+            "{texts:?}"
+        );
     }
 }
 

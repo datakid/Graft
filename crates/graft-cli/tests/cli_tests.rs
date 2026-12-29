@@ -2325,7 +2325,7 @@ fn u_cli_probe_says_a_clean_disk_can_be_a_destination() {
         "{report}"
     );
     assert!(
-        report.contains("DST-SYNTH-001\n    blank, no partition table\n    can be a destination\n"),
+        report.contains("DST-SYNTH-001\n    no partition table Windows can read; it may still hold data\n    can be a destination\n"),
         "{report}"
     );
     assert!(!report.contains("SRC-SYNTH-001"), "{report}");

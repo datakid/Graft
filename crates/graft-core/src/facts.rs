@@ -62,7 +62,7 @@ impl PartitionKind {
     }
 }
 
-pub const BLANK_DISK: &str = "blank, no partition table";
+pub const NO_TABLE: &str = "no partition table Windows can read; it may still hold data";
 pub const NO_VOLUMES: &str = "no volumes Windows can see; it may still hold data";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +151,7 @@ impl DiskFacts {
         let mut volumes: Vec<&VolumeFacts> = self.volumes.iter().collect();
         if volumes.is_empty() {
             let line = match self.partition_style {
-                PartitionStyle::Unknown => BLANK_DISK,
+                PartitionStyle::Unknown => NO_TABLE,
                 PartitionStyle::Gpt | PartitionStyle::Mbr => NO_VOLUMES,
             };
             return vec![line.to_string()];
