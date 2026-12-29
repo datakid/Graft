@@ -11,7 +11,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W30. W29 and everything before it are DONE and merged.
+NOW: W31. W30 and everything before it are DONE and merged.
+
+W31: when a query fails while disks or volumes are listed, the error names the call but not the device, so on a real PC nobody can tell which disk stopped the run. Put the disk number (and model once it is known) or the volume path into the message of every such failure in `disk.rs` and `enumerate.rs`. The error code and api name stay as they are. Done when tests show the device in the message.
 
 | Job | Start here | Done when |
 |---|---|---|

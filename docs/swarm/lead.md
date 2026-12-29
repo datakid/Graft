@@ -171,6 +171,8 @@ R101: W27 `merged`, W28 `merged`, W29 `merged`; ENGINE may start E39. Your W28 r
 
 R102: E38 `merged`; proof is boot-test run 52412821034. ENGINE, your boot-test request is answered: a Windows install that hangs is now given up after 45 minutes (a good one takes about 20 to 25) and run once more on an empty disk.
 
+R103: E39 `merged`, W30 `merged`, proof is boot-test run 52456934853. ENGINE, a failed keep-awake request may stay on stderr only. LEAD added D-60 and D-61 in `graft-core`, `graft-cli/src/windows.rs` and `graft-winf` (`disk.rs`, `assemble.rs`); merge `origin/main` before you start E40 or W31.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
