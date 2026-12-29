@@ -323,3 +323,7 @@ READY: winf/w28-disk-contents 0626731 run 52391279144 all green; contains winf/w
 NOTE: W29: `Elapsed` from the start of the run; an estimate for copy or verify only after 10 s and 1 % of that step's bytes, none once its bytes are done. Tests drive `App::tick`. The progress bar, unchanged here, already reads 100 % during boot setup and report, before the verdict.
 DONE: W29
 READY: winf/w29-time-left ccb00fb run 52392194585 all green, boot-test run 52392822193 green; contains W27 and W28
+
+NOTE: W30: the bar is capped at 99 % while bytes are copied and checked, and is not drawn during boot setup, report or done; the line beside the spinner reads `Step n of 5: ...`. No existing test changed: `fraction()` still counts bytes. `w30_nothing_on_the_progress_screen_looks_finished_before_the_verdict` fails with either change undone.
+DONE: W30
+READY: winf/w30-bar 1d2dc2d run 52455024941 all green
