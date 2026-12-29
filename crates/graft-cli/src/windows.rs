@@ -7,6 +7,7 @@ use crate::{
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
+use graft_core::policy::serial_is_shared;
 use graft_engine::device::CancelToken;
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::{BootWriter, Progress};
@@ -150,6 +151,12 @@ pub fn machine_facts(options: &Options) -> Result<(SourceFacts, DiskFacts), Stop
     elevated()?;
     let found = disks()?;
     let destination = destination_facts(options, &found)?;
+    if serial_is_shared(&found, destination.index) {
+        return Err(Stop::refused(format!(
+            "refused: R18 another disk also reports the serial `{}`, so the destination cannot be confirmed; unplug that disk. No device was written",
+            destination.serial
+        )));
+    }
     let source = source_facts(source_index(options, &found)?)?;
     if let Some(directory) = &options.evidence {
         let directory = Path::new(directory);

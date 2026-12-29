@@ -1,9 +1,9 @@
 use graft_core::{BusType, DiskFacts, PartitionStyle};
 use graft_winf::assemble::{
-    assemble_disks, encrypted_unless_proven_otherwise, extents_error_means_no_disk,
-    information_error_keeps_volume, keep_volume_without_information, skip_volume_without_disk,
-    volume_information, AssembleError, VolumeRecord, ERROR_ACCESS_DENIED, ERROR_INVALID_FUNCTION,
-    ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
+    assemble_disks, disk_has_no_media, encrypted_unless_proven_otherwise,
+    extents_error_means_no_disk, information_error_keeps_volume, keep_volume_without_information,
+    skip_volume_without_disk, volume_information, AssembleError, VolumeRecord, ERROR_ACCESS_DENIED,
+    ERROR_INVALID_FUNCTION, ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE, ERROR_UNRECOGNIZED_VOLUME,
 };
 use graft_winf::error::WinError;
 use graft_winf::parse::VolumeExtent;
@@ -383,5 +383,15 @@ fn u_assemble_a_volume_that_is_not_ready_to_read_counts_as_encrypted() {
             Err(error),
             "{code}"
         );
+    }
+}
+
+#[test]
+fn a_reader_slot_with_no_media_is_not_a_disk() {
+    for code in [21, 1112] {
+        assert!(disk_has_no_media(code), "{code}");
+    }
+    for code in [1, 2, 5, 13, 1117] {
+        assert!(!disk_has_no_media(code), "{code}");
     }
 }

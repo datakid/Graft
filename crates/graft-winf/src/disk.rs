@@ -1,3 +1,4 @@
+use crate::assemble::disk_has_no_media;
 use crate::error::{WinError, ERROR_WRITE_PROTECT};
 use crate::ffi::last_error;
 use crate::handle::Handle;
@@ -314,6 +315,7 @@ pub fn enumerate_disk_identities() -> Result<Vec<DiskIdentity>, WinError> {
                 if error.api() == "CreateFileW"
                     && (error.code() == ERROR_FILE_NOT_FOUND
                         || error.code() == ERROR_PATH_NOT_FOUND) => {}
+            Err(error) if disk_has_no_media(error.code()) => {}
             Err(error) => return Err(error),
         }
     }

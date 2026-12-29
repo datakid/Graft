@@ -33,6 +33,10 @@ pub fn encrypted_unless_proven_otherwise(probe: Result<bool, WinError>) -> Resul
     }
 }
 
+pub fn disk_has_no_media(code: u32) -> bool {
+    matches!(code, ERROR_NOT_READY | ERROR_NO_MEDIA_IN_DRIVE)
+}
+
 pub fn skip_volume_without_disk<T>(extents: Result<T, WinError>) -> Result<Option<T>, WinError> {
     match extents {
         Ok(value) => Ok(Some(value)),

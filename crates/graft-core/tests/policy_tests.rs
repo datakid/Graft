@@ -4,7 +4,7 @@ use graft_core::facts::{
 };
 use graft_core::guid::{Guid, BASIC_DATA_TYPE, ESP_TYPE, MSR_TYPE, WINRE_TYPE};
 use graft_core::layout::build_plan;
-use graft_core::policy::{evaluate, Code, Decision, Request, Severity};
+use graft_core::policy::{evaluate, serial_is_shared, Code, Decision, Request, Severity};
 use graft_core::{MAX_WINDOWS_BUILD, MIN_WINDOWS_BUILD};
 
 const SEED: [u8; 32] = [0x33u8; 32];
@@ -274,6 +274,12 @@ fn t_pol_11_dynamic_disk() {
     let decision = decision_for(&source, &base_disk(1, 512));
     assert_eq!(decision.codes(), vec![Code::R09]);
     assert!(!decision.allowed);
+
+    let mut destination = base_disk(1, 512);
+    destination.dynamic = true;
+    let decision = decision_for(&base_source(), &destination);
+    assert_eq!(decision.codes(), vec![Code::R09]);
+    assert!(!decision.allowed);
 }
 
 #[test]
@@ -281,6 +287,12 @@ fn t_pol_12_storage_spaces() {
     let mut source = base_source();
     source.disk.storage_spaces = true;
     let decision = decision_for(&source, &base_disk(1, 512));
+    assert_eq!(decision.codes(), vec![Code::R09]);
+    assert!(!decision.allowed);
+
+    let mut destination = base_disk(1, 512);
+    destination.storage_spaces = true;
+    let decision = decision_for(&base_source(), &destination);
     assert_eq!(decision.codes(), vec![Code::R09]);
     assert!(!decision.allowed);
 }
@@ -1534,4 +1546,18 @@ fn u_pol_a_destination_without_a_serial_is_refused_and_a_source_without_one_is_n
     source.disk.serial = String::new();
     let decision = evaluate(&source, &base_disk(1, 512), &base_request(), None);
     assert!(!decision.has(Code::R18));
+}
+
+#[test]
+fn a_serial_two_disks_report_identifies_neither() {
+    let mut first = base_disk(1, 512);
+    first.serial = "0123456789AB".to_string();
+    let mut second = base_disk(2, 512);
+    second.serial = " 0123456789ab ".to_string();
+    let other = base_disk(3, 512);
+    let disks = vec![first, second, other];
+    assert!(serial_is_shared(&disks, 1));
+    assert!(serial_is_shared(&disks, 2));
+    assert!(!serial_is_shared(&disks, 3));
+    assert!(!serial_is_shared(&disks, 9));
 }

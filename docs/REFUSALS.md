@@ -23,7 +23,7 @@ override that converts a refusal into a proceed.
 | R06 | No EFI System Partition | Source partition table contains no ESP | Unsupported installation | T-POL-08 |
 | R07 | Legacy boot | Source uses MBR and BIOS firmware | Unsupported on 1.0; see LIMITS | T-POL-09 |
 | R08 | Encrypted source | Source volume is BitLocker-protected | Turn BitLocker or device encryption off and let decryption finish (suspending is not enough), or wait for 2.0 | T-POL-10 |
-| R09 | Non-basic disk | Source is dynamic, a Storage Spaces member, or LDM | Unsupported installation | T-POL-11, T-POL-12 |
+| R09 | Non-basic disk | Source or destination is dynamic, a Storage Spaces member, or LDM | Unsupported installation; for a destination, pick another disk, or remove it from its pool or dynamic set first | T-POL-11, T-POL-12 |
 | R10 | Sector size mismatch | Source or destination sector size not a supported pairing | Use matching sector sizes | T-POL-13, T-PRE-08 |
 | R11 | Not elevated | Process lacks Administrator | Run elevated | T-POL-14 |
 | R12 | Windows too old | Build older than the validated minimum | Unsupported on 1.0; see W09 for newer builds | T-POL-15 |
@@ -32,7 +32,7 @@ override that converts a refusal into a proceed.
 | R15 | Source table inconsistent | Overlapping, unordered or out-of-bounds partitions | Inspect the source disk; do not proceed | T-POL-18 |
 | R16 | Destination read-only | Destination reports read-only | Clear the write-protect | T-POL-19 |
 | R17 | Evidence on a target disk | Evidence directory is not under a mount point of a local disk, or that disk is the source or the destination; network, mapped and substituted paths are refused | Choose a folder on a third local drive, by its own drive letter | T-POL-20 |
-| R18 | Destination identity changed | Destination serial differs from the serial captured at discovery | Re-plan from scratch | T-POL-21, T-POL-26 |
+| R18 | Destination identity changed | Destination serial differs from the serial captured at discovery, is empty, or is also reported by another disk | Re-plan from scratch; unplug the disk that shares the serial | T-POL-21, T-POL-26 |
 | R19 | Another run active | A live lock is held by another instance | Wait, or resolve the stale lock deliberately | T-POL-22 |
 | R20 | Source not NTFS | A Windows partition, or any other mounted volume on the source disk except the ESP, reports a non-NTFS filesystem | Unsupported installation, or remove the drive letter from that volume | T-POL-23 |
 

@@ -278,6 +278,17 @@ impl Decision {
     }
 }
 
+pub fn serial_is_shared(disks: &[DiskFacts], index: u32) -> bool {
+    let Some(chosen) = disks.iter().find(|disk| disk.index == index) else {
+        return false;
+    };
+    let serial = chosen.serial.trim();
+    !serial.is_empty()
+        && disks
+            .iter()
+            .any(|disk| disk.index != index && disk.serial.trim().eq_ignore_ascii_case(serial))
+}
+
 pub fn evaluate(
     source: &SourceFacts,
     destination: &DiskFacts,
@@ -348,6 +359,13 @@ pub fn evaluate(
         .any(|partition| partition.kind == PartitionKind::LdmMeta)
     {
         findings.push(Finding::new(Code::R09));
+    }
+
+    if destination.dynamic || destination.storage_spaces {
+        findings.push(Finding::with_detail(
+            Code::R09,
+            "the destination is a dynamic disk or belongs to a storage pool".to_string(),
+        ));
     }
 
     if destination.sector_size != source.disk.sector_size {

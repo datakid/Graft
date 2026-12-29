@@ -244,7 +244,7 @@ Every code below must be reachable by a test. Codes are permanent; never renumbe
 | R06 | refusal | Source lacks an EFI System Partition |
 | R07 | refusal | Source is MBR/BIOS boot |
 | R08 | refusal | Source volume is BitLocker-encrypted |
-| R09 | refusal | Source is a dynamic disk or Storage Spaces member |
+| R09 | refusal | Source or destination is a dynamic disk or Storage Spaces member |
 | R10 | refusal | Source or destination sector size unsupported |
 | R11 | refusal | Process is not elevated |
 | R12 | refusal | Windows version unsupported |

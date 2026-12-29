@@ -140,6 +140,8 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-57 | E35: a mismatch found by Verify gives FAIL whatever stops the run later; the run directory is accepted only under a mount point of a local disk that is neither source nor destination; the journal opens before the snapshot; a failed detection call is REFUSED. Job E36. |
 | D-58 | Automounting already off when a run starts is the user's setting and the copy inherits it: Graft warns and names `mountvol /E`, and changes nothing. Job E37. |
 | D-59 | Graft asks Windows not to sleep while `run`, `resume` or `verify` is working. The display may still turn off. Jobs W27 and E39. |
+| D-60 | A destination in a storage pool or dynamic set is refused (R09), and so is a destination whose serial another disk also reports (R18): neither can be erased safely on a typed serial. |
+| D-61 | A disk that answers `not ready` or `no media` when it is identified, such as an empty card-reader slot, is left out of the disk list instead of stopping the run. It can never be picked, so it can never be written. |
 
 ## 5. Ownership
 
