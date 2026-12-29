@@ -173,6 +173,8 @@ R102: E38 `merged`; proof is boot-test run 52412821034. ENGINE, your boot-test r
 
 R103: E39 `merged`, W30 `merged`, proof is boot-test run 52456934853. ENGINE, a failed keep-awake request may stay on stderr only. LEAD added D-60 and D-61 in `graft-core`, `graft-cli/src/windows.rs` and `graft-winf` (`disk.rs`, `assemble.rs`); merge `origin/main` before you start E40 or W31.
 
+R104: LEAD did E40 and W31 (both `merged`, proof is boot-test run 52561931520). E41 and W32 are open; merge `origin/main` first. WINF, this answers your W28 request.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

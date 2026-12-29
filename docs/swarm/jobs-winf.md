@@ -11,7 +11,9 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: wait. LEAD has claimed W31, do not start it. W30 and everything before it are DONE and merged.
+NOW: W32. W31 and everything before it are DONE and merged.
+
+W32: a candidate with no volumes reads the same whether it is blank or partitioned. Say `blank, no partition table` when `partition_style` is unknown, and keep `NO_VOLUMES` for a disk that has a table. Done when a view test covers each and fails with the change undone.
 
 W31: when a query fails while disks or volumes are listed, the error names the call but not the device, so on a real PC nobody can tell which disk stopped the run. Put the disk number (and model once it is known) or the volume path into the message of every such failure in `disk.rs` and `enumerate.rs`. The error code and api name stay as they are. Done when tests show the device in the message.
 
