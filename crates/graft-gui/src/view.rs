@@ -2,7 +2,7 @@ use eframe::egui::{self, Color32, RichText, TextEdit, Ui};
 use graft_core::policy::Severity;
 use std::time::Duration;
 
-use crate::state::{App, Screen};
+use crate::state::{App, Screen, STEPS};
 
 pub const SIMULATION_BANNER: &str =
     "SIMULATION: practice disks only. No real disk is read or changed.";
@@ -190,9 +190,15 @@ fn progress(ui: &mut Ui, app: &App) {
     ui.heading("Copying and verifying");
     ui.horizontal(|ui| {
         ui.spinner();
-        ui.label(app.activity());
+        ui.label(format!(
+            "Step {} of {STEPS}: {}",
+            app.step(),
+            app.activity()
+        ));
     });
-    ui.add(egui::ProgressBar::new(app.fraction()).show_percentage());
+    if let Some(bar) = app.bar() {
+        ui.add(egui::ProgressBar::new(bar).show_percentage());
+    }
     if let Some(progress) = app.progress() {
         ui.label(format!(
             "Copied {} of {} MB, checked {} MB",
