@@ -4,7 +4,7 @@ use std::path::Path;
 use graft_cli::{
     automount_notice, check, run_seed, seed_from, source_report, Options, Stop, Transferred,
 };
-use graft_core::facts::{DiskFacts, SourceFacts, VolumeFacts};
+use graft_core::facts::{DiskFacts, PartitionStyle, SourceFacts, VolumeFacts};
 use graft_engine::evidence::Evidence;
 use graft_engine::runner::{write_full_environment, RunReport};
 
@@ -93,11 +93,16 @@ pub fn listing(source: &SourceFacts, disks: &[DiskFacts]) -> Listing {
 }
 
 const NO_VOLUMES: &str = "no volumes Windows can see; it may still hold data";
+const NO_TABLE: &str = "blank, no partition table";
 
 fn contents(disk: &DiskFacts) -> Vec<String> {
     let mut volumes: Vec<&VolumeFacts> = disk.volumes.iter().collect();
     if volumes.is_empty() {
-        return vec![NO_VOLUMES.to_string()];
+        let line = match disk.partition_style {
+            PartitionStyle::Unknown => NO_TABLE,
+            PartitionStyle::Gpt | PartitionStyle::Mbr => NO_VOLUMES,
+        };
+        return vec![line.to_string()];
     }
     volumes.sort_by_key(|volume| volume.offset_bytes);
     volumes.into_iter().map(volume_line).collect()
