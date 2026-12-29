@@ -453,5 +453,4 @@ READY: engine/e39-keep-awake
 
 NOTE: lead: source refusals outside that list (R07, R08 and the like) do not change the line, a disk can read `can be a destination` while `run` still refuses the source. A dynamic source shows R09 on every disk, as `run` would
 
-DONE: E40
-READY: engine/e40-probe-disks
+SUPERSEDED: do not merge engine/e40-probe-disks. LEAD claimed E40 (b8d99a7) and merged its own version (59505f4) while this one was being written
