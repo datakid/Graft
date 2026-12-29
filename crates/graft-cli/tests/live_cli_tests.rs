@@ -523,3 +523,40 @@ fn w_cli_03_a_destination_reattached_with_automounting_on_resumes_to_pass() {
         "the copied payload differs"
     );
 }
+
+fn verdict_of(report: &str, index: u32) -> String {
+    let heading = format!("  disk {index} ·");
+    report
+        .lines()
+        .skip_while(|line| !line.starts_with(&heading))
+        .skip(1)
+        .take_while(|line| line.starts_with("    "))
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+#[test]
+fn w_cli_04_probe_says_which_disks_can_be_a_destination() {
+    let _serial = serialised();
+    let machines = Machines::create();
+    let system = enumerate_disk_facts()
+        .expect("disk facts")
+        .into_iter()
+        .find(|disk| disk.system_flag)
+        .expect("the system disk");
+
+    let source = machines.source.index.to_string();
+    let (code, text) = machines.graft(&machines.evidence, &["probe", "--source", &source]);
+
+    assert_eq!(code, EXIT_PASS, "{text}");
+    let (_, others) = text.split_once("\nother disks\n").expect("other disks");
+    assert_eq!(
+        verdict_of(others, machines.destination.index),
+        "can be a destination",
+        "{text}"
+    );
+    assert!(others.contains(&machines.serial()), "{text}");
+    assert!(verdict_of(others, system.index).contains("R04 "), "{text}");
+    assert_eq!(verdict_of(others, machines.source.index), "", "{text}");
+}
