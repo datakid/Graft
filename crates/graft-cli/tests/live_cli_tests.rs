@@ -553,7 +553,7 @@ fn w_cli_04_probe_says_which_disks_can_be_a_destination() {
     let (_, others) = text.split_once("\nother disks\n").expect("other disks");
     assert_eq!(
         verdict_of(others, machines.destination.index),
-        "blank, no partition table; can be a destination",
+        "no volumes Windows can see; it may still hold data; can be a destination",
         "{text}"
     );
     assert!(others.contains(&machines.serial()), "{text}");
