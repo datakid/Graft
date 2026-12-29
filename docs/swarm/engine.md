@@ -433,3 +433,13 @@ REQUEST: lead: boot-test failed with `phase install did not finish in 100 minute
 
 DONE: E38
 READY: engine/e38-live-resume
+
+## E39: the machine is kept awake
+
+- D-59: `run_on_this_machine`, `resume_on_this_machine` and `verify` hold `graft_winf::KeepAwake` from entry to return, so the command line and the window both do. A failed request is one warning on stderr, never a stop
+- `u_cli_the_machine_*` take the guard around a mock run that passes, fails and is cancelled; they fail if it is dropped early or never released. The three calls in windows.rs are cfg(windows) and no test sees them
+
+NOTE: lead: in the window a failed request cannot be seen, it goes to stderr only and not to log.txt; say if it should, as D-58 does
+
+DONE: E39
+READY: engine/e39-keep-awake

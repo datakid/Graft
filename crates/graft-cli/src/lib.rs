@@ -1132,6 +1132,23 @@ impl<D: BlockDevice> BlockDevice for Named<D> {
     }
 }
 
+pub fn while_awake<G, E: std::fmt::Display, T>(
+    request: impl FnOnce() -> Result<G, E>,
+    warn: impl FnOnce(&str),
+    work: impl FnOnce() -> T,
+) -> T {
+    let _awake = match request() {
+        Ok(guard) => Some(guard),
+        Err(error) => {
+            warn(&format!(
+                "warning: Windows may go to sleep while Graft works: {error}"
+            ));
+            None
+        }
+    };
+    work()
+}
+
 pub struct UnlockedForBoot<'a, L, B: BootWriter> {
     locks: &'a mut Option<L>,
     boot: B,
