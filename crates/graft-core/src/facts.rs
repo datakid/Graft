@@ -62,6 +62,9 @@ impl PartitionKind {
     }
 }
 
+pub const BLANK_DISK: &str = "blank, no partition table";
+pub const NO_VOLUMES: &str = "no volumes Windows can see; it may still hold data";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeFacts {
     pub guid_path: String,
@@ -74,6 +77,30 @@ pub struct VolumeFacts {
     pub disk_index: u32,
     pub offset_bytes: u64,
     pub len_bytes: u64,
+}
+
+impl VolumeFacts {
+    pub fn describe(&self) -> String {
+        let letter = self
+            .mount_point
+            .as_deref()
+            .map_or("no letter", |path| path.trim_end_matches('\\'));
+        let label = if self.label.is_empty() {
+            "no label"
+        } else {
+            &self.label
+        };
+        let file_system = if self.fs.is_empty() {
+            "unknown file system"
+        } else {
+            &self.fs
+        };
+        let size = match self.len_bytes {
+            bytes if bytes >= 1_000_000_000 => format!("{} GB", bytes / 1_000_000_000),
+            bytes => format!("{} MB", bytes / 1_000_000),
+        };
+        format!("{letter} · {label} · {file_system} · {size}")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +145,19 @@ impl DiskFacts {
 
     pub fn any_encrypted(&self) -> bool {
         self.volumes.iter().any(|volume| volume.encrypted)
+    }
+
+    pub fn content_lines(&self) -> Vec<String> {
+        let mut volumes: Vec<&VolumeFacts> = self.volumes.iter().collect();
+        if volumes.is_empty() {
+            let line = match self.partition_style {
+                PartitionStyle::Unknown => BLANK_DISK,
+                PartitionStyle::Gpt | PartitionStyle::Mbr => NO_VOLUMES,
+            };
+            return vec![line.to_string()];
+        }
+        volumes.sort_by_key(|volume| volume.offset_bytes);
+        volumes.into_iter().map(VolumeFacts::describe).collect()
     }
 
     pub fn describe(&self) -> String {
