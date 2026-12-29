@@ -4,11 +4,16 @@
 mod boot_support;
 
 use boot_support::{serialised, system32, system_root, try_tool};
+use graft_cli::windows::run_on_this_machine;
+use graft_cli::{end_run, EXIT_ABORTED, EXIT_PASS, EXIT_REFUSED};
 use graft_core::facts::{DiskFacts, PartitionKind};
 use graft_core::layout::LayoutPlan;
-use graft_winf::{enumerate_disk_facts, enumerate_disk_identities};
+use graft_engine::{CancelToken, Progress};
+use graft_winf::{auto_mount_enabled, enumerate_disk_facts, enumerate_disk_identities};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const DISK_BYTES: u64 = 1024 * 1024 * 1024;
 const PAYLOAD: &str = r"Windows\graft-payload.bin";
@@ -79,6 +84,33 @@ impl Vhd {
             .into_iter()
             .find(|disk| disk.index == self.index)
             .expect("the test disk")
+    }
+
+    fn reattach(&self) {
+        let file = self.path.display();
+        diskpart(
+            &format!("select vdisk file=\"{file}\"\ndetach vdisk\nexit\n"),
+            &format!("{}_off", self.name),
+        );
+        let without = disk_indexes();
+        diskpart(
+            &format!("select vdisk file=\"{file}\"\nattach vdisk\nexit\n"),
+            &format!("{}_on", self.name),
+        );
+        let added: Vec<u32> = disk_indexes()
+            .into_iter()
+            .filter(|index| !without.contains(index))
+            .collect();
+        assert_eq!(added, vec![self.index], "the disk came back elsewhere");
+    }
+
+    fn mount_points(&self) -> Vec<String> {
+        std::thread::sleep(Duration::from_secs(15));
+        self.facts()
+            .volumes
+            .into_iter()
+            .filter_map(|volume| volume.mount_point)
+            .collect()
     }
 }
 
@@ -230,6 +262,99 @@ impl Machines {
         self.graft(directory, &arguments)
     }
 
+    fn stop_during_transfer(&self, past: u64) -> PathBuf {
+        let source = self.source.index.to_string();
+        let destination = self.destination.index.to_string();
+        let serial = self.serial();
+        let erase = format!("ERASE {serial}");
+        let evidence = self.evidence.display().to_string();
+        let options = graft_cli::parse(
+            &[
+                "run",
+                "--source",
+                &source,
+                "--destination",
+                &destination,
+                "--confirm-serial",
+                &serial,
+                "--confirm-destroy",
+                &erase,
+                "--evidence",
+                &evidence,
+                "--accept-warnings",
+                &serial,
+            ]
+            .map(str::to_string),
+        )
+        .unwrap_or_else(|_| panic!("the run arguments do not parse"));
+        std::env::set_var("GRAFT_LIVE_SOURCE_DISK", &source);
+        std::env::set_var("GRAFT_LIVE_SOURCE_ROOT", format!(r"{}:\", self.letter));
+        std::env::set_var("GRAFT_LIVE_VHD_DISK", &destination);
+        std::env::set_var("GRAFT_LIVE_VHD_BYTES", self.bytes.to_string());
+
+        let cancel = CancelToken::new();
+        let progress = Progress::default();
+        let finished = AtomicBool::new(false);
+        let run = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !finished.load(Ordering::SeqCst) {
+                    if progress.read().written_bytes > past {
+                        cancel.cancel();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let run = run_on_this_machine(&options, &cancel, &progress);
+            finished.store(true, Ordering::SeqCst);
+            run
+        })
+        .unwrap_or_else(|stop| panic!("{}", stop.message));
+
+        let reached = progress.read();
+        let journal = run.done.store.path("journal.tsv");
+        let code = end_run(
+            run.done.outcome,
+            Some(&run.done.store),
+            &run.source.disk,
+            &run.destination,
+            run.source.windows_build,
+        );
+        drop(run.done.lock);
+        assert_eq!(code, EXIT_ABORTED);
+        assert!(
+            reached.written_bytes > past && reached.written_bytes < reached.total_bytes,
+            "the run was not stopped during the copy: {reached:?}"
+        );
+        journal
+    }
+
+    fn resume(&self, journal: &Path) -> (i32, String) {
+        let journal = journal.display().to_string();
+        let source = self.source.index.to_string();
+        let destination = self.destination.index.to_string();
+        let serial = self.serial();
+        let erase = format!("ERASE {serial}");
+        self.graft(
+            &self.evidence,
+            &[
+                "resume",
+                "--journal",
+                &journal,
+                "--source",
+                &source,
+                "--destination",
+                &destination,
+                "--confirm-serial",
+                &serial,
+                "--confirm-destroy",
+                &erase,
+                "--accept-warnings",
+                &serial,
+            ],
+        )
+    }
+
     fn run_directories(&self) -> Vec<PathBuf> {
         std::fs::read_dir(&self.evidence)
             .expect("evidence directory")
@@ -323,6 +448,78 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),
+        "the copied payload differs"
+    );
+}
+
+struct AutomountOn {
+    was_on: bool,
+}
+
+impl AutomountOn {
+    fn new() -> AutomountOn {
+        let was_on = auto_mount_enabled().expect("query automounting");
+        mountvol(&["/E"]);
+        AutomountOn { was_on }
+    }
+}
+
+impl Drop for AutomountOn {
+    fn drop(&mut self) {
+        if !self.was_on {
+            let _ = try_tool(&system32("mountvol.exe"), &["/N"]);
+        }
+    }
+}
+
+fn mountvol(arguments: &[&str]) {
+    try_tool(&system32("mountvol.exe"), arguments).unwrap_or_else(|text| panic!("{text}"));
+}
+
+#[test]
+fn w_cli_02_a_run_stopped_during_transfer_resumes_to_pass() {
+    let _serial = serialised();
+    let machines = Machines::create();
+
+    let journal = machines.stop_during_transfer(0);
+    let (code, text) = machines.resume(&journal);
+    assert_eq!(code, EXIT_PASS, "{text}");
+    assert!(
+        text.contains("resuming a run interrupted in Copy"),
+        "{text}"
+    );
+
+    let run = journal.parent().expect("the run directory");
+    assert!(
+        payload_on_destination(&machines.destination, run) == payload(),
+        "the copied payload differs"
+    );
+}
+
+#[test]
+fn w_cli_03_a_destination_reattached_with_automounting_on_resumes_to_pass() {
+    let _serial = serialised();
+    let machines = Machines::create();
+
+    let journal = machines.stop_during_transfer(DISK_BYTES / 2);
+    let _automount = AutomountOn::new();
+    machines.destination.reattach();
+    let mounted = machines.destination.mount_points();
+    println!("after the reattach the destination is mounted at {mounted:?}");
+
+    let (mut code, mut text) = machines.resume(&journal);
+    if !mounted.is_empty() {
+        assert_eq!(code, EXIT_REFUSED, "{text}");
+        for mount_point in &mounted {
+            mountvol(&[mount_point, "/D"]);
+        }
+        (code, text) = machines.resume(&journal);
+    }
+    assert_eq!(code, EXIT_PASS, "{text}");
+
+    let run = journal.parent().expect("the run directory");
+    assert!(
+        payload_on_destination(&machines.destination, run) == payload(),
         "the copied payload differs"
     );
 }
