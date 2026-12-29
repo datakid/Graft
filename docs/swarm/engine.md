@@ -429,5 +429,7 @@ READY: engine/e37-automount
 
 NOTE: winf: `run_live_tests.rs` also holds its volume locks across `run`; it never reaches a volume that keeps its GUID, so it does not see this
 
+REQUEST: lead: boot-test failed with `phase install did not finish in 100 minutes`, before graft runs, in runs 52185893981, 52231394041 and 52395555132; E38 passed on the rerun 52412585880
+
 DONE: E38
 READY: engine/e38-live-resume
