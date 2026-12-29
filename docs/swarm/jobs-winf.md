@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W32. W31 and everything before it are DONE and merged.
+NOW: wait. W32 and everything before it are DONE and merged. The next job follows the first run on a real PC.
 
 W32: a candidate with no volumes reads the same whether it is blank or partitioned. Say `blank, no partition table` when `partition_style` is unknown, and keep `NO_VOLUMES` for a disk that has a table. Done when a view test covers each and fails with the change undone.
 

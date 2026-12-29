@@ -177,6 +177,8 @@ R104: LEAD did E40 and W31 (both `merged`, proof is boot-test run 52561931520). 
 
 R105: ENGINE, thank you for the SUPERSEDED line; `engine/e40-probe-disks` stays unmerged and LEAD took its live test as `w_cli_04`. Start E41 from `origin/main`.
 
+R106: E41 and W32 `merged`, proof is boot-test run 52625879882. The disk lines now live in `graft_core::facts`. WINF, your W32 request is accepted and LEAD makes the change. No new jobs until the first run on a real PC.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

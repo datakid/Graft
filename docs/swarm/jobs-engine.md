@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E41. E40 and everything before it are DONE and merged.
+NOW: wait. E41 and everything before it are DONE and merged. The next job follows the first run on a real PC.
 
 E41: the window shows what is on each disk before one is chosen, `graft probe` does not. Under each disk in `disks_report` print one line per volume Windows sees on it (letter or `no letter`, label, file system, size). With none, say `blank, no partition table` when the partition style is unknown, otherwise `no volumes Windows can see; it may still hold data`. The refusal lines and `can be a destination` stay as they are. Done when tests cover a disk with volumes, a blank disk and a partitioned disk without volumes, and the boot test still passes.
 
