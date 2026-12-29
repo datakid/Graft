@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, Shape};
 use graft_cli::{demo_destination, demo_source, Stop};
-use graft_core::facts::{DiskFacts, VolumeFacts};
+use graft_core::facts::{DiskFacts, PartitionStyle, VolumeFacts};
 use graft_core::journal::{Journal, Phase};
 use graft_core::layout::build_plan;
 use graft_core::verdict::{Mismatch, RunOutcome, Verdict};
@@ -432,8 +432,16 @@ fn volume(mount_point: Option<&str>, label: &str, fs: &str, offset: u64, len: u6
 }
 
 fn destination_screen(volumes: Vec<VolumeFacts>) -> Vec<(String, Color32)> {
+    destination_screen_of(PartitionStyle::Gpt, volumes)
+}
+
+fn destination_screen_of(
+    style: PartitionStyle,
+    volumes: Vec<VolumeFacts>,
+) -> Vec<(String, Color32)> {
     let ctx = context();
     let mut disk = demo_destination();
+    disk.partition_style = style;
     disk.volumes = volumes;
     let mut shell = Shell::new(Arc::new(Disks(vec![disk])));
     forward(&mut shell, &ctx);
@@ -463,6 +471,25 @@ fn w28_an_empty_candidate_says_it_has_no_volumes() {
         contains(&texts, "no volumes Windows can see; it may still hold data"),
         "{texts:?}"
     );
+}
+
+#[test]
+fn w32_a_candidate_without_a_partition_table_says_it_is_blank() {
+    let texts = destination_screen_of(PartitionStyle::Unknown, Vec::new());
+    assert!(contains(&texts, "blank, no partition table"), "{texts:?}");
+    assert!(!contains(&texts, "no volumes Windows can see"), "{texts:?}");
+}
+
+#[test]
+fn w32_a_candidate_with_a_table_and_no_volumes_is_not_called_blank() {
+    for style in [PartitionStyle::Gpt, PartitionStyle::Mbr] {
+        let texts = destination_screen_of(style, Vec::new());
+        assert!(
+            contains(&texts, "no volumes Windows can see; it may still hold data"),
+            "{texts:?}"
+        );
+        assert!(!contains(&texts, "blank, no partition table"), "{texts:?}");
+    }
 }
 
 fn running() -> (Shell, egui::Context) {
