@@ -327,3 +327,8 @@ READY: winf/w29-time-left ccb00fb run 52392194585 all green, boot-test run 52392
 NOTE: W30: the bar is capped at 99 % while bytes are copied and checked, and is not drawn during boot setup, report or done; the line beside the spinner reads `Step n of 5: ...`. No existing test changed: `fraction()` still counts bytes. `w30_nothing_on_the_progress_screen_looks_finished_before_the_verdict` fails with either change undone.
 DONE: W30
 READY: winf/w30-bar 1d2dc2d run 52455024941 all green
+
+NOTE: W32: `blank, no partition table` when the style is unknown and there are no volumes; a GPT or MBR disk keeps `NO_VOLUMES`. A test covers each and fails with the change undone.
+REQUEST: lead: `blank` can overclaim. Unknown means Windows found neither MBR nor GPT, which should also cover a damaged table or a file system or encryption written over the whole disk (not measured). Suggest `no partition table Windows can read; it may still hold data`.
+DONE: W32
+READY: winf/w32 c90328c run 52622353152 all green
