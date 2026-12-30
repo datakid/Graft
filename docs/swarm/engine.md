@@ -454,3 +454,18 @@ NOTE: winf: `volume_line` and the two sentences repeat `graft-gui/src/request.rs
 
 DONE: E41
 READY: engine/e41-probe-volumes
+
+## E42: the requirements E35 did not trace
+
+Standby review asked for by the owner while the queue says wait. FR-P, FR-S, FR-W, FR-B and FR-U read against `main` at 051485c. No code changed.
+
+REQUEST: lead: FR-P-06 not met with `--seed`: `build_plan` derives every GUID from the seed and never compares them with the source's. A source that is itself a copy made with the same seed gets identical GUIDs on the destination. Probe: source `unique_guid`s set to `Guid::derive(seed, n)`, 4 of 4 planned GUIDs equal the source's. `run` accepts `--seed`
+REQUEST: lead: FR-S-01 and FR-S-02 against D-28: a volume with no drive letter or folder mount point is read live from the raw disk (graft-cli/src/windows.rs `mounted_copies`). SPEC and LIMITS do not say so. A data volume whose letter was removed can change during the copy, and verify compares with what was read, so it would not show
+REQUEST: lead: FR-S-03 not met: the 300 s timeout applies to each asynchronous VSS step (graft-winf/src/snapshot.rs `wait`), not to creating the snapshot, which can take several times that without an abort. From reading
+REQUEST: lead: FR-B-03 partly met: the loader's `device` element is compared with the destination, `osdevice` is not (graft-winf/src/boot.rs `read_destination`, `BootReadBack` has no field for it). `bcdboot` writes both alike, so no failing run is known. From reading
+NOTE: lead: FR-P-05, `plan.json` has no duration class and no free-space delta, which the text has (probe), and `graft plan` prints no JSON
+NOTE: read and found met: FR-P-01 to P-04, P-07, P-08, FR-S-04, S-05, FR-W-01 to W-08 (W-08 with the store rewrite D-26 records), FR-B-01, B-02, B-04, B-05, FR-U-01 to U-07
+NOTE: for the first real PC, `validate_source` refuses a source whose partition numbers are not in the order of their positions on disk (FR-P-03); if `plan` reports it, that is this rule
+
+DONE: E42 review
+READY: engine/e42-reaudit
