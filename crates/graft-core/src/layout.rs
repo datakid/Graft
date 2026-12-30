@@ -356,7 +356,7 @@ impl LayoutPlan {
             })
             .collect();
         format!(
-            "{{\n  \"disk_guid\":\"{}\",\n  \"sector_size\":{},\n  \"destination_sectors\":{},\n  \"source_last_used_lba\":{},\n  \"first_usable_lba\":{},\n  \"last_usable_lba\":{},\n  \"required_extent_bytes\":{},\n  \"trailing_free_bytes\":{},\n  \"total_copy_bytes\":{},\n  \"partitions\":[\n{}\n  ]\n}}\n",
+            "{{\n  \"disk_guid\":\"{}\",\n  \"sector_size\":{},\n  \"destination_sectors\":{},\n  \"source_last_used_lba\":{},\n  \"first_usable_lba\":{},\n  \"last_usable_lba\":{},\n  \"required_extent_bytes\":{},\n  \"trailing_free_bytes\":{},\n  \"total_copy_bytes\":{},\n  \"duration_class\":\"{}\",\n  \"free_space_delta_bytes\":{},\n  \"partitions\":[\n{}\n  ]\n}}\n",
             self.disk_guid,
             self.sector_size,
             self.destination_sectors,
@@ -366,6 +366,8 @@ impl LayoutPlan {
             self.required_extent_bytes,
             self.trailing_free_bytes,
             self.total_copy_bytes(),
+            self.duration_class().as_str(),
+            self.free_space_delta_bytes(),
             parts.join(",\n")
         )
     }
@@ -382,6 +384,13 @@ impl LayoutPlan {
         let required_extent_bytes = reader.number(",\n  ", "required_extent_bytes")?;
         let trailing_free_bytes = reader.number(",\n  ", "trailing_free_bytes")?;
         let total_copy_bytes: u64 = reader.number(",\n  ", "total_copy_bytes")?;
+        let derived = if reader.rest.starts_with(",\n  \"duration_class\"") {
+            let class = reader.string(",\n  ", "duration_class")?;
+            let delta: u64 = reader.number(",\n  ", "free_space_delta_bytes")?;
+            Some((class, delta))
+        } else {
+            None
+        };
         reader.literal(",\n  \"partitions\":[\n", "`partitions`")?;
         let mut partitions = Vec::new();
         if !reader.rest.starts_with("\n  ]") {
@@ -406,7 +415,7 @@ impl LayoutPlan {
                 "`total_copy_bytes` does not match the partitions",
             ));
         }
-        Ok(LayoutPlan {
+        let plan = LayoutPlan {
             disk_guid,
             sector_size,
             destination_sectors,
@@ -416,7 +425,16 @@ impl LayoutPlan {
             trailing_free_bytes,
             first_usable_lba,
             last_usable_lba,
-        })
+        };
+        let disagrees = derived.is_some_and(|(class, delta)| {
+            class != plan.duration_class().as_str() || delta != plan.free_space_delta_bytes()
+        });
+        if disagrees {
+            return Err(plan_corrupt(
+                "`duration_class` or `free_space_delta_bytes` does not match the plan",
+            ));
+        }
+        Ok(plan)
     }
 
     pub fn segments_for(&self, partition: &TargetPartition, chunk_bytes: u64) -> Vec<(u64, u64)> {
@@ -637,6 +655,19 @@ pub fn validate_source(source: &SourceFacts) -> Result<(), PlanError> {
     Ok(())
 }
 
+fn guid_base(seed: &[u8; 32], source: &[SourcePartition]) -> u32 {
+    let taken: std::collections::BTreeSet<Guid> = source
+        .iter()
+        .map(|partition| partition.unique_guid)
+        .collect();
+    let block = source.len() as u32 + 1;
+    let mut base = 0;
+    while (base..base + block).any(|counter| taken.contains(&Guid::derive(seed, counter))) {
+        base += block;
+    }
+    base
+}
+
 pub fn build_plan(
     source: &SourceFacts,
     destination: &DiskFacts,
@@ -671,7 +702,8 @@ pub fn build_plan(
     }
     let alignment_sectors = ALIGNMENT_BYTES / sector_size;
     let first_usable_lba = reserved_sectors;
-    let disk_guid = Guid::derive(seed, 0);
+    let guids = guid_base(seed, &source.partitions);
+    let disk_guid = Guid::derive(seed, guids);
     let mut partitions = Vec::with_capacity(source.partitions.len());
     let mut cursor = align_up(first_usable_lba, alignment_sectors.max(1));
     let mut ordered = source.partitions.clone();
@@ -705,7 +737,7 @@ pub fn build_plan(
             source_index: partition.index,
             kind: partition.kind,
             type_guid: partition.type_guid,
-            new_unique_guid: Guid::derive(seed, sequence as u32 + 1),
+            new_unique_guid: Guid::derive(seed, guids + sequence as u32 + 1),
             source_first_lba: partition.first_lba,
             source_last_lba: partition.last_lba,
             first_lba,

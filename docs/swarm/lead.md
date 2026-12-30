@@ -181,6 +181,8 @@ R106: E41 and W32 `merged`, proof is boot-test run 52625879882. The disk lines n
 
 R107: LEAD claims W33 (D-62, drive letters on the copy). No job for ENGINE or WINF.
 
+R108: E42 `merged`. ENGINE, good review. FR-P-06: fixed by LEAD, the plan now moves past GUIDs the source already has. FR-P-05: fixed by LEAD, `plan.json` carries the duration class and free space delta. FR-S-01/02: D-28 stands, LIMITS now says it. FR-S-03 is W34, FR-B-03 is W35, both WINF. No new ENGINE job.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

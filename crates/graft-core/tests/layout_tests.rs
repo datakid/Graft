@@ -252,6 +252,19 @@ fn t_plan_05_text_and_json_agree() {
         assert!(json.contains(&format!("\"first_lba\":{}", partition.first_lba)));
     }
     assert!(json.contains(&format!("\"disk_guid\":\"{}\"", plan.disk_guid)));
+    assert!(json.contains(&format!(
+        "\"duration_class\":\"{}\"",
+        plan.duration_class().as_str()
+    )));
+    assert!(json.contains(&format!(
+        "\"free_space_delta_bytes\":{}",
+        plan.free_space_delta_bytes()
+    )));
+    assert_eq!(LayoutPlan::parse_json(&json).unwrap(), plan);
+    let from = json.find(",\n  \"duration_class\"").unwrap();
+    let to = json.find(",\n  \"partitions\"").unwrap();
+    let older = format!("{}{}", &json[..from], &json[to..]);
+    assert_eq!(LayoutPlan::parse_json(&older).unwrap(), plan);
     let text_rows = text
         .lines()
         .filter(|line| line.trim_start().starts_with(char::is_numeric))
@@ -287,6 +300,23 @@ fn t_plan_06_new_uuids_are_unique() {
     }
     assert!(!plan.disk_guid.is_zero());
     assert_ne!(plan.disk_guid, Guid::ZERO);
+}
+
+#[test]
+fn t_plan_06_a_copy_made_with_the_same_seed_is_not_given_its_own_guids() {
+    let mut source = win11_source();
+    for (position, partition) in source.partitions.iter_mut().enumerate() {
+        partition.unique_guid = Guid::derive(&SEED, position as u32 + 1);
+    }
+    let plan = build_plan(&source, &disk(1, 1000, 512), &SEED).unwrap();
+    let source_disk = Guid::derive(&SEED, 0);
+    assert_ne!(plan.disk_guid, source_disk);
+    for partition in &plan.partitions {
+        assert!(source
+            .partitions
+            .iter()
+            .all(|origin| origin.unique_guid != partition.new_unique_guid));
+    }
 }
 
 #[test]
@@ -1470,7 +1500,7 @@ fn assert_every_json_value_is_in_the_text() {
     let (head, tail) = json.split_once("\"partitions\"").unwrap();
     let head_text = text.split("  idx  ").next().unwrap();
     let pairs = json_pairs(head);
-    assert_eq!(pairs.len(), 9);
+    assert_eq!(pairs.len(), 11);
     for (key, value) in pairs {
         assert!(head_text.contains(value), "{key} {value}");
     }
