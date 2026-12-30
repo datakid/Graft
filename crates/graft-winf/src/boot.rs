@@ -7,6 +7,7 @@ use crate::disk::{read_gpt_ids, update_disk_properties};
 use crate::enumerate::{device_name, system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
 use crate::mount::{mount, waited_for_root, DriveRoot};
+use crate::mounted_devices::{partition_moves, rename_mounted_devices};
 use crate::parse::gpt_partition_id_at;
 use crate::random::os_random;
 use crate::source_bcd::SourceStore;
@@ -329,6 +330,28 @@ impl WinBootWriter {
         overwrite(&path, moved.as_bytes()).map_err(failed)
     }
 
+    fn keep_drive_letters(&self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let Destination::Disk {
+            mounted: Some(mounted),
+            ..
+        } = &self.destination
+        else {
+            return Ok(());
+        };
+        let failed = |message: String| BootError::Install(format!("drive letters: {message}"));
+        let directory = system_directory().map_err(|error| failed(error.to_string()))?;
+        let running = directory.chars().next().unwrap_or_default();
+        let volumes = volumes_of_letter(running).map_err(|error| failed(error.to_string()))?;
+        let (source_disk, _) =
+            locate_letter(running, &volumes).map_err(|error| failed(error.to_string()))?;
+        let (_, layout) = read_gpt_ids(source_disk).map_err(|error| failed(error.to_string()))?;
+        let moves =
+            partition_moves(plan, |offset| gpt_partition_id_at(&layout, offset)).map_err(failed)?;
+        rename_mounted_devices(mounted.windows.root(), &moves)
+            .map_err(|error| failed(error.to_string()))?;
+        Ok(())
+    }
+
     fn repair_fallback_loader(&self) -> Result<(), BootError> {
         let manager_path = self.esp_file(BOOT_MANAGER).map_err(BootError::Install)?;
         let fallback_path = self.esp_file(FALLBACK_LOADER).map_err(BootError::Install)?;
@@ -454,7 +477,8 @@ impl BootWriter for WinBootWriter {
             .mount_destination(plan)
             .and_then(|()| self.discard_copied_store())
             .and_then(|()| self.run_bcdboot())
-            .and_then(|()| self.register_recovery(plan));
+            .and_then(|()| self.register_recovery(plan))
+            .and_then(|()| self.keep_drive_letters(plan));
         match outcome {
             Ok(()) => self.source_before = Some(before),
             Err(_) => self.unmount(),

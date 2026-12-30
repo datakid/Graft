@@ -22,6 +22,7 @@ pub mod interrupt;
 pub mod liveness;
 #[cfg(windows)]
 mod mount;
+pub mod mounted_devices;
 pub mod parse;
 #[cfg(windows)]
 mod power;

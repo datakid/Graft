@@ -92,6 +92,7 @@ matter that GRAFT does not influence and does not address.
   interruption in those phases requires a full re-run.
 - Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.
 - The recovery environment is registered for the copy only when the source has it enabled.
+- Partitions that were copied keep their drive letters on the copy. A drive that stays in the PC and is not copied keeps its own.
 - Run evidence needs a third local drive. A network share is not accepted.
 - After a reboot or a reconnect, Windows may give a half-copied destination volume a drive letter, and `resume` then refuses. Remove that letter (Disk Management, or `mountvol E:\ /D`) and run the same `resume` again.
 - A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
@@ -102,7 +103,7 @@ The boot step gives the destination ESP and Windows volume temporary drive lette
 ## 11. Things GRAFT will never do
 
 - Write to the source disk.
-- Modify the migrated Windows installation.
+- Change the migrated Windows installation beyond what it needs to start and to keep its drive letters: its boot store, its `ReAgent.xml` and its `MountedDevices` drive letter table.
 - Contact a network.
 - Collect telemetry.
 - Install a service, driver or scheduled task.
