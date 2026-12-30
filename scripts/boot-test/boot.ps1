@@ -8,6 +8,27 @@ foreach ($line in Get-Content C:\graft-test\payload.sha256) {
     if ((Get-FileHash $path -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash -eq $hash) { $good++ } else { $bad++ }
 }
 Say "PAYLOAD good=$good bad=$bad"
+$layout = @(Get-Layout $disk.Number)
+$layout | ForEach-Object { Say "COPYLAYOUT $_" }
+$wanted = @(Get-Content C:\graft-test\layout.txt)
+Say "LAYOUT partitions=$($wanted.Count) same=$([int](($layout -join '|') -eq ($wanted -join '|')))"
+$letter = "$((Get-Volume | Where-Object { $_.FileSystemLabel -eq "GRAFTDATA" } | Select-Object -First 1).DriveLetter)"
+$good = 0
+$bad = 0
+foreach ($line in Get-Content C:\graft-test\data.sha256) {
+    $hash, $path = $line -split " ", 2
+    if ($letter -and (Get-FileHash "$($letter):\$path" -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash -eq $hash) { $good++ } else { $bad++ }
+}
+Say "DATA good=$good bad=$bad"
+Say "DATALETTER $letter"
+$good = 0
+$bad = 0
+foreach ($line in Get-Content C:\graft-test\vendor.sha256) {
+    $hash, $label = $line -split " ", 2
+    $found = Get-VendorHash $label
+    if ($found -eq $hash) { $good++ } else { $bad++; Say "VENDORBAD $label $found" }
+}
+Say "VENDOR good=$good bad=$bad"
 try { Say "SECUREBOOT $(Confirm-SecureBootUEFI)" } catch { Say "SECUREBOOT unknown $_" }
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "WINRE $_" } }
 bcdedit.exe /enum "{current}" 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "BCD $_" } }

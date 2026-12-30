@@ -79,6 +79,37 @@ $left = @(Get-Partition -DiskNumber $number | Where-Object { $_.Type -eq "Basic"
 $lettered = @($left | Where-Object { [int]$_.DriveLetter -ne 0 })
 Say "USEDDISK partitions=$($left.Count) letters=$($lettered.Count)"
 
+$data = New-Partition -DiskNumber $system.DiskNumber -Size 800MB -DriveLetter R
+$null = $data | Format-Volume -FileSystem NTFS -NewFileSystemLabel "GRAFTDATA" -Confirm:$false
+New-Item -ItemType Directory -Force -Path R:\data | Out-Null
+$lines = foreach ($index in 1..8) {
+    $bytes = New-Object byte[] (($index * 1048576) + $index)
+    $random.NextBytes($bytes)
+    [System.IO.File]::WriteAllBytes("R:\data\file$index.bin", $bytes)
+    "$((Get-FileHash "R:\data\file$index.bin" -Algorithm SHA256).Hash) data\file$index.bin"
+}
+Set-Content -Path C:\graft-test\data.sha256 -Value $lines
+
+$vendors = @(
+    @{ Label = "OEMTOOLS"; FileSystem = "FAT32"; Size = 300MB; Type = "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}" },
+    @{ Label = "OEMRESTORE"; FileSystem = "NTFS"; Size = 500MB; Type = "{de94bba4-06d1-4d40-a16a-bfd50179d6ac}" }
+)
+$lines = foreach ($vendor in $vendors) {
+    $part = New-Partition -DiskNumber $system.DiskNumber -Size $vendor.Size -AssignDriveLetter
+    $letter = "$($part.DriveLetter)"
+    $null = $part | Format-Volume -FileSystem $vendor.FileSystem -NewFileSystemLabel $vendor.Label -Confirm:$false
+    $bytes = New-Object byte[] 3145729
+    $random.NextBytes($bytes)
+    [System.IO.File]::WriteAllBytes("$($letter):\vendor.bin", $bytes)
+    "$((Get-FileHash "$($letter):\vendor.bin" -Algorithm SHA256).Hash) $($vendor.Label)"
+    Remove-PartitionAccessPath -DiskNumber $system.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
+    Set-Partition -DiskNumber $system.DiskNumber -PartitionNumber $part.PartitionNumber -GptType $vendor.Type -IsHidden $true -NoDefaultDriveLetter $true
+}
+Set-Content -Path C:\graft-test\vendor.sha256 -Value $lines
+$layout = @(Get-Layout $system.DiskNumber)
+Set-Content -Path C:\graft-test\layout.txt -Value $layout
+$layout | ForEach-Object { Say "SOURCELAYOUT $_" }
+
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
 $run = @(Graft "run" @("run", "--destination", $number, "--confirm-serial", $serial, "--confirm-destroy", "ERASE $serial", "--accept-warnings", $serial, "--evidence", "$($Letter):\evidence"))[-1]
