@@ -55,6 +55,7 @@ W31: when a query fails while disks or volumes are listed, the error names the c
 | W28 | Choosing the destination is the one step where a mistake destroys data. In `graft-gui`, show under each candidate disk what is on it now: every volume with drive letter, label, file system and size, or `no volumes`. Plain lines, taken from the `DiskFacts` already listed; no new device call, nothing preselected. | tests for a disk with two volumes, one without a letter, and an empty disk, each failing without the change |
 | W29 | The progress screen shows bytes but no time. Add elapsed time and an estimate of the time left for the phase that is running, from the bytes done in it. No estimate before there is enough to base one on, and never a finished-looking state before the verdict (FR-U-06). | tests with a driven clock, not the real one |
 | W30 | Your W29 note: the progress bar reads 100 % during boot setup and report, before the verdict. It must not look finished before the verdict is on screen (FR-U-06), and it should say which step is running. | a test that fails without it |
+| W33 | Claimed by LEAD. D-62: the copy keeps the source's drive letters. The boot step rewrites the copy's `MountedDevices` values from each copied partition's old GUID to its new one. | the boot test shows the data volume under its old letter; a live test on a saved hive |
 
 ## STANDBY
 

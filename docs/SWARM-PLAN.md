@@ -142,6 +142,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-59 | Graft asks Windows not to sleep while `run`, `resume` or `verify` is working. The display may still turn off. Jobs W27 and E39. |
 | D-60 | A destination in a storage pool or dynamic set is refused (R09), and so is a destination whose serial another disk also reports (R18): neither can be erased safely on a typed serial. |
 | D-61 | A disk that answers `not ready` or `no media` when it is identified, such as an empty card-reader slot, is left out of the disk list instead of stopping the run. It can never be picked, so it can never be written. |
+| D-62 | The copy keeps the source's drive letters. New partition GUIDs (FR-P-06) stay, and the boot step rewrites the values of `MountedDevices` in the copy's `SYSTEM` hive that name a copied partition. Without this the VM test's data volume came up as D: where the source had R: (boot-test run 52840437273). LIMITS section 11 names the three things the boot step changes in the copy. |
 
 ## 5. Ownership
 
