@@ -231,6 +231,7 @@ def main():
         require("GRAFT-USEDDISK partitions=1 letters=0" in migrate, "the destination did not start out as a used disk")
         require("GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1" in migrate, "an unlocked BitLocker volume was not refused")
         require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")
+        require("GRAFT-MIGRATED run=2 " not in migrate, "Graft refused to run, so there is no copy to boot")
         passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
 
         boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)

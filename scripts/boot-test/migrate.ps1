@@ -96,13 +96,13 @@ $vendors = @(
 )
 $lines = foreach ($vendor in $vendors) {
     $part = New-Partition -DiskNumber $system.DiskNumber -Size $vendor.Size -AssignDriveLetter
-    $letter = "$($part.DriveLetter)"
+    $temporary = "$($part.DriveLetter)"
     $null = $part | Format-Volume -FileSystem $vendor.FileSystem -NewFileSystemLabel $vendor.Label -Confirm:$false
     $bytes = New-Object byte[] 3145729
     $random.NextBytes($bytes)
-    [System.IO.File]::WriteAllBytes("$($letter):\vendor.bin", $bytes)
-    "$((Get-FileHash "$($letter):\vendor.bin" -Algorithm SHA256).Hash) $($vendor.Label)"
-    Remove-PartitionAccessPath -DiskNumber $system.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
+    [System.IO.File]::WriteAllBytes("$($temporary):\vendor.bin", $bytes)
+    "$((Get-FileHash "$($temporary):\vendor.bin" -Algorithm SHA256).Hash) $($vendor.Label)"
+    Remove-PartitionAccessPath -DiskNumber $system.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($temporary):\"
     Set-Partition -DiskNumber $system.DiskNumber -PartitionNumber $part.PartitionNumber -GptType $vendor.Type -IsHidden $true -NoDefaultDriveLetter $true
 }
 Set-Content -Path C:\graft-test\vendor.sha256 -Value $lines
