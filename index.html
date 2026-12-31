@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="logo/graft-mark-small.svg">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -15,7 +16,7 @@
 
 <header class="masthead">
   <div class="mast-inner">
-    <span class="mark">GRAFT</span>
+    <img class="mark" src="logo/graft-lockup.svg" alt="GRAFT" width="73" height="24">
     <span class="mast-meta">Document GRAFT-SPEC · Rev 1.0.0-draft</span>
     <span class="mast-status" data-status-line>0 / 15 gates closed</span>
   </div>
@@ -190,7 +191,7 @@
     </header>
 
     <p class="band-intro">
-      A run advances through ten phases. The journal records an entry before and after each
+      A run advances through eleven phases, 0 to 10. The journal records an entry before and after each
       boundary and flushes it to disk, which is what makes interruption survivable instead of
       merely unlucky.
     </p>
@@ -205,7 +206,7 @@
       <li class="phase phase-ok"><span class="ph-num">6</span><span class="ph-name">Copy</span><span class="ph-write">writes payload</span><span class="ph-resume">resumable</span></li>
       <li class="phase phase-ok"><span class="ph-num">7</span><span class="ph-name">Flush</span><span class="ph-write">flushes</span><span class="ph-resume">resumable</span></li>
       <li class="phase phase-ok"><span class="ph-num">8</span><span class="ph-name">Verify</span><span class="ph-write">reads back</span><span class="ph-resume">resumable</span></li>
-      <li class="phase"><span class="ph-num">9</span><span class="ph-name">BootConfig</span><span class="ph-write">destination ESP</span><span class="ph-resume">full re-run</span></li>
+      <li class="phase"><span class="ph-num">9</span><span class="ph-name">BootConfig</span><span class="ph-write">boot setup</span><span class="ph-resume">full re-run</span></li>
       <li class="phase"><span class="ph-num">10</span><span class="ph-name">Report</span><span class="ph-write">evidence only</span><span class="ph-resume">resumable</span></li>
     </ol>
 
@@ -251,7 +252,7 @@
         <tr data-kind="R"><td class="code">R05</td><td class="kind kind-r">Refusal</td><td>Destination capacity below the source used extent</td><td>Use a disk at least as large as the source</td></tr>
         <tr data-kind="R"><td class="code">R06</td><td class="kind kind-r">Refusal</td><td>Source has no EFI System Partition</td><td>Unsupported installation</td></tr>
         <tr data-kind="R"><td class="code">R07</td><td class="kind kind-r">Refusal</td><td>Source is MBR / BIOS boot</td><td>Not supported in 1.0</td></tr>
-        <tr data-kind="R"><td class="code">R08</td><td class="kind kind-r">Refusal</td><td>Source volume is BitLocker encrypted</td><td>Suspend or decrypt, or wait for 2.0</td></tr>
+        <tr data-kind="R"><td class="code">R08</td><td class="kind kind-r">Refusal</td><td>Source volume is BitLocker encrypted</td><td>Turn it off and let decryption finish (suspending is not enough), or wait for 2.0</td></tr>
         <tr data-kind="R"><td class="code">R09</td><td class="kind kind-r">Refusal</td><td>Dynamic disk, Storage Spaces member, or LDM metadata</td><td>Unsupported installation</td></tr>
         <tr data-kind="R"><td class="code">R10</td><td class="kind kind-r">Refusal</td><td>Sector sizes differ or are unsupported</td><td>Use matching logical sector sizes</td></tr>
         <tr data-kind="R"><td class="code">R11</td><td class="kind kind-r">Refusal</td><td>Process is not elevated</td><td>Run as Administrator</td></tr>
@@ -388,7 +389,7 @@
         <h3>Never done</h3>
         <ul class="never">
           <li>Write to the source disk</li>
-          <li>Modify the migrated installation</li>
+          <li>Change the copy beyond its boot store, <code>ReAgent.xml</code> and drive letter table</li>
           <li>Contact a network</li>
           <li>Collect telemetry</li>
           <li>Install a service, driver or scheduled task</li>
@@ -418,14 +419,14 @@
         <p>
           The specification, gates, test plan and refusal register are complete. The portable Rust
           source builds and its suites run in CI against mock devices and bytes captured from
-          Windows. The Windows layer is partly written: raw disk handles, layout queries, aligned
-          I/O and volume locking, exercised on virtual disks only.
+          Windows. The Windows
+          layer is written and has run on virtual disks and in a virtual machine only.
         </p>
         <p>
-          Volume Shadow Copy capture and the boot configuration writer are written and have run on
-          scratch virtual disks only. The CLI does not call either yet. Each is an unsafe boundary
-          against a moving ABI. A defect there writes to the wrong offset on a real disk, so each
-          waits for a live test before it counts.
+          Volume Shadow Copy capture and the boot configuration writer are written, and the command
+          line and the window call both. A Windows 11 installation has been migrated in a virtual
+          machine and the copy booted with the source removed. No physical machine has booted a
+          copy.
         </p>
         <p class="state-strong">
           The product does not work yet. That is the accurate sentence.
@@ -440,8 +441,9 @@
             <tr><td>Test plan</td><td class="ok">complete</td></tr>
             <tr><td>Portable source</td><td class="warn">builds, suites run in CI</td></tr>
             <tr><td>Mock device runs</td><td class="warn">synthetic only</td></tr>
-            <tr><td>Windows device layer</td><td class="warn">partly written, VHD only</td></tr>
-            <tr><td>Snapshot and boot writer</td><td class="warn">written, scratch VHD only, not called by the CLI</td></tr>
+            <tr><td>Windows device layer</td><td class="warn">written, virtual disks only</td></tr>
+            <tr><td>Snapshot and boot writer</td><td class="warn">written, booted in a virtual machine only</td></tr>
+            <tr><td>Desktop app</td><td class="warn">written, virtual disks only</td></tr>
             <tr><td>Hardware qualification</td><td class="bad">not started</td></tr>
             <tr><td>Releases</td><td class="bad">none</td></tr>
           </tbody>
@@ -455,7 +457,7 @@
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo run -p graft-cli -- selfcheck</code></pre>
-      <p class="mono-note">The synthetic run ends INCOMPLETE. Nothing here has booted a machine.</p>
+      <p class="mono-note">The synthetic run ends INCOMPLETE. No physical machine has booted a copy.</p>
     </div>
   </section>
 

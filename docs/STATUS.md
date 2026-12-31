@@ -60,8 +60,8 @@ one.
 
 The first whole run found that the copy inherited the source boot store and held three Windows
 entries (SWARM-PLAN D-53, fixed). The second passed: the copy started with the source removed, 24 of
-24 test files matched, `chkdsk /scan` found no problems and Secure Boot was on. The Windows recovery
-environment reports `Disabled` on the copy. That is open.
+24 test files matched, `chkdsk /scan` found no problems and Secure Boot was on. A later run
+(52685097613) has the Windows recovery environment enabled on the copy.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.
