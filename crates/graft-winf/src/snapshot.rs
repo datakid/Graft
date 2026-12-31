@@ -3,7 +3,7 @@ use crate::error::WinError;
 use crate::ffi::last_error;
 use crate::vss_abi::{
     async_outcome, hresult_text, retries_writer, snapshot_volume_name, volume_device_path,
-    writer_verdict, AsyncOutcome, Hresult, IVssAsync, IVssBackupComponents, VssGuid,
+    writer_verdict, AsyncOutcome, Deadline, Hresult, IVssAsync, IVssBackupComponents, VssGuid,
     VssSnapshotProp, WriterVerdict, VSS_BT_COPY, VSS_CTX_BACKUP, VSS_OBJECT_SNAPSHOT_SET,
 };
 use graft_engine::snapshot::{SnapshotError, SnapshotProvider, SnapshotSet};
@@ -377,8 +377,7 @@ impl AsyncOperation {
         })
     }
 
-    fn wait(self, timeout: Duration) -> Result<(), SnapshotError> {
-        let started = Instant::now();
+    fn wait(self, deadline: &Deadline) -> Result<(), SnapshotError> {
         loop {
             let _ = unsafe { ((*(*self.raw).vtbl).wait)(self.raw.cast(), WAIT_SLICE_MS) };
             let mut status: Hresult = 0;
@@ -386,7 +385,7 @@ impl AsyncOperation {
             let query = unsafe {
                 ((*(*self.raw).vtbl).query_status)(self.raw.cast(), &mut status, &mut reserved)
             };
-            match async_outcome(query, status, started.elapsed() >= timeout) {
+            match async_outcome(query, status, deadline.left(Instant::now()).is_zero()) {
                 AsyncOutcome::Pending => continue,
                 AsyncOutcome::Finished => return Ok(()),
                 AsyncOutcome::Cancelled => {
@@ -405,7 +404,7 @@ impl AsyncOperation {
                 }
                 AsyncOutcome::TimedOut => {
                     let _ = unsafe { ((*(*self.raw).vtbl).cancel)(self.raw.cast()) };
-                    return Err(SnapshotError::Timeout(timeout));
+                    return Err(create_failed(deadline.overrun(self.api)));
                 }
             }
         }
@@ -437,10 +436,9 @@ impl Active {
         if !self.taken {
             return Ok(());
         }
-        let complete = self
-            .components
-            .backup_complete()
-            .and_then(|operation| operation.wait(FINISH_STEP_TIMEOUT));
+        let complete = self.components.backup_complete().and_then(|operation| {
+            operation.wait(&Deadline::new(Instant::now(), FINISH_STEP_TIMEOUT))
+        });
         let deleted = self.delete();
         complete.and(deleted)
     }
@@ -494,10 +492,10 @@ impl WinSnapshotProvider {
 
     fn check_writers(
         components: &Components,
-        timeout: Duration,
+        deadline: &Deadline,
         failure: &mut Option<Hresult>,
     ) -> Result<(), SnapshotError> {
-        components.gather_writer_status()?.wait(timeout)?;
+        components.gather_writer_status()?.wait(deadline)?;
         let outcome = (|| {
             for index in 0..components.writer_status_count()? {
                 let status = components.writer_status(index)?;
@@ -531,14 +529,14 @@ impl WinSnapshotProvider {
 
     fn build(
         &mut self,
-        timeout: Duration,
+        deadline: &Deadline,
         failure: &mut Option<Hresult>,
     ) -> Result<Vec<String>, SnapshotError> {
         let components = Components::create(&self.library)?;
         components.initialize()?;
         components.set_context()?;
         components.set_backup_state()?;
-        components.gather_writer_metadata()?.wait(timeout)?;
+        components.gather_writer_metadata()?.wait(deadline)?;
         let set_id = components.start_snapshot_set()?;
         let mut snapshot_ids = Vec::with_capacity(self.volumes.len());
         for volume in &self.volumes {
@@ -549,10 +547,10 @@ impl WinSnapshotProvider {
             set_id,
             taken: false,
         };
-        active.components.prepare_for_backup()?.wait(timeout)?;
+        active.components.prepare_for_backup()?.wait(deadline)?;
         active.taken = true;
-        active.components.do_snapshot_set()?.wait(timeout)?;
-        WinSnapshotProvider::check_writers(&active.components, timeout, failure)?;
+        active.components.do_snapshot_set()?.wait(deadline)?;
+        WinSnapshotProvider::check_writers(&active.components, deadline, failure)?;
         let mut devices = Vec::with_capacity(snapshot_ids.len());
         for snapshot_id in snapshot_ids {
             devices.push(
@@ -560,6 +558,9 @@ impl WinSnapshotProvider {
                     .components
                     .snapshot_device(&self.library, snapshot_id)?,
             );
+        }
+        if deadline.left(Instant::now()).is_zero() {
+            return Err(create_failed(deadline.overrun("GetSnapshotProperties")));
         }
         self.active = Some(active);
         Ok(devices)
@@ -586,15 +587,15 @@ impl SnapshotProvider for WinSnapshotProvider {
         if self.active.is_some() {
             return Err(create_failed("a snapshot of this provider is still held"));
         }
-        let started = Instant::now();
+        let deadline = Deadline::new(Instant::now(), timeout);
         let mut attempt = 1;
         let device_paths = loop {
             let mut failure = None;
-            match self.build(timeout, &mut failure) {
+            match self.build(&deadline, &mut failure) {
                 Ok(device_paths) => break device_paths,
                 Err(_)
                     if retries_writer(failure, attempt)
-                        && started.elapsed() + WRITER_RETRY_PAUSE < timeout =>
+                        && deadline.left(Instant::now()) > WRITER_RETRY_PAUSE =>
                 {
                     attempt += 1;
                     std::thread::sleep(WRITER_RETRY_PAUSE);

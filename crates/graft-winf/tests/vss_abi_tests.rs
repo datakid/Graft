@@ -1,5 +1,6 @@
 use graft_winf::vss_abi::*;
 use std::mem::{offset_of, size_of};
+use std::time::{Duration, Instant};
 
 const DOC: &str = include_str!("../../../docs/WINF-VSS-ABI.md");
 
@@ -336,4 +337,25 @@ fn u_winf_writer_retry_only_the_retryable_code_and_only_three_attempts() {
         assert!(!retries_writer(Some(other as i32), 1), "{other:#x}");
     }
     assert!(!retries_writer(None, 1));
+}
+
+#[test]
+fn w34_each_step_gets_only_what_is_left_of_the_one_deadline() {
+    let started = Instant::now();
+    let deadline = Deadline::new(started, Duration::from_secs(300));
+    let after = |secs| deadline.left(started + Duration::from_secs(secs));
+    assert_eq!(after(0), Duration::from_secs(300));
+    assert_eq!(after(200), Duration::from_secs(100));
+    assert_eq!(after(299), Duration::from_secs(1));
+    assert_eq!(after(300), Duration::ZERO);
+    assert_eq!(after(900), Duration::ZERO);
+}
+
+#[test]
+fn w34_an_overrun_names_the_step_and_the_timeout() {
+    let deadline = Deadline::new(Instant::now(), Duration::from_secs(300));
+    assert_eq!(
+        deadline.overrun("DoSnapshotSet"),
+        "DoSnapshotSet did not finish within the 300 s snapshot timeout"
+    );
 }
