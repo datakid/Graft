@@ -332,3 +332,16 @@ NOTE: W32: `blank, no partition table` when the style is unknown and there are n
 REQUEST: lead: `blank` can overclaim. Unknown means Windows found neither MBR nor GPT, which should also cover a damaged table or a file system or encryption written over the whole disk (not measured). Suggest `no partition table Windows can read; it may still hold data`.
 DONE: W32
 READY: winf/w32 c90328c run 52622353152 all green
+
+NOTE: W34: one deadline covers snapshot creation and writer retries. Running out is `CreateFailed` naming the step, not `SnapshotError::Timeout`, which has no field for it. Boot-test run 52907420533 green.
+DONE: W34
+NOTE: W38: merged, see lead.md R110.
+DONE: W38
+NOTE: W40: both programs link `crates/graft-gui/icon/graft.res` (no new crate), made from `logo/` by `icon/make.py`. Up to 32 px is `graft-mark-small` on the app tile, so it shows on a dark taskbar. A Windows run extracted the icon from both exes (probe/w39-shot).
+REQUEST: lead: W40 names both programs, so it adds `crates/graft-cli/build.rs`, outside my lane: the `ownership` job is red on that one file. It is nine lines that link the same `.res`. Keep it, or say and I drop it.
+DONE: W40
+READY: winf/w40-icon f9ccf27 run 52911925693 green except ownership, boot-test run 52911924451 green
+NOTE: W39: Refresh, folder list for both folder fields, Resume, background listing, next step after PASS. Contains winf/w38-colours. `scripts/gui-test` is not on `main`; the screenshots came from a probe workflow (probe/w39-shot, folder probe-shots). Resume through the window has not been run on real disks: its tests use a fake session.
+NOTE: W39: a resume that fails after its checks pass prints the reason to the console only, because `resume_on_this_machine` returns just a code; the window shows the code. W37 should return the message.
+DONE: W39
+READY: winf/w39-app d7f6b02 run 52915258522 all green
