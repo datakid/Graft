@@ -483,3 +483,12 @@ REQUEST: lead: STATUS and the website if they describe either behaviour.
 
 DONE: E43
 READY: engine/b1-failed-phase 893032d
+
+## E45: AGENT-TASKS B4 and B8
+
+`selfcheck` exits 1 when a check fails, on both builds. `--help`, `-h` and `help` as the first argument exit 0. `--version` prints the package version and the 12-digit commit, which the new `graft-cli/build.rs` reads from git (`unknown` outside a checkout). Both help texts say exit 3 is ABORTED or INCOMPLETE. Tests `u_cli_selfcheck_with_a_failed_check_exits_one`, `u_cli_help_is_accepted_first_and_exits_zero`, `u_cli_version_names_the_release_and_the_commit`.
+NOTE: lead: the CI selfcheck step needs no change for the exit code. It runs under `shell: bash`, which stops on a failing command substitution.
+REQUEST: lead: STATUS, README and the website if they list the command line.
+
+DONE: E45
+READY: engine/e45-selfcheck-help a7d17a5
