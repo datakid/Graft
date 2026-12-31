@@ -59,6 +59,9 @@ That is the whole claim. It is a narrow, testable, useful claim.
 - Dual-boot systems with a third-party boot manager are unsupported.
 - Windows installed on a disk GPT with a non-standard boot layout may fail verification; that is
   reported as INCOMPLETE, not PASS.
+- `graft verify` does not re-read the EFI system partition or the Windows partition, which change
+  when the copy is set up to boot. It ends "partly checked" with exit code 3, never "all checks hold",
+  for a normal run.
 
 ## 7. Hardware
 
