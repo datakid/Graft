@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Holds,
+    Partly,
     Fails,
     NotMade,
 }
@@ -196,8 +197,10 @@ fn content_check<D: BlockDevice>(
     };
     let outcome = if hashed.is_empty() {
         Outcome::NotMade
-    } else {
+    } else if skipped.is_empty() {
         Outcome::Holds
+    } else {
+        Outcome::Partly
     };
     Check::new(
         CONTENT,
