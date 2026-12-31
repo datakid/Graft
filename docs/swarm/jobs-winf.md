@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W34, then W35. Branch from `origin/main`.
+NOW: W38, W40, then W39. W35, W36, W37 as soon as `W33 merged` is in `lead.md`. W41 is small and can go first. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
 
 W32: a candidate with no volumes reads the same whether it is blank or partitioned. Say `blank, no partition table` when `partition_style` is unknown, and keep `NO_VOLUMES` for a disk that has a table. Done when a view test covers each and fails with the change undone.
 
@@ -58,6 +58,12 @@ W31: when a query fails while disks or volumes are listed, the error names the c
 | W33 | Claimed by LEAD. D-62: the copy keeps the source's drive letters. The boot step rewrites the copy's `MountedDevices` values from each copied partition's old GUID to its new one. | the boot test shows the data volume under its old letter; a live test on a saved hive |
 | W34 | FR-S-03, found by ENGINE's E42 review: `VSS_STEP` timeouts apply to each asynchronous step, so creating a snapshot can take several times 300 s. Give the whole creation one deadline: each wait gets what is left of it, and running out aborts with the step's name. | a pure test of the remaining-time arithmetic that fails when each step gets the full timeout; `winf-live` green |
 | W35 | FR-B-03, same review: the loader's `device` element is compared with the destination, `osdevice` is not. Compare both, and add the field to `BootReadBack` in `graft-engine` (LEAD allows that one edit outside your lane). Start when `W33 merged` is in `lead.md`, it changes the same file. | a read-back whose `osdevice` names another partition fails the boot check |
+| W36 | AGENT-TASKS B3: a killed run leaves automatic mounting off. Start when `W33 merged` is in `lead.md` (same code in `graft-cli/src/windows.rs`, which you may edit for this). | a live test kills the process mid-copy, starts Graft again and gets the original setting back |
+| W37 | AGENT-TASKS B9: errors and warnings go to the window and the evidence log, then `windows_subsystem`. After W36; you may edit `windows.rs` for the warnings. | the release window opens with no console and a start-up error shows in a dialog |
+| W38 | AGENT-TASKS B10: status colours per theme, INCOMPLETE in amber. | a test computes each contrast ratio, all at least 4.5:1 |
+| W39 | AGENT-TASKS I4: Refresh, Browse, Resume, disks listed in the background, the next step after PASS. | view and request tests for each; a screenshot from `scripts/gui-test` |
+| W40 | AGENT-TASKS I9, your part: an `.ico` from `logo/` at 16, 24, 32, 48 and 256 px in both programs, and the window icon. | both executables carry the icon in CI's artifact |
+| W41 | D-65: a VSS writer that fails with `VSS_E_WRITERERROR_TIMEOUT` (0x800423F2) or `VSS_E_WRITERERROR_OUTOFRESOURCES` (0x800423F1) is retried like the retryable one, within the same attempt count and deadline. Seen on a runner: MSMQ Writer, state 7, refused the run. | `retries_writer` test for each code, and for non-retryable staying refused; each fails with the change undone |
 
 ## STANDBY
 

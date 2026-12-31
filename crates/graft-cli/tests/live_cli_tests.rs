@@ -170,7 +170,7 @@ fn source_disk() -> (Vhd, char) {
     let vhd = Vhd::create(
         "source",
         &format!(
-            "create partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary size=700\nformat fs=ntfs quick label=GRAFTSRC\nassign letter={letter}\ncreate partition primary size=150\nformat fs=ntfs quick label=GRAFTRE\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac\n"
+            "create partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary size=600\nformat fs=ntfs quick label=GRAFTSRC\nassign letter={letter}\ncreate partition primary size=150\nformat fs=ntfs quick label=GRAFTRE\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac\n"
         ),
     );
     let from = PathBuf::from(format!("{}Windows", system_root()));
@@ -187,6 +187,24 @@ fn source_disk() -> (Vhd, char) {
         }
     }
     std::fs::write(format!(r"{letter}:\{PAYLOAD}"), payload()).expect("write the payload");
+    let spare = free_letter();
+    let file = vhd.path.display().to_string();
+    diskpart(
+        &format!("select vdisk file=\"{file}\"\ncreate partition primary size=100\nformat fs=ntfs quick label=OEMRESTORE\nassign letter={spare}\n"),
+        "vendor",
+    );
+    std::fs::write(format!(r"{spare}:\vendor.bin"), &payload()[..3 << 20]).expect("vendor file");
+    diskpart(
+        &format!("select volume {spare}\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac override\nremove letter={spare}\ngpt attributes=0xC000000000000000\n"),
+        "hide",
+    );
+    for disk in enumerate_disk_facts().expect("facts") {
+        if disk.index == vhd.index {
+            for volume in &disk.volumes {
+                println!("SOURCEVOLUME {volume:?}");
+            }
+        }
+    }
     (vhd, letter)
 }
 
@@ -444,7 +462,8 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
         &neutral,
         &["verify", "--evidence", &run, "--destination", &destination],
     );
-    assert_eq!(code, 0, "{text}");
+    assert_eq!(code, 3, "{text}");
+    assert!(text.contains("verify: partly checked"), "{text}");
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),

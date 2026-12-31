@@ -1,4 +1,9 @@
-# GRAFT
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/graft-lockup-dark.svg">
+  <img src="logo/graft-lockup.svg" alt="GRAFT" height="72">
+</picture>
+</h1>
 
 Move an installed Windows 11 system from one physical disk to another so that the destination
 boots on its own, with the source disk physically removed. Applications, accounts, permissions
@@ -54,9 +59,10 @@ impossible to hide.
 ## What is out of scope, and refused at preflight
 
 Shrinking to a smaller disk. Growing the Windows partition. BitLocker sources. Dynamic disks,
-Storage Spaces, RAID, LDM. BIOS/MBR boot. Windows spanning multiple disks. Third-party boot
-managers. Windows running permanently from USB. Migration between different machines. 512e to 4Kn
-sector conversion.
+Storage Spaces, RAID, LDM. BIOS/MBR boot. Windows spanning multiple disks. Windows running
+permanently from USB. Migration between different machines. 512e to 4Kn sector conversion.
+
+Third-party boot managers are unsupported and are not detected.
 
 See `docs/REFUSALS.md` for all 20 refusal codes and 9 warnings.
 
@@ -119,7 +125,8 @@ graft selfcheck
 ```
 
 Exit codes: `0` PASS, `1` FAIL, `2` REFUSED, `3` ABORTED or INCOMPLETE, `4` usage error.
-There is no exit code that means "probably fine".
+There is no exit code that means "probably fine". `graft verify` does not re-read the partitions that
+change when the copy is set up to boot, so after a good run it says `partly checked` and ends with `3`.
 
 `--evidence` is required for `run`, and the folder must not be on the destination. A preflight warning
 stops the run until `--accept-warnings <destination serial>` is given.

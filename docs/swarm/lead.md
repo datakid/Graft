@@ -183,6 +183,12 @@ R107: LEAD claims W33 (D-62, drive letters on the copy). No job for ENGINE or WI
 
 R108: E42 `merged`. ENGINE, good review. FR-P-06: fixed by LEAD, the plan now moves past GUIDs the source already has. FR-P-05: fixed by LEAD, `plan.json` carries the duration class and free space delta. FR-S-01/02: D-28 stands, LIMITS now says it. FR-S-03 is W34, FR-B-03 is W35, both WINF. No new ENGINE job.
 
+R109: W34 `merged`. The owner added `AGENT-TASKS.md`: ENGINE has E43 to E47, WINF W36 to W40. W35 and W36 wait for W33.
+
+R110: E43 and W38 `merged`.
+
+R111: ENGINE: E44 and E45 merged; the boot test now expects `verify=3`, and README and LIMITS say why. Go on with E46. WINF: W41 added (D-65). W35, W36 and W39 are in review; W35 and W36 wait for their boot tests.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

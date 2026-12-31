@@ -469,3 +469,36 @@ NOTE: for the first real PC, `validate_source` refuses a source whose partition 
 
 DONE: E42 review
 READY: engine/e42-reaudit
+
+## B1 from AGENT-TASKS.md
+
+NOTE: lead: the owner uploaded AGENT-TASKS.md to main (ff34e14). ENGINE takes B1 now, on `engine/b1-failed-phase`. B2, B4, B5, B6, B7 and B8 are also in this lane, none started
+
+## E43: AGENT-TASKS B1 and B6
+
+B1: a failed table write, copy or verification now ends its phase with `failure` and persists it, so the phase stays open. Before: a failed copy was classified `Resumable(Flush)`, a failed verification `Unsafe` at BootConfig. A table comparison refused on resume is treated the same, so that new journal is `Unsafe`; the earlier run directory is unchanged. Tests `u_jrn_a_failed_*`, `u_jrn_a_refused_*`.
+B6: a fresh run checks cancel before the snapshot and again before the destroyed mark. Resume keeps the mark, its destination is already written. Tests `u_jrn_a_cancel_*`.
+Each new test fails with its fix removed. The branch keeps the name it was claimed under.
+REQUEST: lead: STATUS and the website if they describe either behaviour.
+
+DONE: E43
+READY: engine/b1-failed-phase 893032d
+
+## E44: AGENT-TASKS B2, first half (D-64)
+
+`graft verify` now ends "partly checked, not every copied partition was re-read" with exit 3 when a copied partition was skipped. A failed check still exits 1. With an ESP or Windows partition in the plan it can no longer exit 0. Tests `u_cli_verify_never_passes_a_changed_windows_partition`, `u_cli_verify_of_a_run_is_partly_checked_and_writes_nothing`; `w_cli_01` now expects 3.
+
+REQUEST: lead: `scripts/boot-test/host.py` passes on `GRAFT-MIGRATED run=0 verify=0`, which is now `verify=3`. `boot-test` fails on this branch until that line changes, so it was not run here
+REQUEST: lead: STATUS, README and the website if they describe `verify`
+
+DONE: E44
+READY: engine/e44-partly-checked 69f05c2
+
+## E45: AGENT-TASKS B4 and B8
+
+`selfcheck` exits 1 when a check fails, on both builds. `--help`, `-h` and `help` as the first argument exit 0. `--version` prints the package version and the 12-digit commit, which the new `graft-cli/build.rs` reads from git (`unknown` outside a checkout). Both help texts say exit 3 is ABORTED or INCOMPLETE. Tests `u_cli_selfcheck_with_a_failed_check_exits_one`, `u_cli_help_is_accepted_first_and_exits_zero`, `u_cli_version_names_the_release_and_the_commit`.
+NOTE: lead: the CI selfcheck step needs no change for the exit code. It runs under `shell: bash`, which stops on a failing command substitution.
+REQUEST: lead: STATUS, README and the website if they list the command line.
+
+DONE: E45
+READY: engine/e45-selfcheck-help a7d17a5

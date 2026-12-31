@@ -1,9 +1,9 @@
 use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
-    evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
-    resume_arguments, resume_lock_path, resume_noting, selfcheck, source_report, transfer,
-    verify_destination, while_awake, Machine, Named, Options, RestoreOnDrop, Stop, Transferred,
-    UnlockedForBoot, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
+    evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
+    report_command, resume_arguments, resume_lock_path, resume_noting, source_report, transfer,
+    verify_destination, version, while_awake, Machine, Named, Options, RestoreOnDrop, Stop,
+    Transferred, UnlockedForBoot, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -40,9 +40,10 @@ usage:
   graft verify --evidence <run dir> [--destination <n>]
   graft report --evidence <run dir>
   graft selfcheck
+  graft --help | --version
 
 exit codes:
-  0 PASS   1 FAIL   2 REFUSED   3 ABORTED   4 usage error
+  0 PASS   1 FAIL   2 REFUSED   3 ABORTED or INCOMPLETE   4 usage error
 
 Run from an administrator prompt. `run` and `resume` erase the destination disk.
 The source disk is the one Windows is running from unless --source names another.
@@ -546,10 +547,11 @@ pub fn execute(options: &Options) -> i32 {
         "resume" => resume(options),
         "verify" => verify(options),
         "report" => Ok(report_command(options)),
-        "selfcheck" => {
-            print!("{}", selfcheck());
+        "version" => {
+            println!("{}", version());
             Ok(EXIT_PASS)
         }
+        "selfcheck" => Ok(print_selfcheck()),
         other => {
             eprintln!("unknown command `{other}`\n");
             print!("{HELP}");

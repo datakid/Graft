@@ -463,6 +463,11 @@ impl App {
         matches!(&self.result, Some(Ok(finished)) if finished.is_success())
     }
 
+    pub fn is_incomplete(&self) -> bool {
+        matches!(&self.result, Some(Ok(finished)) if !finished.is_success()
+            && matches!(finished.verdict, Verdict::Pass | Verdict::Incomplete))
+    }
+
     pub fn headline(&self) -> Option<&'static str> {
         let text = match self.result.as_ref()? {
             Ok(finished) if finished.is_success() => "PASS: the copy is verified",

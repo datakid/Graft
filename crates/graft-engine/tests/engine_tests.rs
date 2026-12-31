@@ -6200,9 +6200,16 @@ fn u_boot_recheck_that_hashed_nothing_is_not_made() {
             .find(|check| check.name == CONTENT)
             .unwrap()
     };
-    assert_eq!(content(&plan, &mut destination).outcome, Outcome::Holds);
+    let partly = content(&plan, &mut destination);
+    assert_eq!(partly.outcome, Outcome::Partly, "{}", partly.detail);
     let none = content(&rewritten, &mut destination);
     assert_eq!(none.outcome, Outcome::NotMade, "{}", none.detail);
+    let mut unskipped = plan.clone();
+    unskipped
+        .partitions
+        .retain(|target| !matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows));
+    let whole = content(&unskipped, &mut destination);
+    assert_eq!(whole.outcome, Outcome::Holds, "{}", whole.detail);
     let _ = std::fs::remove_dir_all(&store_root);
 }
 
@@ -6568,4 +6575,193 @@ fn u_snap_a_failure_after_the_snapshot_aborts_before_any_write() {
         "{verdict}"
     );
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_failed_table_write_is_not_journaled_as_completed() {
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-table");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let mut destination = destination.with_fault(MockFault::FailAllWritesAfter(0));
+    assert!(run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    let class = classify_journal(&journal_of(&store)).unwrap();
+    assert!(matches!(class, RunClass::Unsafe(_)), "{class:?}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_failed_copy_resumes_at_copy() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-copy");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, mut destination, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let broken_at = windows.source_first_lba * 512 + 20 * MIB;
+    let mut broken = dense_source().with_fault(MockFault::ReadErrorAt(broken_at));
+    assert!(run(
+        &plan,
+        &mut broken,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Resumable(Phase::Copy)
+    );
+    resumes_to_the_uninterrupted_bytes(destination, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_failed_verify_resumes_at_verify() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-verify");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let broken_at = windows.first_lba * 512 + 20 * MIB;
+    let mut destination = destination.with_fault(MockFault::ReadErrorAt(broken_at));
+    assert!(run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Resumable(Phase::Verify)
+    );
+    let destination = destination.with_fault(MockFault::None);
+    resumes_to_the_uninterrupted_bytes(destination, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_refused_table_comparison_is_not_journaled_as_completed() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, Boundary, RunClass};
+    let mut stopped = stopped_at("jrn-refused", Phase::Copy, Boundary::Enter);
+    stopped.destination.write_at(1024, &[0xAB; 512]).unwrap();
+    let (result, store) = resume_in(
+        &stopped.earlier,
+        &mut dense_source(),
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-y",
+        &config(),
+    );
+    assert!(result.is_err());
+    let class = classify_journal(&journal_of(&store)).unwrap();
+    assert!(matches!(class, RunClass::Unsafe(_)), "{class:?}");
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
+
+struct CancelDuringPrepare {
+    inner: MockDevice,
+    token: graft_engine::device::CancelToken,
+    prepared: u32,
+}
+
+impl BlockDevice for CancelDuringPrepare {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(
+        &mut self,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.flush()
+    }
+
+    fn prepare(&mut self) -> Result<(), GraftError> {
+        self.prepared += 1;
+        self.token.cancel();
+        Ok(())
+    }
+}
+
+fn cancelled_early(tag: &str, cancel_first: bool) -> (u32, u64) {
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory(tag);
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, mut destination, plan) = devices();
+    let token = graft_engine::device::CancelToken::new();
+    if cancel_first {
+        token.cancel();
+    }
+    let mut source = CancelDuringPrepare {
+        inner: dense_source(),
+        token: token.clone(),
+        prepared: 0,
+    };
+    let report = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        Some(&token),
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    assert_eq!(report.verdict, Verdict::Aborted);
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Restartable
+    );
+    let writes = destination.stats().0;
+    let _ = std::fs::remove_dir_all(&directory);
+    (source.prepared, writes)
+}
+
+#[test]
+fn u_jrn_a_cancel_during_the_snapshot_leaves_the_destination_untouched() {
+    assert_eq!(cancelled_early("jrn-snapshot", false), (1, 0));
+}
+
+#[test]
+fn u_jrn_a_cancel_before_the_snapshot_takes_none() {
+    assert_eq!(cancelled_early("jrn-early", true), (0, 0));
 }

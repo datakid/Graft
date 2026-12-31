@@ -10,9 +10,32 @@ pub const REAL_DISKS_BANNER: &str = "REAL DISKS: the destination disk you choose
 pub const EVIDENCE_LABEL: &str =
     "Folder for the run records, on a third disk (full path, for example E:\\graft):";
 
-const WARNING_COLOUR: Color32 = Color32::from_rgb(190, 110, 0);
-const DANGER_COLOUR: Color32 = Color32::from_rgb(190, 40, 40);
-const SUCCESS_COLOUR: Color32 = Color32::from_rgb(20, 130, 60);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub warning: Color32,
+    pub danger: Color32,
+    pub success: Color32,
+}
+
+pub fn palette(dark_mode: bool) -> Palette {
+    if dark_mode {
+        Palette {
+            warning: Color32::from_rgb(230, 165, 40),
+            danger: Color32::from_rgb(255, 110, 110),
+            success: Color32::from_rgb(80, 200, 120),
+        }
+    } else {
+        Palette {
+            warning: Color32::from_rgb(150, 85, 0),
+            danger: Color32::from_rgb(180, 35, 35),
+            success: Color32::from_rgb(20, 120, 55),
+        }
+    }
+}
+
+fn colours(ui: &Ui) -> Palette {
+    palette(ui.visuals().dark_mode)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -34,9 +57,9 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Action> {
     egui::TopBottomPanel::top("steps").show(ctx, |ui| {
         ui.add_space(6.0);
         let (banner, colour) = if app.is_simulation() {
-            (SIMULATION_BANNER, WARNING_COLOUR)
+            (SIMULATION_BANNER, colours(ui).warning)
         } else {
-            (REAL_DISKS_BANNER, DANGER_COLOUR)
+            (REAL_DISKS_BANNER, colours(ui).danger)
         };
         ui.label(RichText::new(banner).color(colour).strong());
         ui.add_space(4.0);
@@ -127,7 +150,7 @@ fn body(ui: &mut Ui, app: &mut App) {
 
 fn problem(ui: &mut Ui, app: &App) {
     if let Some(problem) = app.problem() {
-        ui.label(RichText::new(problem).color(DANGER_COLOUR).strong());
+        ui.label(RichText::new(problem).color(colours(ui).danger).strong());
     }
 }
 
@@ -228,14 +251,14 @@ fn checks(ui: &mut Ui, app: &App) {
         return;
     };
     if let Some(notice) = &survey.notice {
-        ui.label(RichText::new(notice).color(WARNING_COLOUR));
+        ui.label(RichText::new(notice).color(colours(ui).warning));
     } else if survey.findings.is_empty() {
         ui.label("No problems found.");
     }
     for finding in &survey.findings {
         let colour = match finding.severity {
-            Severity::Refusal => DANGER_COLOUR,
-            Severity::Warning => WARNING_COLOUR,
+            Severity::Refusal => colours(ui).danger,
+            Severity::Warning => colours(ui).warning,
         };
         ui.label(
             RichText::new(format!(
@@ -266,7 +289,7 @@ fn confirmation(ui: &mut Ui, app: &mut App) {
     if serial.trim().is_empty() {
         ui.label(
             RichText::new("This disk reports no serial number, so it cannot be confirmed.")
-                .color(DANGER_COLOUR),
+                .color(colours(ui).danger),
         );
         return;
     }
@@ -287,9 +310,11 @@ fn confirmation(ui: &mut Ui, app: &mut App) {
 
 fn verdict(ui: &mut Ui, app: &App) {
     let colour = if app.is_success() {
-        SUCCESS_COLOUR
+        colours(ui).success
+    } else if app.is_incomplete() {
+        colours(ui).warning
     } else {
-        DANGER_COLOUR
+        colours(ui).danger
     };
     if let Some(headline) = app.headline() {
         ui.heading(RichText::new(headline).color(colour));
@@ -297,7 +322,9 @@ fn verdict(ui: &mut Ui, app: &App) {
     match app.result() {
         Some(Ok(finished)) => {
             if let Some(stopped) = &finished.stopped {
-                ui.label(RichText::new(format!("Stopped early: {stopped}")).color(DANGER_COLOUR));
+                ui.label(
+                    RichText::new(format!("Stopped early: {stopped}")).color(colours(ui).danger),
+                );
             }
             facts(ui, &finished.report);
             if let Some(evidence) = &finished.evidence {
