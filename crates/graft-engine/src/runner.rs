@@ -901,44 +901,63 @@ fn execute<D: BlockDevice, S: BlockDevice>(
             stage.close("serial and destroy confirmed")?;
         }
 
-        {
-            let stage = Stage::new(&mut journal, &control, Phase::Snapshot, "")?;
-            match source.prepare() {
-                Ok(()) => stage.close("source ready")?,
-                Err(GraftError::Refused(reasons)) => {
-                    stage.close(format!("source not ready: {}", reasons.join("; ")))?;
-                    let error = GraftError::Refused(reasons);
-                    record_refusal(&journal, &outcome, evidence, &error)?;
-                    return Ok(RunReport {
-                        verdict: Verdict::Refused,
-                        outcome: outcome.clone(),
-                        plan: plan.clone(),
-                        evidence_root: evidence.map(|store| store.root().display().to_string()),
-                        journal: journal.clone(),
-                        stopped: Some(error.to_string()),
-                    });
-                }
-                Err(error) => {
-                    stage.close(format!("source not ready: {error}"))?;
-                    if let Some(store) = evidence {
-                        store.write_failed_verdict(
-                            Verdict::Aborted,
-                            &outcome,
-                            &error.to_string(),
-                        )?;
+        let verdict = 'phases: {
+            let fresh = matches!(work, Work::Fresh(_));
+            if fresh && check_cancel(cancel).is_err() {
+                journal.append(
+                    Phase::Snapshot,
+                    Event::Failure,
+                    "cancelled before the snapshot",
+                );
+                break 'phases Verdict::Aborted;
+            }
+
+            {
+                let stage = Stage::new(&mut journal, &control, Phase::Snapshot, "")?;
+                match source.prepare() {
+                    Ok(()) => stage.close("source ready")?,
+                    Err(GraftError::Refused(reasons)) => {
+                        stage.close(format!("source not ready: {}", reasons.join("; ")))?;
+                        let error = GraftError::Refused(reasons);
+                        record_refusal(&journal, &outcome, evidence, &error)?;
+                        return Ok(RunReport {
+                            verdict: Verdict::Refused,
+                            outcome: outcome.clone(),
+                            plan: plan.clone(),
+                            evidence_root: evidence.map(|store| store.root().display().to_string()),
+                            journal: journal.clone(),
+                            stopped: Some(error.to_string()),
+                        });
                     }
-                    return Err(error);
+                    Err(error) => {
+                        stage.close(format!("source not ready: {error}"))?;
+                        if let Some(store) = evidence {
+                            store.write_failed_verdict(
+                                Verdict::Aborted,
+                                &outcome,
+                                &error.to_string(),
+                            )?;
+                        }
+                        return Err(error);
+                    }
                 }
             }
-        }
 
-        {
-            let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
-            stage.destroyed(&config.typed_serial)?;
-            stage.close("destination marked destroyed")?;
-        }
+            if fresh && check_cancel(cancel).is_err() {
+                journal.append(
+                    Phase::LockDestination,
+                    Event::Failure,
+                    "cancelled before the destination was touched",
+                );
+                break 'phases Verdict::Aborted;
+            }
 
-        let verdict = 'phases: {
+            {
+                let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
+                stage.destroyed(&config.typed_serial)?;
+                stage.close("destination marked destroyed")?;
+            }
+
             if check_cancel(cancel).is_err() {
                 journal.append(
                     Phase::PartitionTable,
