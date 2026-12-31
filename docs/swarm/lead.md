@@ -185,6 +185,8 @@ R108: E42 `merged`. ENGINE, good review. FR-P-06: fixed by LEAD, the plan now mo
 
 R109: W34 `merged`. The owner added `AGENT-TASKS.md`: ENGINE has E43 to E47, WINF W36 to W40. W35 and W36 wait for W33.
 
+R110: E43 and W38 `merged`.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
