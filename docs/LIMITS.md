@@ -62,6 +62,9 @@ That is the whole claim. It is a narrow, testable, useful claim.
 - `graft verify` does not re-read the EFI system partition or the Windows partition, which change
   when the copy is set up to boot. It ends "partly checked" with exit code 3, never "all checks hold",
   for a normal run.
+- Windows can write to a hidden partition on the new disk while the boot files are installed. The
+  run compares it with the source before that. `graft verify` names such a partition as different and
+  not checked, and does not count it as a failure.
 
 ## 7. Hardware
 

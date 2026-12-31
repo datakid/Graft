@@ -6213,6 +6213,59 @@ fn u_boot_recheck_that_hashed_nothing_is_not_made() {
     let _ = std::fs::remove_dir_all(&store_root);
 }
 
+#[test]
+fn u_boot_recheck_names_a_hidden_partition_that_changed_and_still_fails_any_other() {
+    use graft_engine::recheck::{recheck, Outcome, CONTENT};
+    let (mut source, mut destination, plan) = devices();
+    let store_root =
+        std::env::temp_dir().join(format!("graft-recheck-hidden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    let store = graft_engine::evidence::Evidence::create(&store_root, "run-h").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let manifest =
+        graft_core::manifest::Manifest::parse(&store.read("manifest.tsv").unwrap()).unwrap();
+    let recovery = plan
+        .partitions
+        .iter()
+        .position(|target| target.kind == PartitionKind::WinRe)
+        .unwrap();
+    let mut hidden = plan.clone();
+    hidden.partitions[recovery].attributes |= 1 << 62;
+    let start = plan.partitions[recovery].first_lba * u64::from(plan.sector_size);
+    destination.corrupt(start + 100);
+    let content = |plan: &LayoutPlan, destination: &mut MockDevice| {
+        recheck(destination, plan, &manifest, MIB)
+            .into_iter()
+            .find(|check| check.name == CONTENT)
+            .unwrap()
+    };
+    let visible = content(&plan, &mut destination);
+    assert_eq!(visible.outcome, Outcome::Fails, "{}", visible.detail);
+    let named = content(&hidden, &mut destination);
+    assert_eq!(named.outcome, Outcome::Partly, "{}", named.detail);
+    assert!(
+        named.detail.contains(&format!("(WinRE) at {start}")),
+        "{}",
+        named.detail
+    );
+    let mut only_hidden = hidden.clone();
+    only_hidden
+        .partitions
+        .retain(|target| target.kind == PartitionKind::WinRe);
+    let alone = content(&only_hidden, &mut destination);
+    assert_eq!(alone.outcome, Outcome::Partly, "{}", alone.detail);
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
 fn ticking() -> u64 {
     static NOW: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     NOW.fetch_add(250, std::sync::atomic::Ordering::SeqCst)
