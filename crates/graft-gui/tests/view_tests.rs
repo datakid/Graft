@@ -16,7 +16,7 @@ use graft_gui::request::listing;
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::shell::Shell;
 use graft_gui::state::{Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
-use graft_gui::view::{Action, EVIDENCE_LABEL, REAL_DISKS_BANNER, SIMULATION_BANNER};
+use graft_gui::view::{palette, Action, EVIDENCE_LABEL, REAL_DISKS_BANNER, SIMULATION_BANNER};
 
 fn context() -> egui::Context {
     let ctx = egui::Context::default();
@@ -608,5 +608,123 @@ fn w30_nothing_on_the_progress_screen_looks_finished_before_the_verdict() {
             bar.into_iter().collect::<Vec<_>>(),
             "{phase:?} {texts:?}"
         );
+    }
+}
+
+fn luminance(colour: Color32) -> f64 {
+    let linear = |byte: u8| {
+        let channel = f64::from(byte) / 255.0;
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * linear(colour.r()) + 0.7152 * linear(colour.g()) + 0.0722 * linear(colour.b())
+}
+
+fn contrast(a: Color32, b: Color32) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn w38_every_status_colour_is_readable_on_both_themes() {
+    for (dark, visuals) in [
+        (true, egui::Visuals::dark()),
+        (false, egui::Visuals::light()),
+    ] {
+        let colours = palette(dark);
+        for (name, colour) in [
+            ("warning", colours.warning),
+            ("danger", colours.danger),
+            ("success", colours.success),
+        ] {
+            let ratio = contrast(colour, visuals.panel_fill);
+            assert!(ratio >= 4.5, "{name}, dark {dark}: {ratio:.2}");
+        }
+    }
+}
+
+struct Ends(Verdict);
+
+impl Session for Ends {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(held_listing())
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        let mut report = failed_then_stopped();
+        report.verdict = self.0;
+        report.stopped = None;
+        report.outcome.mismatches.clear();
+        Ok(Finished::from_report(&report))
+    }
+}
+
+fn headline_colour(verdict: Verdict, theme: egui::Theme, headline: &str) -> Color32 {
+    let ctx = context();
+    ctx.set_theme(theme);
+    let mut shell = Shell::new(Arc::new(Ends(verdict)));
+    for _ in 0..4 {
+        forward(&mut shell, &ctx);
+    }
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    shell.act(Action::Start, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shell.app().result().is_none() {
+        assert!(Instant::now() < deadline, "the run never finished");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+    let texts = draw(&ctx, &mut shell);
+    texts
+        .iter()
+        .find(|(text, _)| text == headline)
+        .unwrap_or_else(|| panic!("{texts:?}"))
+        .1
+}
+
+#[test]
+fn w38_an_unproven_run_is_amber_and_a_failed_one_red_on_both_themes() {
+    for (theme, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
+        let colours = palette(dark);
+        for (verdict, headline, expected) in [
+            (
+                Verdict::Incomplete,
+                "INCOMPLETE: not proven, keep the source disk",
+                colours.warning,
+            ),
+            (
+                Verdict::Pass,
+                "INCOMPLETE: verification did not finish",
+                colours.warning,
+            ),
+            (
+                Verdict::Fail,
+                "FAIL: do not use the destination disk",
+                colours.danger,
+            ),
+            (
+                Verdict::Aborted,
+                "ABORTED: the run did not finish",
+                colours.danger,
+            ),
+        ] {
+            assert_eq!(
+                headline_colour(verdict, theme, headline),
+                expected,
+                "{headline}, dark {dark}"
+            );
+        }
     }
 }
