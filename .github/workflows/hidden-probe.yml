@@ -1,0 +1,18 @@
+name: hidden-probe
+
+on:
+  push:
+    branches: ["lead/hidden-probe"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build -p graft-cli --locked
+      - shell: powershell
+        run: ./scripts/probe/hidden.ps1
