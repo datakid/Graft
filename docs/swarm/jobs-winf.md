@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W38, W40, then W39. W35, W36, W37 as soon as `W33 merged` is in `lead.md`. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
+NOW: W38, W40, then W39. W35, W36, W37 as soon as `W33 merged` is in `lead.md`. W41 is small and can go first. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
 
 W32: a candidate with no volumes reads the same whether it is blank or partitioned. Say `blank, no partition table` when `partition_style` is unknown, and keep `NO_VOLUMES` for a disk that has a table. Done when a view test covers each and fails with the change undone.
 
@@ -63,6 +63,7 @@ W31: when a query fails while disks or volumes are listed, the error names the c
 | W38 | AGENT-TASKS B10: status colours per theme, INCOMPLETE in amber. | a test computes each contrast ratio, all at least 4.5:1 |
 | W39 | AGENT-TASKS I4: Refresh, Browse, Resume, disks listed in the background, the next step after PASS. | view and request tests for each; a screenshot from `scripts/gui-test` |
 | W40 | AGENT-TASKS I9, your part: an `.ico` from `logo/` at 16, 24, 32, 48 and 256 px in both programs, and the window icon. | both executables carry the icon in CI's artifact |
+| W41 | D-65: a VSS writer that fails with `VSS_E_WRITERERROR_TIMEOUT` (0x800423F2) or `VSS_E_WRITERERROR_OUTOFRESOURCES` (0x800423F1) is retried like the retryable one, within the same attempt count and deadline. Seen on a runner: MSMQ Writer, state 7, refused the run. | `retries_writer` test for each code, and for non-retryable staying refused; each fails with the change undone |
 
 ## STANDBY
 
