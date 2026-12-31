@@ -11,12 +11,17 @@ use graft_core::verdict::{Mismatch, RunOutcome, Verdict};
 use graft_engine::device::CancelToken;
 use graft_engine::runner::RunReport;
 use graft_engine::{Progress, ProgressSnapshot};
+use graft_gui::browse::Field;
 use graft_gui::fonts::system_fonts;
-use graft_gui::request::listing;
+use graft_gui::request::{listing, resume_options, resumed, run_folders};
 use graft_gui::session::{Session, SimulatedSession};
 use graft_gui::shell::Shell;
-use graft_gui::state::{Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
-use graft_gui::view::{palette, Action, EVIDENCE_LABEL, REAL_DISKS_BANNER, SIMULATION_BANNER};
+use graft_gui::state::{
+    Candidate, Choice, Confirmation, Finished, Listing, ResumeRequest, Screen, Survey,
+};
+use graft_gui::view::{
+    palette, Action, EVIDENCE_LABEL, NEXT_STEP, REAL_DISKS_BANNER, SIMULATION_BANNER,
+};
 
 fn context() -> egui::Context {
     let ctx = egui::Context::default();
@@ -71,7 +76,18 @@ fn shell(name: &str) -> (Shell, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("graft-gui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let session = Arc::new(SimulatedSession::new(root.clone()));
-    (Shell::new(session), root)
+    (opened(session), root)
+}
+
+fn opened(session: Arc<dyn Session>) -> Shell {
+    let mut shell = Shell::new(session);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shell.app().is_listing() {
+        assert!(Instant::now() < deadline, "the disks were never listed");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+    shell
 }
 
 fn settle_survey(shell: &mut Shell) {
@@ -217,7 +233,7 @@ fn w19_closing_the_window_during_a_run_cancels_and_keeps_it_open() {
         release: Mutex::new(held),
         simulation: true,
     });
-    let mut shell = Shell::new(session);
+    let mut shell = opened(session);
     for _ in 0..4 {
         forward(&mut shell, &ctx);
     }
@@ -253,7 +269,7 @@ fn m_gui_02_the_real_disk_screen_says_so_and_checks_off_the_window_thread() {
         release: Mutex::new(held),
         simulation: false,
     });
-    let mut shell = Shell::new(session);
+    let mut shell = opened(session);
     let texts = draw(&ctx, &mut shell);
     assert!(contains(&texts, REAL_DISKS_BANNER), "{texts:?}");
     assert!(!contains(&texts, SIMULATION_BANNER));
@@ -320,7 +336,7 @@ impl Session for FailedThenStopped {
 #[test]
 fn w24_a_failed_run_that_stopped_early_shows_the_verdict_and_why() {
     let ctx = context();
-    let mut shell = Shell::new(Arc::new(FailedThenStopped));
+    let mut shell = opened(Arc::new(FailedThenStopped));
     for _ in 0..4 {
         forward(&mut shell, &ctx);
     }
@@ -370,7 +386,7 @@ impl Session for AutomountOff {
 #[test]
 fn w26_the_checks_screen_warns_that_automounting_is_off() {
     let ctx = context();
-    let mut shell = Shell::new(Arc::new(AutomountOff));
+    let mut shell = opened(Arc::new(AutomountOff));
     for _ in 0..3 {
         forward(&mut shell, &ctx);
     }
@@ -443,7 +459,7 @@ fn destination_screen_of(
     let mut disk = demo_destination();
     disk.partition_style = style;
     disk.volumes = volumes;
-    let mut shell = Shell::new(Arc::new(Disks(vec![disk])));
+    let mut shell = opened(Arc::new(Disks(vec![disk])));
     forward(&mut shell, &ctx);
     assert_eq!(shell.app().screen(), Screen::Destination);
     assert_eq!(shell.app().chosen(), None);
@@ -506,7 +522,7 @@ fn w32_a_candidate_with_a_table_is_not_said_to_lack_one() {
 
 fn running() -> (Shell, egui::Context) {
     let ctx = context();
-    let mut shell = Shell::new(Arc::new(FailedThenStopped));
+    let mut shell = opened(Arc::new(FailedThenStopped));
     for _ in 0..4 {
         forward(&mut shell, &ctx);
     }
@@ -673,7 +689,7 @@ impl Session for Ends {
 fn headline_colour(verdict: Verdict, theme: egui::Theme, headline: &str) -> Color32 {
     let ctx = context();
     ctx.set_theme(theme);
-    let mut shell = Shell::new(Arc::new(Ends(verdict)));
+    let mut shell = opened(Arc::new(Ends(verdict)));
     for _ in 0..4 {
         forward(&mut shell, &ctx);
     }
@@ -727,4 +743,258 @@ fn w38_an_unproven_run_is_amber_and_a_failed_one_red_on_both_themes() {
             );
         }
     }
+}
+
+#[derive(Default)]
+struct Plugged {
+    listed: Mutex<u32>,
+    gate: Option<Mutex<Receiver<()>>>,
+    resumed: Mutex<Vec<ResumeRequest>>,
+}
+
+impl Session for Plugged {
+    fn is_simulation(&self) -> bool {
+        false
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        if let Some(gate) = &self.gate {
+            let _ = gate.lock().expect("gate").recv();
+        }
+        let mut listed = self.listed.lock().expect("count");
+        *listed += 1;
+        let mut disks = vec![demo_destination()];
+        if *listed > 1 {
+            let mut late = demo_destination();
+            late.index = 7;
+            late.model = "Late disk".to_string();
+            disks.push(late);
+        }
+        Ok(listing(&demo_source(), &disks))
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        Err(Stop::refused("not run in this test".to_string()))
+    }
+
+    fn resume(
+        &self,
+        request: &ResumeRequest,
+        _: &CancelToken,
+        _: &Progress,
+    ) -> Result<Finished, Stop> {
+        self.resumed.lock().expect("requests").push(request.clone());
+        let mut report = failed_then_stopped();
+        report.verdict = Verdict::Pass;
+        report.stopped = None;
+        report.outcome.mismatches.clear();
+        report.outcome.segments_verified = report.outcome.segments_total;
+        Ok(Finished::from_report(&report))
+    }
+}
+
+fn wait_until(shell: &mut Shell, done: impl Fn(&mut Shell) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !done(shell) {
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+}
+
+#[test]
+fn w39_the_window_opens_before_the_disks_are_listed() {
+    let ctx = context();
+    let (release, gate) = channel();
+    let session = Arc::new(Plugged {
+        gate: Some(Mutex::new(gate)),
+        ..Plugged::default()
+    });
+    let mut shell = Shell::new(session);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Reading the disks"), "{texts:?}");
+    assert!(!shell.app().can_next());
+    release.send(()).expect("release");
+    wait_until(&mut shell, |shell| !shell.app().is_listing());
+    assert!(shell.app().can_next());
+    let texts = draw(&ctx, &mut shell);
+    assert!(!contains(&texts, "Reading the disks"), "{texts:?}");
+}
+
+#[test]
+fn w39_refresh_lists_a_disk_plugged_in_later_and_clears_the_choice() {
+    let ctx = context();
+    let mut shell = opened(Arc::new(Plugged::default()));
+    shell.act(Action::Refresh, &ctx);
+    assert!(!shell.app().can_next(), "no step on from a list being read");
+    wait_until(&mut shell, |shell| !shell.app().is_listing());
+    let mut shell = opened(Arc::new(Plugged::default()));
+    forward(&mut shell, &ctx);
+    let first = shell.app().listing().disks[0].index;
+    shell.app().choose(first);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Refresh"), "{texts:?}");
+    assert!(!contains(&texts, "Late disk"), "{texts:?}");
+    shell.act(Action::Refresh, &ctx);
+    assert_eq!(shell.app().chosen(), None);
+    assert!(!shell.app().can_next());
+    wait_until(&mut shell, |shell| !shell.app().is_listing());
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Late disk"), "{texts:?}");
+}
+
+#[test]
+fn w39_browse_walks_folders_and_fills_the_evidence_field() {
+    let ctx = context();
+    let root = std::env::temp_dir().join(format!("graft_gui_browse_{}", std::process::id()));
+    std::fs::create_dir_all(root.join("records").join("inner")).expect("folders");
+    std::fs::write(root.join("a file"), b"x").expect("file");
+    let mut shell = opened(Arc::new(Plugged::default()));
+    forward(&mut shell, &ctx);
+    shell.app().evidence_folder = root.display().to_string();
+    shell.app().browse(Field::Evidence);
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "records"), "{texts:?}");
+    assert!(contains(&texts, "Use this folder"), "{texts:?}");
+    assert!(!contains(&texts, "a file"), "{texts:?}");
+    shell.app().browse_into(root.join("records"));
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "inner"), "{texts:?}");
+    shell.app().browse_up();
+    assert_eq!(
+        shell.app().browser().expect("open").at.as_deref(),
+        Some(root.as_path())
+    );
+    shell.app().browse_into(root.join("records"));
+    shell.app().browse_take();
+    assert!(shell.app().browser().is_none());
+    assert_eq!(
+        shell.app().evidence_folder,
+        root.join("records").display().to_string()
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn w39_resume_asks_for_the_serial_and_erase_and_passes_them_on() {
+    let ctx = context();
+    let session = Arc::new(Plugged::default());
+    let mut shell = opened(session.clone());
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Resume a stopped run"), "{texts:?}");
+    shell.app().open_resume();
+    assert_eq!(shell.app().screen(), Screen::Resume);
+    let folder = std::env::temp_dir().display().to_string();
+    let index = shell.app().listing().disks[0].index;
+    shell.app().resume_folder = folder.clone();
+    shell.app().choose(index);
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-2".to_string();
+    assert_eq!(shell.app().resume_request(), None, "other serial");
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "Resume the run"), "{texts:?}");
+    shell.act(Action::Resume, &ctx);
+    wait_until(&mut shell, |shell| shell.app().result().is_some());
+    assert_eq!(
+        *session.resumed.lock().expect("requests"),
+        [ResumeRequest {
+            destination: index,
+            folder,
+            serial: "DST-1".to_string(),
+            destroy: "ERASE DST-1".to_string(),
+            accepted_warnings: None,
+        }]
+    );
+    let texts = draw(&ctx, &mut shell);
+    assert!(contains(&texts, "PASS: the copy is verified"), "{texts:?}");
+    assert!(contains(&texts, NEXT_STEP), "{texts:?}");
+}
+
+#[test]
+fn w39_no_next_step_is_offered_unless_the_run_passed_and_no_resume_on_practice_disks() {
+    let ctx = context();
+    let mut shell = opened(Arc::new(FailedThenStopped));
+    let texts = draw(&ctx, &mut shell);
+    assert!(!contains(&texts, "Resume a stopped run"), "{texts:?}");
+    shell.app().open_resume();
+    assert_eq!(shell.app().screen(), Screen::Source);
+    for _ in 0..4 {
+        forward(&mut shell, &ctx);
+    }
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    shell.act(Action::Start, &ctx);
+    wait_until(&mut shell, |shell| shell.app().result().is_some());
+    let texts = draw(&ctx, &mut shell);
+    assert!(!contains(&texts, "Next: shut down"), "{texts:?}");
+}
+
+fn request(folder: &std::path::Path) -> ResumeRequest {
+    ResumeRequest {
+        destination: 3,
+        folder: folder.display().to_string(),
+        serial: "DST-1".to_string(),
+        destroy: "ERASE DST-1".to_string(),
+        accepted_warnings: Some("DST-1".to_string()),
+    }
+}
+
+#[test]
+fn w39_a_resume_request_becomes_the_command_line_options() {
+    let folder = std::env::temp_dir().join("run");
+    let options = resume_options(None, &request(&folder));
+    assert_eq!(options.command, "resume");
+    assert_eq!(options.destination, Some(3));
+    assert_eq!(options.confirm_serial.as_deref(), Some("DST-1"));
+    assert_eq!(options.confirm_destroy.as_deref(), Some("ERASE DST-1"));
+    assert_eq!(options.accept_warnings.as_deref(), Some("DST-1"));
+    assert_eq!(
+        options.journal,
+        Some(folder.join("journal.tsv").display().to_string())
+    );
+    assert_eq!(options.evidence, None);
+}
+
+#[test]
+fn w39_a_resumed_run_is_read_from_its_record_and_an_unreadable_one_is_not_a_pass() {
+    let root = std::env::temp_dir().join(format!("graft_gui_resumed_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("old")).expect("old run");
+    let before = run_folders(&root);
+    let new = root.join("new");
+    std::fs::create_dir_all(&new).expect("new run");
+    let after = run_folders(&root);
+    assert_eq!(after.difference(&before).collect::<Vec<_>>(), [&new]);
+
+    let outcome = RunOutcome {
+        segments_total: 3,
+        segments_verified: 3,
+        ..RunOutcome::default()
+    };
+    let text = graft_engine::evidence::outcome_text(Verdict::Pass, &outcome);
+    std::fs::write(new.join("verdict.txt"), &text).expect("verdict");
+    let finished = resumed(Some(&new), 0).expect("read back");
+    assert!(finished.is_success());
+    assert_eq!(finished.segments_verified, 3);
+    assert_eq!(finished.evidence, Some(new.display().to_string()));
+    let failed_after = resumed(Some(&new), 3).expect("read back");
+    assert!(
+        !failed_after.is_success(),
+        "a non-zero exit is never a pass"
+    );
+
+    std::fs::write(new.join("verdict.txt"), "verdict                PASS\n").expect("cut short");
+    let stop = resumed(Some(&new), 0).expect_err("no segment counts");
+    assert!(stop.message.contains("cannot be read"), "{}", stop.message);
+    let stop = resumed(Some(&root.join("old")), 3).expect_err("no verdict file");
+    assert!(stop.message.contains("no verdict"), "{}", stop.message);
+    let stop = resumed(None, 2).expect_err("no record");
+    assert_eq!(stop.code, 2);
+    assert!(stop.message.contains("new run record"), "{}", stop.message);
+    let _ = std::fs::remove_dir_all(root);
 }

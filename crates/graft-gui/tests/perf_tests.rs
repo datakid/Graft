@@ -271,6 +271,10 @@ fn m_gui_04_frames_stay_under_100_ms_during_a_300_gb_copy() {
         evidence_root: root.clone(),
     });
     let mut shell = Shell::new(session);
+    while shell.app().is_listing() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        shell.poll();
+    }
     let ctx = egui::Context::default();
     ctx.set_fonts(system_fonts().expect("system fonts"));
     shell.act(Action::Next, &ctx);

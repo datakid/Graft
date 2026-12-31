@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use graft_cli::{Stop, EXIT_REFUSED};
@@ -5,6 +6,8 @@ use graft_core::journal::Phase;
 use graft_core::policy::Finding;
 use graft_core::verdict::Verdict;
 use graft_engine::ProgressSnapshot;
+
+use crate::browse::{Browser, Field};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -15,6 +18,7 @@ pub enum Screen {
     Confirmation,
     Progress,
     Verdict,
+    Resume,
 }
 
 impl Screen {
@@ -37,6 +41,7 @@ impl Screen {
             Screen::Confirmation => "Confirm",
             Screen::Progress => "Progress",
             Screen::Verdict => "Result",
+            Screen::Resume => "Resume",
         }
     }
 }
@@ -76,6 +81,15 @@ pub struct Survey {
 pub struct Confirmation {
     pub choice: Choice,
     pub seed: String,
+    pub serial: String,
+    pub destroy: String,
+    pub accepted_warnings: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumeRequest {
+    pub destination: u32,
+    pub folder: String,
     pub serial: String,
     pub destroy: String,
     pub accepted_warnings: Option<String>,
@@ -129,6 +143,9 @@ pub struct App {
     listing: Listing,
     chosen: Option<u32>,
     pub evidence_folder: String,
+    pub resume_folder: String,
+    browser: Option<Browser>,
+    listing_pending: bool,
     surveying: bool,
     problem: Option<String>,
     survey: Option<Survey>,
@@ -161,6 +178,9 @@ impl App {
             listing,
             chosen: None,
             evidence_folder: String::new(),
+            resume_folder: String::new(),
+            browser: None,
+            listing_pending: false,
             surveying: false,
             problem,
             survey: None,
@@ -204,13 +224,134 @@ impl App {
         self.chosen
     }
 
+    pub fn is_listing(&self) -> bool {
+        self.listing_pending
+    }
+
+    pub fn can_refresh(&self) -> bool {
+        !self.listing_pending
+            && !self.surveying
+            && matches!(
+                self.screen,
+                Screen::Source | Screen::Destination | Screen::Resume
+            )
+    }
+
+    pub fn refresh(&mut self) -> bool {
+        if !self.can_refresh() {
+            return false;
+        }
+        self.listing_pending = true;
+        self.chosen = None;
+        self.problem = None;
+        true
+    }
+
+    pub fn listed(&mut self, result: Result<Listing, Stop>) {
+        if !self.listing_pending {
+            return;
+        }
+        self.listing_pending = false;
+        match result {
+            Ok(listing) => self.listing = listing,
+            Err(stop) => {
+                self.listing.source.clear();
+                self.listing.disks.clear();
+                self.problem = Some(stop.message);
+            }
+        }
+    }
+
+    pub fn can_resume(&self) -> bool {
+        self.screen == Screen::Source && !self.simulation && !self.listing_pending
+    }
+
+    pub fn open_resume(&mut self) {
+        if self.can_resume() {
+            self.screen = Screen::Resume;
+            self.chosen = None;
+            self.problem = None;
+        }
+    }
+
+    pub fn resume_request(&self) -> Option<ResumeRequest> {
+        let destination = self.chosen?;
+        let folder = self.resume_folder.trim();
+        let serial = self.typed_serial.as_str();
+        if self.screen != Screen::Resume
+            || self.listing_pending
+            || !Path::new(folder).is_absolute()
+            || serial.trim().is_empty()
+            || self.typed_destroy != format!("ERASE {serial}")
+        {
+            return None;
+        }
+        Some(ResumeRequest {
+            destination,
+            folder: folder.to_string(),
+            serial: self.typed_serial.clone(),
+            destroy: self.typed_destroy.clone(),
+            accepted_warnings: Some(self.typed_warnings.clone()).filter(|typed| !typed.is_empty()),
+        })
+    }
+
+    pub fn start_resume(&mut self) -> Option<ResumeRequest> {
+        let request = self.resume_request()?;
+        self.browser = None;
+        self.screen = Screen::Progress;
+        Some(request)
+    }
+
+    pub fn browser(&self) -> Option<&Browser> {
+        self.browser.as_ref()
+    }
+
+    pub fn browse(&mut self, field: Field) {
+        let start = match field {
+            Field::Evidence => &self.evidence_folder,
+            Field::ResumeFolder => &self.resume_folder,
+        };
+        self.browser = Some(Browser::open(field, start));
+    }
+
+    pub fn browse_into(&mut self, folder: PathBuf) {
+        if let Some(browser) = &mut self.browser {
+            browser.go(Some(folder));
+        }
+    }
+
+    pub fn browse_up(&mut self) {
+        if let Some(browser) = &mut self.browser {
+            browser.up();
+        }
+    }
+
+    pub fn browse_take(&mut self) {
+        let Some(browser) = self.browser.take() else {
+            return;
+        };
+        let Some(folder) = browser.at else {
+            return;
+        };
+        let text = folder.display().to_string();
+        match browser.field {
+            Field::Evidence => self.evidence_folder = text,
+            Field::ResumeFolder => self.resume_folder = text,
+        }
+    }
+
+    pub fn browse_close(&mut self) {
+        self.browser = None;
+    }
+
     pub fn choose(&mut self, destination: u32) {
         let listed = self
             .listing
             .disks
             .iter()
             .any(|disk| disk.index == destination);
-        if self.screen == Screen::Destination && !self.surveying && listed {
+        let choosing = matches!(self.screen, Screen::Destination | Screen::Resume);
+        if choosing && !self.surveying && !self.listing_pending && listed {
             self.chosen = Some(destination);
             self.problem = None;
         }
@@ -244,11 +385,13 @@ impl App {
 
     pub fn can_next(&self) -> bool {
         match self.screen {
-            Screen::Source => !self.listing.disks.is_empty(),
-            Screen::Destination => !self.surveying && self.choice().is_some(),
+            Screen::Source => !self.listing_pending && !self.listing.disks.is_empty(),
+            Screen::Destination => {
+                !self.surveying && !self.listing_pending && self.choice().is_some()
+            }
             Screen::Plan => true,
             Screen::Refusals => self.survey.as_ref().is_some_and(|survey| survey.allowed),
-            Screen::Confirmation | Screen::Progress | Screen::Verdict => false,
+            Screen::Confirmation | Screen::Progress | Screen::Verdict | Screen::Resume => false,
         }
     }
 
@@ -257,8 +400,12 @@ impl App {
             return None;
         }
         self.screen = match self.screen {
-            Screen::Source => Screen::Destination,
+            Screen::Source => {
+                self.browser = None;
+                Screen::Destination
+            }
             Screen::Destination => {
+                self.browser = None;
                 self.surveying = true;
                 self.problem = None;
                 return self.choice();
@@ -288,7 +435,11 @@ impl App {
         !self.surveying
             && matches!(
                 self.screen,
-                Screen::Destination | Screen::Plan | Screen::Refusals | Screen::Confirmation
+                Screen::Destination
+                    | Screen::Plan
+                    | Screen::Refusals
+                    | Screen::Confirmation
+                    | Screen::Resume
             )
     }
 
@@ -296,13 +447,14 @@ impl App {
         if !self.can_back() {
             return;
         }
-        if self.screen == Screen::Confirmation {
+        self.browser = None;
+        if matches!(self.screen, Screen::Confirmation | Screen::Resume) {
             self.typed_serial.clear();
             self.typed_destroy.clear();
             self.typed_warnings.clear();
         }
         self.screen = match self.screen {
-            Screen::Destination => Screen::Source,
+            Screen::Destination | Screen::Resume => Screen::Source,
             Screen::Plan => {
                 self.survey = None;
                 Screen::Destination
