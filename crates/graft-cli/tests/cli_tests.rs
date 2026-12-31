@@ -2406,3 +2406,44 @@ fn u_cli_probe_says_a_partitioned_disk_without_volumes_may_hold_data() {
     );
     assert!(!report.contains("blank"), "{report}");
 }
+
+fn answer(arguments: &[&str]) -> (Option<i32>, String) {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_graft"))
+        .args(arguments)
+        .output()
+        .unwrap();
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout).unwrap(),
+    )
+}
+
+#[test]
+fn u_cli_help_is_accepted_first_and_exits_zero() {
+    for first in ["--help", "-h", "help"] {
+        let (code, text) = answer(&[first]);
+        assert_eq!(code, Some(EXIT_PASS), "{first}: {text}");
+        assert!(text.contains("usage:"), "{first}: {text}");
+        assert!(text.contains("3 ABORTED or INCOMPLETE"), "{first}: {text}");
+    }
+}
+
+#[test]
+fn u_cli_version_names_the_release_and_the_commit() {
+    let (code, text) = answer(&["--version"]);
+    assert_eq!(code, Some(EXIT_PASS), "{text}");
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(words[..2], ["graft", env!("CARGO_PKG_VERSION")], "{text}");
+    assert_eq!(words[2].len(), 12, "{text}");
+    assert!(words[2].chars().all(|c| c.is_ascii_hexdigit()), "{text}");
+}
+
+#[test]
+fn u_cli_selfcheck_with_a_failed_check_exits_one() {
+    let results = std::collections::BTreeMap::from([("holds", true), ("broken", false)]);
+    let (text, code) = graft_cli::selfcheck_summary(&results);
+    assert_eq!(code, graft_cli::EXIT_FAIL, "{text}");
+    assert!(text.contains("1 failure(s)"), "{text}");
+    let results = std::collections::BTreeMap::from([("holds", true)]);
+    assert_eq!(graft_cli::selfcheck_summary(&results).1, EXIT_PASS);
+}
