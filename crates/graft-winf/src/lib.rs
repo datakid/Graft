@@ -82,6 +82,6 @@ pub use source_facts::read_source_facts;
 pub use source_facts::read_vhd_source_facts;
 #[cfg(windows)]
 pub use volume::{
-    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,
-    AutoMountGuard, VolumeFlags, VolumeLock,
+    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, lock_for_reading,
+    read_volume_flags, AutoMountGuard, VolumeFlags, VolumeLock,
 };

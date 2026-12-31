@@ -88,7 +88,7 @@ matter that GRAFT does not influence and does not address.
 ## 10. Interruption
 
 - Copy, flush, verify and report phases are resumable.
-- A volume on the source disk with no drive letter and no folder mount point is read directly, not from the snapshot. A change to it during the copy goes unnoticed, so leave such a volume alone while a copy runs.
+- A volume on the source disk with no drive letter and no folder mount point is read directly, not from the snapshot. Graft locks it for the length of the copy, so it is flushed and cannot change. The EFI partition, and any such volume that a program has open, is read as it stands: a change to it during the copy goes unnoticed.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
   interruption in those phases requires a full re-run.
 - Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.

@@ -61,6 +61,7 @@ pub struct WinBootWriter {
     destination: Destination,
     source: SourceStore,
     source_before: Option<Vec<u8>>,
+    letters_from: Option<u32>,
 }
 
 struct ToolOutput {
@@ -139,6 +140,7 @@ impl WinBootWriter {
             },
             source,
             source_before: None,
+            letters_from: None,
         })
     }
 
@@ -150,7 +152,13 @@ impl WinBootWriter {
             },
             source,
             source_before: None,
+            letters_from: None,
         }
+    }
+
+    pub fn keeping_letters_of(mut self, source_disk: u32) -> WinBootWriter {
+        self.letters_from = Some(source_disk);
+        self
     }
 
     fn roots(&self) -> Result<(&str, &str), String> {
@@ -331,19 +339,17 @@ impl WinBootWriter {
     }
 
     fn keep_drive_letters(&self, plan: &LayoutPlan) -> Result<(), BootError> {
-        let Destination::Disk {
-            mounted: Some(mounted),
-            ..
-        } = &self.destination
+        let (
+            Destination::Disk {
+                mounted: Some(mounted),
+                ..
+            },
+            Some(source_disk),
+        ) = (&self.destination, self.letters_from)
         else {
             return Ok(());
         };
         let failed = |message: String| BootError::Install(format!("drive letters: {message}"));
-        let directory = system_directory().map_err(|error| failed(error.to_string()))?;
-        let running = directory.chars().next().unwrap_or_default();
-        let volumes = volumes_of_letter(running).map_err(|error| failed(error.to_string()))?;
-        let (source_disk, _) =
-            locate_letter(running, &volumes).map_err(|error| failed(error.to_string()))?;
         let (_, layout) = read_gpt_ids(source_disk).map_err(|error| failed(error.to_string()))?;
         let moves =
             partition_moves(plan, |offset| gpt_partition_id_at(&layout, offset)).map_err(failed)?;

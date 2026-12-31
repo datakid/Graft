@@ -54,55 +54,6 @@ function OemId([string]$path, [long]$offset) {
     return [System.Text.Encoding]::ASCII.GetString($bytes, 3, 8).Trim()
 }
 
-function Read-Raw([int]$disk, [long]$offset, [int]$length) {
-    $handle = [Graft.Raw]::CreateFile("\\.\PhysicalDrive$disk", [uint32]2147483648, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
-    $stream = New-Object System.IO.FileStream($handle, [System.IO.FileAccess]::Read)
-    $null = $stream.Seek($offset, "Begin")
-    $bytes = New-Object byte[] $length
-    $done = 0
-    while ($done -lt $length) {
-        $count = $stream.Read($bytes, $done, $length - $done)
-        if ($count -le 0) { break }
-        $done += $count
-    }
-    $stream.Dispose()
-    return ,$bytes
-}
-
-function Compare-Partitions([int]$from, [int]$to) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    foreach ($part in Get-Partition -DiskNumber $to | Sort-Object Offset | Where-Object { $_.Size -gt 100MB -and $_.Size -lt 2GB -and $_.Offset -gt 1GB }) {
-        $total = 0
-        $sectors = @()
-        for ($at = [long]0; $at -lt $part.Size; $at += 4MB) {
-            $length = [int][Math]::Min([long]4MB, $part.Size - $at)
-            $left = Read-Raw $from ($part.Offset + $at) $length
-            $right = Read-Raw $to ($part.Offset + $at) $length
-            if ([BitConverter]::ToString($sha.ComputeHash($left)) -eq [BitConverter]::ToString($sha.ComputeHash($right))) { continue }
-            for ($i = 0; $i -lt $length; $i += 512) {
-                if ([BitConverter]::ToString($left, $i, 512) -eq [BitConverter]::ToString($right, $i, 512)) { continue }
-                $total++
-                if ($sectors.Count -lt 40) {
-                    $sector = ($at + $i) / 512
-                    $sectors += $sector
-                    if ($sectors.Count -le 4) {
-                        $first = -1
-                        $last = -1
-                        for ($j = 0; $j -lt 512; $j++) { if ($left[$i + $j] -ne $right[$i + $j]) { if ($first -lt 0) { $first = $j }; $last = $j } }
-                        $start = $first - ($first % 16)
-                        Say "DIFFSECTOR partition=$($part.PartitionNumber) sector=$sector bytes=$first..$last"
-                        Say "DIFFSOURCE $([BitConverter]::ToString($left, $i, 8)) at=$start $([BitConverter]::ToString($left, $i + $start, [Math]::Min(48, 512 - $start)))"
-                        Say "DIFFCOPY   $([BitConverter]::ToString($right, $i, 8)) at=$start $([BitConverter]::ToString($right, $i + $start, [Math]::Min(48, 512 - $start)))"
-                    }
-                }
-            }
-        }
-        $boot = Read-Raw $from $part.Offset 512
-        $cluster = [BitConverter]::ToUInt16($boot, 11) * $boot[13]
-        Say "DIFF partition=$($part.PartitionNumber) size=$($part.Size) sectors=$total mftsector=$([BitConverter]::ToInt64($boot, 48) * $cluster / 512) first=$($sectors -join ',')"
-    }
-}
-
 $system = Get-Partition -DriveLetter C
 $extra = New-Partition -DiskNumber $system.DiskNumber -UseMaximumSize -AssignDriveLetter
 $spare = "$($extra.DriveLetter)"
@@ -167,6 +118,5 @@ $record = Get-ChildItem "$($Letter):\evidence" -Recurse -Filter manifest.tsv -Er
 if ($record) {
     $verify = @(Graft "verify" @("verify", "--evidence", $record.DirectoryName, "--destination", $number))[-1]
 }
-if ($verify -ne 0) { Compare-Partitions $system.DiskNumber $target.Number }
 Copy-Item C:\graft-test\agent.log "$out\agent.log" -Force
 Say "MIGRATED run=$run verify=$verify"

@@ -13,8 +13,8 @@ use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::{BootWriter, Progress};
 use graft_winf::{
     auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
-    is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
-    AutoMountGuard, KeepAwake, SourceStore, VolumeLock, WinBootWriter, WinDisk,
+    is_elevated, lock_and_dismount, lock_for_reading, open_destination, open_source,
+    read_source_facts, AutoMountGuard, KeepAwake, SourceStore, VolumeLock, WinBootWriter, WinDisk,
     WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
@@ -188,6 +188,33 @@ fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
         .collect()
 }
 
+fn read_from_the_disk(source: &SourceFacts) -> impl Iterator<Item = &VolumeFacts> {
+    let sector = u64::from(source.disk.sector_size);
+    source.disk.volumes.iter().filter(move |volume| {
+        volume.mount_point.is_none()
+            && !volume.guid_path.is_empty()
+            && source.partitions.iter().any(|partition| {
+                partition.first_lba * sector == volume.offset_bytes
+                    && !matches!(partition.kind, PartitionKind::Esp | PartitionKind::Msr)
+            })
+    })
+}
+
+fn hold_still(source: &SourceFacts) -> Vec<VolumeLock> {
+    read_from_the_disk(source)
+        .filter_map(|volume| match lock_for_reading(&volume.guid_path) {
+            Ok(lock) => Some(lock),
+            Err(error) => {
+                eprintln!(
+                    "{} is in use and is copied as it stands: {error}",
+                    volume.describe()
+                );
+                None
+            }
+        })
+        .collect()
+}
+
 #[cfg(feature = "live-vhd")]
 fn stand_in(index: u32, serial: &str) -> bool {
     serial == format!("LIVEVHD{index}")
@@ -269,6 +296,7 @@ where
         .map(|volume| volume.guid_path.as_str())
         .collect();
     let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
+    let held = hold_still(source);
     let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
     let mut reader = SnapshotBackedSource::deferred(
         &mut provider,
@@ -290,7 +318,8 @@ where
     let mut writer = open_writing(destination)?;
     let mut boot = UnlockedForBoot::new(
         &mut locks,
-        WinBootWriter::for_destination(destination.index, SourceStore::System),
+        WinBootWriter::for_destination(destination.index, SourceStore::System)
+            .keeping_letters_of(source.disk.index),
     );
     let result = work(&mut reader, &mut writer, &mut boot);
     drop(boot);
@@ -299,6 +328,7 @@ where
         eprintln!("the snapshot was not released: {error}");
     }
     drop(locks);
+    drop(held);
     result
 }
 

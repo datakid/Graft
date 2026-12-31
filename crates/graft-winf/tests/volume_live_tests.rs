@@ -1,6 +1,6 @@
 #![cfg(all(windows, feature = "live-vhd"))]
 
-use graft_winf::{auto_mount_enabled, lock_and_dismount, AutoMountGuard};
+use graft_winf::{auto_mount_enabled, lock_and_dismount, lock_for_reading, AutoMountGuard};
 use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard};
@@ -60,4 +60,19 @@ fn u_lock_03_automount_is_restored_after_a_run_and_after_an_abort() {
     }));
     assert!(aborted.is_err());
     assert_eq!(auto_mount_enabled().expect("query after abort"), before);
+}
+
+#[test]
+fn u_lock_04_a_read_only_handle_locks_and_dismounts_and_keeps_what_was_written() {
+    let _serial = serialised();
+    let path = format!(r"{}:\graft-held.bin", letter());
+    std::fs::write(&path, b"written just before the lock").expect("write");
+    let lock = lock_for_reading(&device_path()).expect("lock with a read-only handle");
+    assert!(File::open(&path).is_err(), "a locked volume opens no files");
+    assert_eq!(lock.release(), Ok(()));
+    assert_eq!(
+        std::fs::read(&path).expect("read after release"),
+        b"written just before the lock"
+    );
+    std::fs::remove_file(&path).expect("remove");
 }
