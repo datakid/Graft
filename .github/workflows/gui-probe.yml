@@ -6,6 +6,8 @@ jobs:
   window:
     runs-on: windows-2022
     timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: build
@@ -13,7 +15,7 @@ jobs:
         run: |
           PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$PINNED" --profile minimal
-          RUSTFLAGS="-C target-feature=+crt-static" RUSTUP_TOOLCHAIN="$PINNED" cargo build -p graft-gui --locked --release
+          RUSTFLAGS="-C target-feature=+crt-static" RUSTUP_TOOLCHAIN="$PINNED" cargo build -p graft-cli -p graft-gui --locked --release
       - name: screenshots
         shell: pwsh
         run: |
@@ -30,8 +32,16 @@ jobs:
             $bmp.Save("$pwd/$name.png")
             Stop-Process -Id $p.Id -Force
           }
+          foreach ($exe in "graft", "graft-gui") {
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon("$pwd/target/release/$exe.exe")
+            if ($icon) { $icon.ToBitmap().Save("$pwd/icon-$exe.png") } else { Write-Host "RESULT ${exe}: no icon" }
+          }
           exit 0
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shots
-          path: "*.png"
+      - name: put the pictures on this throwaway branch
+        shell: bash
+        run: |
+          mkdir -p probe-shots
+          cp ./*.png probe-shots/
+          git add -f probe-shots
+          git -c user.name=probe -c user.email=probe@localhost commit -qm "probe: pictures"
+          git push -q origin HEAD:probe/w39-shot
