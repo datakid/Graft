@@ -7,7 +7,7 @@ use graft_engine::mock::MockDevice;
 use graft_engine::Progress;
 
 use crate::request::{listing, new_seed, run_options, settle, survey_from};
-use crate::state::{Choice, Confirmation, Finished, Listing, Survey};
+use crate::state::{Choice, Confirmation, Finished, Listing, ResumeRequest, Survey};
 
 pub trait Session: Send + Sync {
     fn is_simulation(&self) -> bool;
@@ -22,6 +22,17 @@ pub trait Session: Send + Sync {
         cancel: &CancelToken,
         progress: &Progress,
     ) -> Result<Finished, Stop>;
+
+    fn resume(
+        &self,
+        _request: &ResumeRequest,
+        _cancel: &CancelToken,
+        _progress: &Progress,
+    ) -> Result<Finished, Stop> {
+        Err(Stop::refused(
+            "refused: there is nothing to resume on practice disks",
+        ))
+    }
 
     fn cancel_token(&self) -> CancelToken {
         CancelToken::new()

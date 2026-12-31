@@ -2,11 +2,14 @@ use eframe::egui::{self, Color32, RichText, TextEdit, Ui};
 use graft_core::policy::Severity;
 use std::time::Duration;
 
+use crate::browse::Field;
 use crate::state::{App, Screen, STEPS};
 
 pub const SIMULATION_BANNER: &str =
     "SIMULATION: practice disks only. No real disk is read or changed.";
 pub const REAL_DISKS_BANNER: &str = "REAL DISKS: the destination disk you choose will be erased.";
+pub const NEXT_STEP: &str = "Next: shut down, unplug the source disk, and choose the new disk \
+                             in the firmware boot menu.";
 pub const EVIDENCE_LABEL: &str =
     "Folder for the run records, on a third disk (full path, for example E:\\graft):";
 
@@ -44,6 +47,8 @@ pub enum Action {
     Start,
     Cancel,
     Close,
+    Refresh,
+    Resume,
 }
 
 pub fn style(ctx: &egui::Context) {
@@ -82,6 +87,23 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Action> {
             if app.can_back() && ui.button("Back").clicked() {
                 action = Some(Action::Back);
             }
+            let lists = matches!(
+                app.screen(),
+                Screen::Source | Screen::Destination | Screen::Resume
+            );
+            if lists
+                && ui
+                    .add_enabled(app.can_refresh(), egui::Button::new("Refresh"))
+                    .clicked()
+            {
+                action = Some(Action::Refresh);
+            }
+            if app.screen() == Screen::Source
+                && app.can_resume()
+                && ui.button("Resume a stopped run").clicked()
+            {
+                app.open_resume();
+            }
             match app.screen() {
                 Screen::Source | Screen::Destination | Screen::Plan | Screen::Refusals => {
                     if ui
@@ -98,6 +120,15 @@ pub fn show(ctx: &egui::Context, app: &mut App) -> Option<Action> {
                         .clicked()
                     {
                         action = Some(Action::Start);
+                    }
+                }
+                Screen::Resume => {
+                    let ready = app.resume_request().is_some();
+                    if ui
+                        .add_enabled(ready, egui::Button::new("Resume the run"))
+                        .clicked()
+                    {
+                        action = Some(Action::Resume);
                     }
                 }
                 Screen::Progress => {
@@ -131,6 +162,7 @@ fn body(ui: &mut Ui, app: &mut App) {
     match app.screen() {
         Screen::Source => {
             ui.heading("Source disk (copied from)");
+            reading(ui, app);
             facts(ui, &app.listing().source);
             problem(ui, app);
         }
@@ -145,6 +177,7 @@ fn body(ui: &mut Ui, app: &mut App) {
         Screen::Confirmation => confirmation(ui, app),
         Screen::Progress => progress(ui, app),
         Screen::Verdict => verdict(ui, app),
+        Screen::Resume => resume(ui, app),
     }
 }
 
@@ -154,8 +187,17 @@ fn problem(ui: &mut Ui, app: &App) {
     }
 }
 
-fn destination(ui: &mut Ui, app: &mut App) {
-    ui.heading("Destination disk (will be erased)");
+fn reading(ui: &mut Ui, app: &App) {
+    if app.is_listing() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label("Reading the disks");
+        });
+    }
+}
+
+fn disk_choices(ui: &mut Ui, app: &mut App) {
+    reading(ui, app);
     let disks = app.listing().disks.clone();
     for disk in &disks {
         let chosen = app.chosen() == Some(disk.index);
@@ -171,14 +213,85 @@ fn destination(ui: &mut Ui, app: &mut App) {
             }
         });
     }
+}
+
+fn folder_field(ui: &mut Ui, app: &mut App, field: Field) {
+    let editable = !app.is_surveying();
+    ui.horizontal(|ui| {
+        let text = match field {
+            Field::Evidence => &mut app.evidence_folder,
+            Field::ResumeFolder => &mut app.resume_folder,
+        };
+        ui.add_enabled(
+            editable,
+            TextEdit::singleline(text).id_salt(("folder", field as u8)),
+        );
+        if ui
+            .add_enabled(editable, egui::Button::new("Browse"))
+            .clicked()
+        {
+            app.browse(field);
+        }
+    });
+    let Some(browser) = app.browser().filter(|browser| browser.field == field) else {
+        return;
+    };
+    let browser = browser.clone();
+    ui.group(|ui| {
+        match &browser.at {
+            Some(folder) => ui.label(format!("In {}", folder.display())),
+            None => ui.label("Choose a drive"),
+        };
+        ui.horizontal(|ui| {
+            if browser.at.is_some() && ui.button("Up").clicked() {
+                app.browse_up();
+            }
+            if browser.at.is_some() && ui.button("Use this folder").clicked() {
+                app.browse_take();
+            }
+            if ui.button("Close list").clicked() {
+                app.browse_close();
+            }
+        });
+        if let Some(problem) = &browser.problem {
+            ui.label(RichText::new(problem).color(colours(ui).danger));
+        }
+        for folder in &browser.folders {
+            let name = folder
+                .file_name()
+                .unwrap_or(folder.as_os_str())
+                .to_string_lossy()
+                .into_owned();
+            if ui.selectable_label(false, name).clicked() {
+                app.browse_into(folder.clone());
+            }
+        }
+    });
+}
+
+fn resume(ui: &mut Ui, app: &mut App) {
+    ui.heading("Resume a stopped run");
+    ui.label("Folder of the stopped run (it holds journal.tsv):");
+    folder_field(ui, app, Field::ResumeFolder);
+    ui.add_space(8.0);
+    ui.label("Destination disk of that run (it will be written again):");
+    disk_choices(ui, app);
+    ui.add_space(8.0);
+    ui.label("Type the serial number of the destination:");
+    ui.add(TextEdit::singleline(&mut app.typed_serial).id_salt("serial"));
+    ui.label("Type ERASE, a space, and the serial number:");
+    ui.add(TextEdit::singleline(&mut app.typed_destroy).id_salt("destroy"));
+    ui.label("If the checks gave warnings, type the serial number again to accept them:");
+    ui.add(TextEdit::singleline(&mut app.typed_warnings).id_salt("warnings"));
+}
+
+fn destination(ui: &mut Ui, app: &mut App) {
+    ui.heading("Destination disk (will be erased)");
+    disk_choices(ui, app);
     if !app.is_simulation() {
         ui.add_space(8.0);
         ui.label(EVIDENCE_LABEL);
-        let editable = !app.is_surveying();
-        ui.add_enabled(
-            editable,
-            TextEdit::singleline(&mut app.evidence_folder).id_salt("evidence"),
-        );
+        folder_field(ui, app, Field::Evidence);
     }
     if app.is_surveying() {
         ui.add_space(8.0);
@@ -318,6 +431,9 @@ fn verdict(ui: &mut Ui, app: &App) {
     };
     if let Some(headline) = app.headline() {
         ui.heading(RichText::new(headline).color(colour));
+    }
+    if app.is_success() {
+        ui.label(RichText::new(NEXT_STEP).strong());
     }
     match app.result() {
         Some(Ok(finished)) => {
