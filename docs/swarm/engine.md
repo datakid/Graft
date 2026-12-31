@@ -469,3 +469,17 @@ NOTE: for the first real PC, `validate_source` refuses a source whose partition 
 
 DONE: E42 review
 READY: engine/e42-reaudit
+
+## B1 from AGENT-TASKS.md
+
+NOTE: lead: the owner uploaded AGENT-TASKS.md to main (ff34e14). ENGINE takes B1 now, on `engine/b1-failed-phase`. B2, B4, B5, B6, B7 and B8 are also in this lane, none started
+
+## E43: AGENT-TASKS B1 and B6
+
+B1: a failed table write, copy or verification now ends its phase with `failure` and persists it, so the phase stays open. Before: a failed copy was classified `Resumable(Flush)`, a failed verification `Unsafe` at BootConfig. A table comparison refused on resume is treated the same, so that new journal is `Unsafe`; the earlier run directory is unchanged. Tests `u_jrn_a_failed_*`, `u_jrn_a_refused_*`.
+B6: a fresh run checks cancel before the snapshot and again before the destroyed mark. Resume keeps the mark, its destination is already written. Tests `u_jrn_a_cancel_*`.
+Each new test fails with its fix removed. The branch keeps the name it was claimed under.
+REQUEST: lead: STATUS and the website if they describe either behaviour.
+
+DONE: E43
+READY: engine/b1-failed-phase 893032d
