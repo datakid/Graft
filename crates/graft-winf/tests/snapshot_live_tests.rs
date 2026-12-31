@@ -386,3 +386,18 @@ fn w_snap_12_a_snapshot_reads_to_the_end_of_the_volume() {
     drop(device);
     provider.release(&id).expect("release");
 }
+
+#[test]
+fn w34_a_snapshot_that_outlasts_the_timeout_is_refused_and_the_next_one_works() {
+    let _serial = serialised();
+    let mut provider = WinSnapshotProvider::new(&[root()]).expect("provider");
+    let refused = provider
+        .create(Duration::from_millis(1))
+        .err()
+        .expect("a snapshot cannot be made in 1 ms")
+        .to_string();
+    assert!(refused.contains("snapshot timeout"), "{refused}");
+    let (id, device) = one(provider.create(TIMEOUT).expect("snapshot"));
+    drop(device);
+    provider.release(&id).expect("release");
+}
