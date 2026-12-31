@@ -27,6 +27,8 @@ pub struct BootReadBack {
     pub windows_entry_count: usize,
     pub device_disk_guid: Guid,
     pub device_partition_guid: Guid,
+    pub osdevice_disk_guid: Guid,
+    pub osdevice_partition_guid: Guid,
     pub loader_present: bool,
     pub source_bcd_digest_unchanged: bool,
 }
@@ -115,11 +117,23 @@ pub fn boot_checks_from_read_back(
                         read_back.device_partition_guid, windows.new_unique_guid
                     ),
                 ));
+            } else if read_back.osdevice_disk_guid != plan.disk_guid
+                || read_back.osdevice_partition_guid != windows.new_unique_guid
+            {
+                checks.push((
+                    BootCheck::Failed,
+                    format!(
+                        "BCD osdevice is disk {} partition {}, not destination partition {}",
+                        read_back.osdevice_disk_guid,
+                        read_back.osdevice_partition_guid,
+                        windows.new_unique_guid
+                    ),
+                ));
             } else {
                 checks.push((
                     BootCheck::BcdReferencesDestination,
                     format!(
-                        "BCD device references disk {} partition {}",
+                        "BCD device and osdevice reference disk {} partition {}",
                         read_back.device_disk_guid, read_back.device_partition_guid
                     ),
                 ));

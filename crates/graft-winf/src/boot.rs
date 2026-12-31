@@ -194,6 +194,16 @@ impl WinBootWriter {
         Ok(PathBuf::from(format!("{esp_root}{relative}")))
     }
 
+    fn element_guids(&self, entry: &BcdEntry, element: &str) -> Result<(Guid, Guid), BootError> {
+        let value = entry.value(element).unwrap_or_default();
+        let letter = device_drive_letter(value).ok_or_else(|| {
+            BootError::StoreUnreadable(format!(
+                "{element} element {value:?} is not partition=<drive letter>:"
+            ))
+        })?;
+        self.device_guids(letter)
+    }
+
     fn device_guids(&self, letter: char) -> Result<(Guid, Guid), BootError> {
         let unreadable = |message: String| BootError::StoreUnreadable(message);
         let volumes = volumes_of_letter(letter).map_err(|error| unreadable(error.to_string()))?;
@@ -426,21 +436,21 @@ impl WinBootWriter {
                 windows_entry_count: loaders.len(),
                 device_disk_guid: Guid::ZERO,
                 device_partition_guid: Guid::ZERO,
+                osdevice_disk_guid: Guid::ZERO,
+                osdevice_partition_guid: Guid::ZERO,
                 loader_present,
                 source_bcd_digest_unchanged,
             });
         }
-        let device = loaders[0].value("device").unwrap_or_default();
-        let letter = device_drive_letter(device).ok_or_else(|| {
-            BootError::StoreUnreadable(format!(
-                "device element {device:?} is not partition=<drive letter>:"
-            ))
-        })?;
-        let (device_disk_guid, device_partition_guid) = self.device_guids(letter)?;
+        let (device_disk_guid, device_partition_guid) = self.element_guids(loaders[0], "device")?;
+        let (osdevice_disk_guid, osdevice_partition_guid) =
+            self.element_guids(loaders[0], "osdevice")?;
         Ok(BootReadBack {
             windows_entry_count: 1,
             device_disk_guid,
             device_partition_guid,
+            osdevice_disk_guid,
+            osdevice_partition_guid,
             loader_present,
             source_bcd_digest_unchanged,
         })
