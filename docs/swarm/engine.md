@@ -502,3 +502,10 @@ REQUEST: lead: STATUS, README and the website if they list the command line.
 
 DONE: E45
 READY: engine/e45-selfcheck-help a7d17a5
+
+## E46: AGENT-TASKS B7
+
+`GuardedWriter::write` and `flush` use `map_device_error`, as `read` does. A removed disk is now `Aborted` whichever operation meets it, a short write is `GraftError::ShortWrite`, and a device cancel during a write is a cancel. One visible change: a disk removed at the Report phase flush ends ABORTED, it was INCOMPLETE. Tests `u_guard_every_device_error_arm_is_mapped` (all three operations) and `t_copy_04_short_write_detected`, which now asserts the `ShortWrite` variant (T-COPY-04).
+
+DONE: E46
+READY: engine/e46-error-kinds 9db0dc5
