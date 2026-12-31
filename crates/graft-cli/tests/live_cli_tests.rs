@@ -198,13 +198,6 @@ fn source_disk() -> (Vhd, char) {
         &format!("select volume {spare}\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac override\nremove letter={spare}\ngpt attributes=0xC000000000000000\n"),
         "hide",
     );
-    for disk in enumerate_disk_facts().expect("facts") {
-        if disk.index == vhd.index {
-            for volume in &disk.volumes {
-                println!("SOURCEVOLUME {volume:?}");
-            }
-        }
-    }
     (vhd, letter)
 }
 
@@ -464,6 +457,7 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
     );
     assert_eq!(code, 3, "{text}");
     assert!(text.contains("verify: partly checked"), "{text}");
+    assert!(!text.contains("FAILED"), "{text}");
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),
