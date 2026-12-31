@@ -462,12 +462,55 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
         &neutral,
         &["verify", "--evidence", &run, "--destination", &destination],
     );
+    if code != 0 {
+        dump_vendor(&machines, &runs[0]);
+    }
     assert_eq!(code, 0, "{text}");
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),
         "the copied payload differs"
     );
+}
+
+fn dump_vendor(machines: &Machines, run: &Path) {
+    use graft_engine::BlockDevice;
+    let text = std::fs::read_to_string(run.join("plan.json")).expect("plan");
+    let plan = LayoutPlan::parse_json(&text).expect("parse");
+    let part = plan.partitions.last().expect("a partition");
+    println!("DIFF part {part:?}");
+    let sector = u64::from(plan.sector_size);
+    let length = (part.last_lba - part.first_lba + 1) * sector;
+    let read = |index: u32, offset: u64| {
+        let mut disk = graft_winf::open_source(index).expect("open");
+        let mut bytes = vec![0u8; length as usize];
+        for (number, chunk) in bytes.chunks_mut(1 << 20).enumerate() {
+            disk.read_at(offset + ((number as u64) << 20), chunk)
+                .expect("read");
+        }
+        bytes
+    };
+    let left = read(machines.source.index, part.source_first_lba * sector);
+    let right = read(machines.destination.index, part.first_lba * sector);
+    let differing: Vec<usize> = (0..left.len() / 512)
+        .filter(|at| left[at * 512..][..512] != right[at * 512..][..512])
+        .collect();
+    println!(
+        "DIFF sectors={} first={:?}",
+        differing.len(),
+        &differing[..differing.len().min(40)]
+    );
+    let mft = u64::from_le_bytes(left[48..56].try_into().expect("mft"));
+    println!("DIFF mft_cluster={mft} cluster_sectors={}", left[13]);
+    for at in differing.iter().take(6) {
+        let (a, b) = (&left[at * 512..][..512], &right[at * 512..][..512]);
+        let first = (0..512).find(|i| a[*i] != b[*i]).expect("differs") & !15;
+        let end = (first + 96).min(512);
+        println!("DIFF sector {at} at {first}");
+        println!("DIFF head   {:02X?}", &a[..8]);
+        println!("DIFF source {:02X?}", &a[first..end]);
+        println!("DIFF copy   {:02X?}", &b[first..end]);
+    }
 }
 
 struct AutomountOn {
