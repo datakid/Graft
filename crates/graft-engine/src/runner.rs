@@ -169,6 +169,13 @@ impl<'a> Stage<'a> {
         }
     }
 
+    fn fail(self, detail: impl Into<String>) {
+        if let Some(phase) = self.phase {
+            self.journal.append(phase, Event::Failure, detail);
+            let _ = self.control.persist(self.journal);
+        }
+    }
+
     fn close(mut self, detail: impl Into<String>) -> Result<(), GraftError> {
         if let Some(phase) = self.phase.take() {
             self.journal.append(phase, Event::Exit, detail);
@@ -952,7 +959,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                                 stage.close(format!("{} bytes written", writer.bytes_written()))?;
                             }
                             Err(error) => {
-                                stage.close(format!("table write failed: {error}"))?;
+                                stage.fail(format!("table write failed: {error}"));
                                 return Err(error);
                             }
                         }
@@ -960,7 +967,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     Work::Resumed(_) => match compare_destination(destination, plan) {
                         Ok(()) => stage.close("destination table matches the plan")?,
                         Err(error) => {
-                            stage.close(format!("resume refused: {error}"))?;
+                            stage.fail(format!("resume refused: {error}"));
                             record_refusal(&journal, &outcome, evidence, &error)?;
                             return Err(error);
                         }
@@ -1008,7 +1015,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         break 'phases Verdict::Aborted;
                     }
                     Err(error) => {
-                        stage.close(format!("copy failed: {error}"))?;
+                        stage.fail(format!("copy failed: {error}"));
                         return Err(error);
                     }
                 }
@@ -1063,7 +1070,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     }
                     Err(error) if is_cancel(&error) => true,
                     Err(error) => {
-                        stage.close(format!("verification failed: {error}"))?;
+                        stage.fail(format!("verification failed: {error}"));
                         return Err(error);
                     }
                 };

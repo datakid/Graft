@@ -6569,3 +6569,110 @@ fn u_snap_a_failure_after_the_snapshot_aborts_before_any_write() {
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn u_jrn_a_failed_table_write_is_not_journaled_as_completed() {
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-table");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let mut destination = destination.with_fault(MockFault::FailAllWritesAfter(0));
+    assert!(run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    let class = classify_journal(&journal_of(&store)).unwrap();
+    assert!(matches!(class, RunClass::Unsafe(_)), "{class:?}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_failed_copy_resumes_at_copy() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-copy");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, mut destination, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let broken_at = windows.source_first_lba * 512 + 20 * MIB;
+    let mut broken = dense_source().with_fault(MockFault::ReadErrorAt(broken_at));
+    assert!(run(
+        &plan,
+        &mut broken,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Resumable(Phase::Copy)
+    );
+    resumes_to_the_uninterrupted_bytes(destination, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_failed_verify_resumes_at_verify() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, RunClass};
+    let directory = evidence_directory("jrn-verify");
+    let store = graft_engine::evidence::Evidence::create(&directory, "run-x").unwrap();
+    let (_source, destination, plan) = devices();
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|p| p.kind == PartitionKind::Windows)
+        .unwrap();
+    let broken_at = windows.first_lba * 512 + 20 * MIB;
+    let mut destination = destination.with_fault(MockFault::ReadErrorAt(broken_at));
+    assert!(run(
+        &plan,
+        &mut dense_source(),
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None
+    )
+    .is_err());
+    assert_eq!(
+        classify_journal(&journal_of(&store)).unwrap(),
+        RunClass::Resumable(Phase::Verify)
+    );
+    let destination = destination.with_fault(MockFault::None);
+    resumes_to_the_uninterrupted_bytes(destination, &plan, &store, &directory);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_jrn_a_refused_table_comparison_is_not_journaled_as_completed() {
+    use graft_core::journal::Phase;
+    use graft_engine::runner::{classify_journal, Boundary, RunClass};
+    let mut stopped = stopped_at("jrn-refused", Phase::Copy, Boundary::Enter);
+    stopped.destination.write_at(1024, &[0xAB; 512]).unwrap();
+    let (result, store) = resume_in(
+        &stopped.earlier,
+        &mut dense_source(),
+        &mut stopped.destination,
+        &stopped.directory,
+        "run-y",
+        &config(),
+    );
+    assert!(result.is_err());
+    let class = classify_journal(&journal_of(&store)).unwrap();
+    assert!(matches!(class, RunClass::Unsafe(_)), "{class:?}");
+    let _ = std::fs::remove_dir_all(&stopped.directory);
+}
