@@ -53,7 +53,9 @@ mod system {
     use crate::privilege::enable_hive_access;
     use std::ptr::{null, null_mut};
     use std::time::{Duration, Instant};
-    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+    use windows_sys::Win32::Foundation::{
+        ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, ERROR_SUCCESS,
+    };
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegEnumValueW, RegFlushKey, RegLoadKeyW, RegOpenKeyExW, RegSetValueExW,
         RegUnLoadKeyW, HKEY, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_BINARY,
@@ -195,8 +197,12 @@ mod system {
                     &mut handle,
                 )
             };
-            checked("RegOpenKeyExW", status, "MountedDevices")?;
-            rename_values(&Key(handle), moves)?
+            if status == ERROR_FILE_NOT_FOUND {
+                0
+            } else {
+                checked("RegOpenKeyExW", status, "MountedDevices")?;
+                rename_values(&Key(handle), moves)?
+            }
         };
         hive.unload()?;
         Ok(renamed)

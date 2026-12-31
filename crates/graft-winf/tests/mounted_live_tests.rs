@@ -79,3 +79,24 @@ fn w_mounted_01_letters_and_volume_names_follow_the_new_partition() {
     assert_eq!(data_of(&listing, r"\DosDevices\E:"), hex(&gpt_value(other)));
     assert_eq!(data_of(&listing, r"\DosDevices\F:"), hex(&[0x55; 12]));
 }
+
+#[test]
+fn w_mounted_02_a_hive_with_no_letter_table_needs_no_change() {
+    let id = std::process::id();
+    let root = std::env::temp_dir().join(format!("graft-hive-empty-{id}"));
+    let config = root.join(r"Windows\System32\config");
+    std::fs::create_dir_all(&config).expect("hive directory");
+    let file = config.join("SYSTEM").display().to_string();
+    let seed = format!(r"HKCU\Software\GraftHiveEmpty{id}");
+    reg(&["add", &format!(r"{seed}\Other"), "/f"]);
+    reg(&["save", &seed, &file, "/y"]);
+    reg(&["delete", &seed, "/f"]);
+
+    let moves = [PartitionMove {
+        from: Guid::from_bytes([0x21; 16]),
+        to: Guid::from_bytes([0x31; 16]),
+    }];
+    let renamed = rename_mounted_devices(&format!(r"{}\", root.display()), &moves);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(renamed.expect("rename"), 0);
+}
