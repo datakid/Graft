@@ -38,7 +38,7 @@ the entire migration can be exercised against in-memory devices with injected fa
 
 ## 2. The phase machine
 
-Every run advances through ten phases. Each phase boundary is journaled with an fsync before and
+Every run advances through eleven phases, 0 to 10. Each phase boundary is journaled with an fsync before and
 after, which is what makes interruption safe.
 
 | # | Phase | Writes | Idempotent |
@@ -52,7 +52,7 @@ after, which is what makes interruption safe.
 | 6 | Copy | device | yes, via manifest |
 | 7 | Flush | device | yes |
 | 8 | Verify | none | yes |
-| 9 | BootConfig | destination ESP | no, guarded by re-check |
+| 9 | BootConfig | boot files, `ReAgent.xml` and drive letters on the destination | no, guarded by re-check |
 | 10 | Report | evidence dir | yes |
 
 Resume is permitted only from phases 6, 7, 8 and 10. Every other interrupted phase must be
@@ -61,8 +61,9 @@ re-run from phase 0, because a partially written partition table is not a recove
 ## 3. Why the source is never written
 
 `graft-winf` opens the source with `GENERIC_READ` only. There is no code path that constructs a
-write handle for the source disk. The guarded writer in `graft-engine` additionally refuses any
-write offset that falls inside a source disk extent, and test T-WRITE-06 asserts it.
+write handle for the source disk. The guarded writer in `graft-engine` additionally refuses to
+write when the destination's serial is the source's, and refuses any offset outside the ranges the
+plan gives the destination.
 
 This is defence by construction, not by policy check.
 
@@ -72,8 +73,8 @@ A single aggregate digest over 400 GB proves nothing useful when it fails: it ca
 which region is wrong, and it cannot tell you whether the wrong region matters. Per-segment
 digests, recorded during the copy pass and re-computed after flush, produce the failing offset.
 
-It also makes resume possible: a segment with a recorded digest that was written and flushed can
-be trusted; a segment with no digest must be re-copied.
+Resume does not trust the record: it reads every planned segment again from the source and from
+the destination, writes only the segments that differ, and then verifies them all.
 
 ## 5. Why sector-exact copy instead of file copy
 
@@ -125,7 +126,8 @@ Three kinds of failure, never conflated:
 - No background process.
 - No filesystem parsing of NTFS. GRAFT never interprets NTFS; it copies bytes. This is why it
   cannot shrink a partition, and why it cannot damage one.
-- No modification of the migrated Windows installation.
+- No change to the migrated Windows installation beyond what it needs to start and to keep its
+  drive letters: the boot store, `ReAgent.xml` and `MountedDevices`.
 - No network access of any kind.
 
 ## 10. Deferred architecture, documented so it is not invented later

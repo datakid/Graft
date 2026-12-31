@@ -4,7 +4,7 @@
   --paper-card: #f7f5ee;
   --ink: #1c1b18;
   --ink-soft: #44423c;
-  --ink-faint: #78756c;
+  --ink-faint: #66635b;
   --rule: #c9c4b4;
   --rule-hard: #a8a293;
   --vermilion: #c2401f;
@@ -91,8 +91,6 @@ code {
   border-radius: 2px;
 }
 
-/* ---------- masthead ---------- */
-
 .masthead {
   position: sticky;
   top: 0;
@@ -113,11 +111,10 @@ code {
 }
 
 .mark {
-  font-family: var(--mono);
-  font-weight: 600;
-  font-size: 1rem;
-  letter-spacing: 0.42em;
-  text-transform: uppercase;
+  display: block;
+  height: 24px;
+  width: auto;
+  align-self: center;
 }
 
 .mast-meta {
@@ -137,8 +134,6 @@ code {
   padding: 0.2rem 0.55rem;
   white-space: nowrap;
 }
-
-/* ---------- rail ---------- */
 
 .rail {
   position: fixed;
@@ -209,8 +204,6 @@ code {
   }
 }
 
-/* ---------- layout ---------- */
-
 main {
   max-width: var(--maxw);
   margin: 0 auto;
@@ -222,8 +215,6 @@ main {
     padding: 0 var(--pad);
   }
 }
-
-/* ---------- hero ---------- */
 
 .hero {
   padding: clamp(2.5rem, 7vw, 5.5rem) 0 clamp(2rem, 4vw, 3rem);
@@ -351,8 +342,6 @@ main {
   line-height: 1.7;
 }
 
-/* ---------- bands ---------- */
-
 .band {
   padding: clamp(2.75rem, 6vw, 5rem) 0;
   border-bottom: 1px solid var(--rule);
@@ -405,8 +394,6 @@ main {
   margin: 0 0 2rem;
 }
 
-/* ---------- claim ---------- */
-
 .claim-block {
   border-left: 3px solid var(--ink);
   padding-left: clamp(1rem, 2.5vw, 2rem);
@@ -458,8 +445,6 @@ main {
   color: var(--ink-soft);
   margin: 0;
 }
-
-/* ---------- scope ---------- */
 
 .scope-cols {
   display: grid;
@@ -516,8 +501,6 @@ main {
   color: var(--vermilion);
   font-weight: 600;
 }
-
-/* ---------- partition figure ---------- */
 
 .partition-figure {
   border: 1px solid var(--rule-hard);
@@ -622,8 +605,6 @@ main {
   margin-right: 0.3rem;
 }
 
-/* ---------- phases ---------- */
-
 .phases {
   list-style: none;
   margin: 0 0 2rem;
@@ -711,8 +692,6 @@ main {
 .margin-note b {
   color: var(--ink);
 }
-
-/* ---------- register ---------- */
 
 .filter-bar {
   display: flex;
@@ -876,8 +855,6 @@ main {
   }
 }
 
-/* ---------- gates ---------- */
-
 .gate-meter {
   border: 1px solid var(--ink);
   padding: clamp(1rem, 2.5vw, 1.5rem);
@@ -1021,8 +998,6 @@ main {
   }
 }
 
-/* ---------- environment ---------- */
-
 .tiers {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
@@ -1123,8 +1098,6 @@ main {
   font-size: 0.7rem;
 }
 
-/* ---------- limits ---------- */
-
 .limits-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -1189,8 +1162,6 @@ main {
   max-width: 74ch;
   margin: 0;
 }
-
-/* ---------- state ---------- */
 
 .state-grid {
   display: grid;
@@ -1296,8 +1267,6 @@ main {
   font-size: inherit;
   color: inherit;
 }
-
-/* ---------- colophon ---------- */
 
 .colophon {
   border-top: 2px solid var(--ink);

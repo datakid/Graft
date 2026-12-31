@@ -21,7 +21,6 @@
     return Array.prototype.slice.call((root || document).querySelectorAll(selector));
   }
 
-  /* ---- register filtering ---- */
 
   function initRegister() {
     var body = byId("regBody");
@@ -81,7 +80,6 @@
     apply();
   }
 
-  /* ---- gate meter ---- */
 
   function initGates() {
     var list = byId("gateList");
@@ -134,7 +132,6 @@
     }
   }
 
-  /* ---- register counters ---- */
 
   function initCounts() {
     var body = byId("regBody");
@@ -161,7 +158,6 @@
     }
   }
 
-  /* ---- rail highlight ---- */
 
   function initRail() {
     var links = all("[data-rail]");
@@ -206,7 +202,6 @@
     });
   }
 
-  /* ---- boot ---- */
 
   function boot() {
     var missing = GATE_IDS.filter(function (id) {

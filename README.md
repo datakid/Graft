@@ -1,4 +1,9 @@
-# GRAFT
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/graft-lockup-dark.svg">
+  <img src="logo/graft-lockup.svg" alt="GRAFT" height="72">
+</picture>
+</h1>
 
 Move an installed Windows 11 system from one physical disk to another so that the destination
 boots on its own, with the source disk physically removed. Applications, accounts, permissions
@@ -54,9 +59,10 @@ impossible to hide.
 ## What is out of scope, and refused at preflight
 
 Shrinking to a smaller disk. Growing the Windows partition. BitLocker sources. Dynamic disks,
-Storage Spaces, RAID, LDM. BIOS/MBR boot. Windows spanning multiple disks. Third-party boot
-managers. Windows running permanently from USB. Migration between different machines. 512e to 4Kn
-sector conversion.
+Storage Spaces, RAID, LDM. BIOS/MBR boot. Windows spanning multiple disks. Windows running
+permanently from USB. Migration between different machines. 512e to 4Kn sector conversion.
+
+Third-party boot managers are unsupported and are not detected.
 
 See `docs/REFUSALS.md` for all 20 refusal codes and 9 warnings.
 

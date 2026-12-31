@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: wait. E41 and everything before it are DONE and merged. The next job follows the first run on a real PC.
+NOW: E43, E44, E45, E46, then E47. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
 
 E41: the window shows what is on each disk before one is chosen, `graft probe` does not. Under each disk in `disks_report` print one line per volume Windows sees on it (letter or `no letter`, label, file system, size). With none, say `blank, no partition table` when the partition style is unknown, otherwise `no volumes Windows can see; it may still hold data`. The refusal lines and `can be a destination` stay as they are. Done when tests cover a disk with volumes, a blank disk and a partitioned disk without volumes, and the boot test still passes.
 
@@ -57,6 +57,11 @@ E40: `graft probe` without `--destination` lists the other disks by name only, s
 | E37 | D-58. Before the snapshot, ask `graft_winf::volume::auto_mount_enabled()`. When it says off, print one warning that the copy will start with automounting off and that `mountvol /E` turns it on, and write the same line to log.txt. A failed query is REFUSED, as any detection is. | a test for each of on, off and failed query, shown to fail without the change |
 | E38 | `resume` has never run against real Windows devices. In `graft-cli/tests/live_cli_tests.rs`, stop a run between two VHDs during Transfer with the cancel token, then `resume` it to PASS with the payload equal. Second case: detach and reattach the destination with automounting on before resuming, as after a reboot. If Windows gives it a drive letter and `resume` refuses, do not change the refusal: put the exact output and what the user has to do in your notes. | both cases run in `winf-live`; the first one shown to fail when resume copies nothing |
 | E39 | D-59, after `W27 merged`. Hold `graft_winf::KeepAwake` for the whole of `run`, `resume` and `verify`, on the command line and so in the window. A failed request is one warning, never a stop. | a test that the guard is taken and released on success, failure and cancel |
+| E43 | AGENT-TASKS B1 and B6: a failed phase is journaled as completed, and an early cancel marks an untouched disk destroyed. | injected errors give `Unsafe` for PartitionTable, `Resumable(Copy)` for Copy, `Resumable(Verify)` for Verify; cancel during the snapshot gives `Restartable` and no write |
+| E44 | AGENT-TASKS B2, first half (D-64): `graft verify` that skips a copied partition says partly checked and exits 3. No second digest set: Windows writes to the mounted copy after the boot step. | one flipped byte in the Windows partition of a mock destination never gives exit 0; tell LEAD, `scripts/boot-test` expects 0 today |
+| E45 | AGENT-TASKS B4 and B8: `selfcheck` exit code, `--help`, `-h`, `help`, `--version`. | tests for each; CI checks the selfcheck exit code |
+| E46 | AGENT-TASKS B7: write and flush errors keep their type. | `u_guard_every_device_error_arm_is_mapped` covers all three operations |
+| E47 | AGENT-TASKS B5: `graft repair-boot` (serial, both confirmations, destination table, a recorded clean verify, then only the boot step and read-back). Send the design in your note before the code. | a run whose boot step failed reaches PASS without copying again, on mocks |
 
 ## STANDBY
 
