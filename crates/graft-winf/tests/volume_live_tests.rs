@@ -1,6 +1,9 @@
 #![cfg(all(windows, feature = "live-vhd"))]
 
-use graft_winf::{auto_mount_enabled, lock_and_dismount, AutoMountGuard};
+use graft_winf::{
+    auto_mount_enabled, lock_and_dismount, restore_left_off, restore_owed_automount,
+    AutoMountGuard, AUTOMOUNT_RECORD,
+};
 use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard};
@@ -60,4 +63,51 @@ fn u_lock_03_automount_is_restored_after_a_run_and_after_an_abort() {
     }));
     assert!(aborted.is_err());
     assert_eq!(auto_mount_enabled().expect("query after abort"), before);
+}
+
+fn mountvol(flag: &str) {
+    let status = std::process::Command::new("mountvol")
+        .arg(flag)
+        .status()
+        .expect("run mountvol");
+    assert!(status.success(), "mountvol {flag}: {status}");
+}
+
+#[test]
+fn w36_a_run_that_never_restored_is_put_right_from_its_note() {
+    let _serial = serialised();
+    let before = auto_mount_enabled().expect("query automount");
+    let folder = std::env::temp_dir().join(format!("graft_w36_live_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let note = folder.join(AUTOMOUNT_RECORD);
+    let on = || auto_mount_enabled().expect("query automount");
+    let off_noted = || AutoMountGuard::disable_recorded(&folder).expect("disable automount");
+    mountvol("/E");
+
+    std::mem::forget(off_noted());
+    assert!(!on() && note.is_file());
+    assert!(restore_left_off(&folder).expect("restore from the note"));
+    assert!(on() && !note.exists());
+    assert!(!restore_left_off(&folder).expect("nothing left to restore"));
+
+    off_noted().restore().expect("restore automount");
+    assert!(on() && !note.exists());
+
+    let guard = off_noted();
+    restore_owed_automount();
+    assert!(on() && !note.exists());
+    drop(guard);
+
+    std::mem::forget(off_noted());
+    drop(off_noted());
+    assert!(on() && !note.exists(), "the second run lost the setting");
+
+    mountvol("/N");
+    let guard = off_noted();
+    assert!(!note.exists());
+    drop(guard);
+    assert!(!on() && !restore_left_off(&folder).expect("nothing to restore"));
+
+    mountvol(if before { "/E" } else { "/N" });
+    let _ = std::fs::remove_dir_all(&folder);
 }

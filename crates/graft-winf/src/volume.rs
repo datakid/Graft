@@ -1,4 +1,5 @@
 use crate::assemble::encrypted_unless_proven_otherwise;
+use crate::automount::{automount_is_owed, forget_note, note_before_disabling};
 use crate::device::read_positioned;
 use crate::disk::physical_drive_path;
 use crate::enumerate::volume_extents;
@@ -12,7 +13,9 @@ use crate::probe::{
 };
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::path::{Path, PathBuf};
 use std::ptr;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use windows_sys::Win32::Foundation::{
     ERROR_HANDLE_EOF, ERROR_INVALID_DATA, ERROR_INVALID_NAME, ERROR_INVALID_PARAMETER,
     ERROR_NO_MORE_FILES, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
@@ -304,10 +307,42 @@ pub fn auto_mount_enabled() -> Result<bool, WinError> {
     query_auto_mount(&handle)
 }
 
+static OWED: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn owed() -> MutexGuard<'static, Option<PathBuf>> {
+    OWED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn record_error(error: std::io::Error) -> WinError {
+    let code = error.raw_os_error().unwrap_or(0) as u32;
+    WinError::new("WriteFile", code, format!("automount record: {error}"))
+}
+
+pub fn restore_left_off(folder: &Path) -> Result<bool, WinError> {
+    if !automount_is_owed(folder) {
+        return Ok(false);
+    }
+    let handle = open_device(MOUNT_MANAGER_PATH, GENERIC_READ | GENERIC_WRITE)?;
+    let off = !query_auto_mount(&handle)?;
+    if off {
+        set_auto_mount(&handle, true)?;
+    }
+    forget_note(folder).map_err(record_error)?;
+    Ok(off)
+}
+
+pub fn restore_owed_automount() {
+    let folder = owed().clone();
+    if let Some(folder) = folder {
+        let _ = restore_left_off(&folder);
+    }
+}
+
 pub struct AutoMountGuard {
     handle: Handle,
     previous_enabled: bool,
     restored: bool,
+    record: Option<PathBuf>,
 }
 
 impl AutoMountGuard {
@@ -319,7 +354,25 @@ impl AutoMountGuard {
             handle,
             previous_enabled,
             restored: false,
+            record: None,
         })
+    }
+
+    pub fn disable_recorded(folder: &Path) -> Result<AutoMountGuard, WinError> {
+        let handle = open_device(MOUNT_MANAGER_PATH, GENERIC_READ | GENERIC_WRITE)?;
+        let enabled_now = query_auto_mount(&handle)?;
+        let previous_enabled = note_before_disabling(folder, enabled_now).map_err(record_error)?;
+        if previous_enabled {
+            *owed() = Some(folder.to_path_buf());
+        }
+        let guard = AutoMountGuard {
+            handle,
+            previous_enabled,
+            restored: false,
+            record: previous_enabled.then(|| folder.to_path_buf()),
+        };
+        set_auto_mount(&guard.handle, false)?;
+        Ok(guard)
     }
 
     fn restore_once(&mut self) -> Result<(), WinError> {
@@ -328,6 +381,10 @@ impl AutoMountGuard {
         }
         if self.previous_enabled {
             set_auto_mount(&self.handle, true)?;
+        }
+        if let Some(folder) = self.record.take() {
+            *owed() = None;
+            let _ = forget_note(&folder);
         }
         self.restored = true;
         Ok(())
