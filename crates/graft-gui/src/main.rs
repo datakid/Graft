@@ -2,8 +2,8 @@
 
 use std::process::ExitCode;
 
-use eframe::egui;
 use graft_gui::fonts::system_fonts;
+use graft_gui::icon::viewport;
 use graft_gui::session::default_session;
 use graft_gui::shell::Shell;
 use graft_gui::view;
@@ -18,9 +18,7 @@ fn start() -> Result<(), String> {
     };
     let shell = Shell::new(session);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([820.0, 560.0])
-            .with_min_inner_size([640.0, 420.0]),
+        viewport: viewport(),
         centered: true,
         ..Default::default()
     };
