@@ -21,8 +21,9 @@ foreach ($line in Get-Content C:\graft-test\data.sha256) {
 }
 Say "DATA good=$good bad=$bad"
 Say "DATALETTER $letter"
-foreach ($part in @(Get-Partition -DiskNumber $disk.Number | Where-Object { $_.IsHidden })) {
-    Set-Partition -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber -GptType "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}" -IsHidden $false -NoDefaultDriveLetter $false
+foreach ($part in @(Get-Partition -DiskNumber $disk.Number | Where-Object { $_.Size -in 300MB, 500MB })) {
+    Set-Partition -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber -GptType "{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}"
+    Set-Partition -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber -IsHidden $false -NoDefaultDriveLetter $false
     Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber -AssignDriveLetter
 }
 $good = 0
