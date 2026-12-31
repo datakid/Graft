@@ -9,10 +9,15 @@ permissions:
 
 jobs:
   probe:
-    runs-on: windows-2025
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
     steps:
       - uses: actions/checkout@v4
-      - run: cargo build -p graft-cli --locked
-      - shell: powershell
-        run: ./scripts/probe/hidden.ps1
+      - shell: pwsh
+        run: ./scripts/winf-live-setup.ps1
+      - shell: bash
+        run: cargo test -p graft-cli --locked --features live-vhd --test live_cli_tests w_cli_01 -- --test-threads=1 --nocapture
