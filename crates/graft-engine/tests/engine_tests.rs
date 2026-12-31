@@ -6200,9 +6200,16 @@ fn u_boot_recheck_that_hashed_nothing_is_not_made() {
             .find(|check| check.name == CONTENT)
             .unwrap()
     };
-    assert_eq!(content(&plan, &mut destination).outcome, Outcome::Holds);
+    let partly = content(&plan, &mut destination);
+    assert_eq!(partly.outcome, Outcome::Partly, "{}", partly.detail);
     let none = content(&rewritten, &mut destination);
     assert_eq!(none.outcome, Outcome::NotMade, "{}", none.detail);
+    let mut unskipped = plan.clone();
+    unskipped
+        .partitions
+        .retain(|target| !matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows));
+    let whole = content(&unskipped, &mut destination);
+    assert_eq!(whole.outcome, Outcome::Holds, "{}", whole.detail);
     let _ = std::fs::remove_dir_all(&store_root);
 }
 

@@ -820,20 +820,28 @@ pub fn verify_destination<D: BlockDevice>(record: &RunRecord, destination: &mut 
     );
     let mut failed = false;
     let mut not_made = false;
+    let mut partly = false;
     for check in &checks {
         let word = match check.outcome {
             Outcome::Holds => "ok",
+            Outcome::Partly => "partly",
             Outcome::Fails => "FAILED",
             Outcome::NotMade => "not made",
         };
         failed |= check.outcome == Outcome::Fails;
         not_made |= check.outcome == Outcome::NotMade;
+        partly |= check.outcome == Outcome::Partly;
         println!("{word:<8}  {}: {}", check.name, check.detail);
     }
     let (summary, code) = if failed {
         ("a check failed", EXIT_FAIL)
     } else if not_made {
         ("a check could not be made", EXIT_ABORTED)
+    } else if partly {
+        (
+            "partly checked, not every copied partition was re-read",
+            EXIT_ABORTED,
+        )
     } else {
         ("all checks hold", EXIT_PASS)
     };

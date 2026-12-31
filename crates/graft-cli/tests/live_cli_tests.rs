@@ -444,7 +444,8 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
         &neutral,
         &["verify", "--evidence", &run, "--destination", &destination],
     );
-    assert_eq!(code, 0, "{text}");
+    assert_eq!(code, 3, "{text}");
+    assert!(text.contains("verify: partly checked"), "{text}");
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),
