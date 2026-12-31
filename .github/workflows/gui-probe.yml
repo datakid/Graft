@@ -1,0 +1,37 @@
+name: gui-probe
+on:
+  push:
+    branches: ["probe/w39-shot"]
+jobs:
+  window:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          RUSTFLAGS="-C target-feature=+crt-static" RUSTUP_TOOLCHAIN="$PINNED" cargo build -p graft-gui --locked --release
+      - name: screenshots
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($name in "source", "resume") {
+            if ($name -eq "resume") { $env:GRAFT_SHOT = "1" }
+            $p = Start-Process "target/release/graft-gui.exe" -PassThru
+            Start-Sleep 20
+            if ($p.HasExited) { Write-Host "RESULT ${name}: window gone"; continue }
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$pwd/$name.png")
+            Stop-Process -Id $p.Id -Force
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: "*.png"

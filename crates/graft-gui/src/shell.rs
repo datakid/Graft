@@ -156,6 +156,10 @@ impl Shell {
 
     pub fn frame(&mut self, ctx: &egui::Context) {
         self.poll();
+        if std::env::var_os("GRAFT_SHOT").is_some() && self.app.can_resume() {
+            self.app.open_resume();
+            self.app.browse(crate::browse::Field::ResumeFolder);
+        }
         let running = self.app.screen() == Screen::Progress;
         if running && ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
