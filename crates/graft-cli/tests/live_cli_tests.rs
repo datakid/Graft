@@ -500,17 +500,51 @@ fn dump_vendor(machines: &Machines, run: &Path) {
         differing.len(),
         &differing[..differing.len().min(40)]
     );
-    let mft = u64::from_le_bytes(left[48..56].try_into().expect("mft"));
-    println!("DIFF mft_cluster={mft} cluster_sectors={}", left[13]);
-    for at in differing.iter().take(6) {
-        let (a, b) = (&left[at * 512..][..512], &right[at * 512..][..512]);
-        let first = (0..512).find(|i| a[*i] != b[*i]).expect("differs") & !15;
-        let end = (first + 96).min(512);
-        println!("DIFF sector {at} at {first}");
-        println!("DIFF head   {:02X?}", &a[..8]);
-        println!("DIFF source {:02X?}", &a[first..end]);
-        println!("DIFF copy   {:02X?}", &b[first..end]);
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for at in &differing {
+        match ranges.last_mut() {
+            Some(last) if last.1 + 1 == *at => last.1 = *at,
+            _ => ranges.push((*at, *at)),
+        }
     }
+    println!("DIFF ranges={ranges:?}");
+    let names = |bytes: &[u8]| {
+        let mut found = std::collections::BTreeSet::new();
+        for start in 0..2 {
+            let mut word = String::new();
+            for pair in bytes[start..].chunks_exact(2) {
+                if pair[1] == 0 && (0x20..0x7f).contains(&pair[0]) {
+                    word.push(pair[0] as char);
+                } else {
+                    if word.len() >= 4 {
+                        found.insert(word.clone());
+                    }
+                    word.clear();
+                }
+            }
+        }
+        found
+    };
+    for (first, last) in &ranges {
+        let span = first * 512..(last + 1) * 512;
+        let (a, b) = (names(&left[span.clone()]), names(&right[span.clone()]));
+        println!(
+            "DIFF range {first}..{last} head {:?} added {:?} removed {:?}",
+            String::from_utf8_lossy(&right[span.start..span.start + 4]),
+            b.difference(&a).collect::<Vec<_>>(),
+            a.difference(&b).collect::<Vec<_>>()
+        );
+    }
+    let script = format!(
+        "Get-Partition -DiskNumber {},{} | ForEach-Object {{ 'PART disk={{0}} number={{1}} hidden={{2}} paths={{3}}' -f $_.DiskNumber,$_.PartitionNumber,$_.IsHidden,($_.AccessPaths -join ' ') }}; Get-CimInstance Win32_Volume | ForEach-Object {{ 'VOLUME {{0}} label={{1}} letter={{2}}' -f $_.DeviceID,$_.Label,$_.DriveLetter }}; Get-WinEvent -FilterHashtable @{{LogName='System';ProviderName='Microsoft-Windows-Ntfs';StartTime=(Get-Date).AddMinutes(-4)}} -ErrorAction SilentlyContinue | Sort-Object TimeCreated | ForEach-Object {{ 'EVENT {{0:HH:mm:ss.fff}} {{1}} {{2}}' -f $_.TimeCreated,$_.Id,($_.Message -replace '\\s+',' ') }}; Get-Disk -Number {},{} | ForEach-Object {{ 'DISK {{0}} offline={{1}}' -f $_.Number,$_.IsOffline }}",
+        machines.source.index, machines.destination.index, machines.source.index, machines.destination.index
+    );
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .expect("powershell");
+    println!("{}", String::from_utf8_lossy(&output.stdout));
+    println!("{}", String::from_utf8_lossy(&output.stderr));
 }
 
 struct AutomountOn {
