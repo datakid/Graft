@@ -1,4 +1,5 @@
 use core::ffi::c_void;
+use std::time::{Duration, Instant};
 
 pub type Hresult = i32;
 
@@ -241,6 +242,30 @@ pub fn async_outcome(
         VSS_S_ASYNC_PENDING if deadline_passed => AsyncOutcome::TimedOut,
         VSS_S_ASYNC_PENDING => AsyncOutcome::Pending,
         other => AsyncOutcome::Failed(other),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Deadline {
+    started: Instant,
+    limit: Duration,
+}
+
+impl Deadline {
+    pub fn new(started: Instant, limit: Duration) -> Deadline {
+        Deadline { started, limit }
+    }
+
+    pub fn left(&self, now: Instant) -> Duration {
+        self.limit
+            .saturating_sub(now.saturating_duration_since(self.started))
+    }
+
+    pub fn overrun(&self, step: &str) -> String {
+        format!(
+            "{step} did not finish within the {} s snapshot timeout",
+            self.limit.as_secs()
+        )
     }
 }
 
