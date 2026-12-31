@@ -483,3 +483,13 @@ REQUEST: lead: STATUS and the website if they describe either behaviour.
 
 DONE: E43
 READY: engine/b1-failed-phase 893032d
+
+## E44: AGENT-TASKS B2, first half (D-64)
+
+`graft verify` now ends "partly checked, not every copied partition was re-read" with exit 3 when a copied partition was skipped. A failed check still exits 1. With an ESP or Windows partition in the plan it can no longer exit 0. Tests `u_cli_verify_never_passes_a_changed_windows_partition`, `u_cli_verify_of_a_run_is_partly_checked_and_writes_nothing`; `w_cli_01` now expects 3.
+
+REQUEST: lead: `scripts/boot-test/host.py` passes on `GRAFT-MIGRATED run=0 verify=0`, which is now `verify=3`. `boot-test` fails on this branch until that line changes, so it was not run here
+REQUEST: lead: STATUS, README and the website if they describe `verify`
+
+DONE: E44
+READY: engine/e44-partly-checked 69f05c2
