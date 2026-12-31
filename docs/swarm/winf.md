@@ -345,3 +345,4 @@ NOTE: W39: Refresh, folder list for both folder fields, Resume, background listi
 NOTE: W39: a resume that fails after its checks pass prints the reason to the console only, because `resume_on_this_machine` returns just a code; the window shows the code. W37 should return the message.
 DONE: W39
 READY: winf/w39-app d7f6b02 run 52915258522 all green
+NOTE: first real PC (owner, 2026-12-31, build of run 52685097613): `probe` and `plan` ran. 1000 GB SATA source, build 26300, UEFI, secure boot on, ready to be copied. Only USB sticks as other disks, so R02 and R05 refused as they should. No `run` yet. R05 gives bytes only and does not say that the last partition, ending at the disk's end, sets the size.
