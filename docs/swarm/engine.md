@@ -469,3 +469,7 @@ NOTE: for the first real PC, `validate_source` refuses a source whose partition 
 
 DONE: E42 review
 READY: engine/e42-reaudit
+
+## B1 from AGENT-TASKS.md
+
+NOTE: lead: the owner uploaded AGENT-TASKS.md to main (ff34e14). ENGINE takes B1 now, on `engine/b1-failed-phase`. B2, B4, B5, B6, B7 and B8 are also in this lane, none started
