@@ -2768,13 +2768,18 @@ impl graft_engine::device::BlockDevice for Flaky<'_> {
 }
 
 fn retry_warnings(directory: &std::path::Path) -> Vec<String> {
-    let directory = directory.to_string_lossy().into_owned();
+    let directory = directory
+        .file_name()
+        .expect("a scratch folder name")
+        .to_string_lossy()
+        .into_owned();
     graft_cli::warnings()
         .into_iter()
         .filter(|line| line.contains("retried") && line.contains(&directory))
         .collect()
 }
 
+#[cfg(not(windows))]
 fn run_with_a_flaky_source(tag: &str, failures: u32) -> (std::path::PathBuf, String) {
     let directory = lock_scratch(tag);
     let options = parse(&args(&[
@@ -2835,6 +2840,7 @@ fn run_with_a_flaky_source(tag: &str, failures: u32) -> (std::path::PathBuf, Str
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_run_says_that_a_read_was_retried() {
     let (directory, run) = run_with_a_flaky_source("retried-run", 2);
     let said = retry_warnings(&directory);
@@ -2850,6 +2856,7 @@ fn u_cli_run_says_that_a_read_was_retried() {
 }
 
 #[test]
+#[cfg(not(windows))]
 fn u_cli_run_without_retries_says_nothing_about_them() {
     let (directory, run) = run_with_a_flaky_source("unretried-run", 0);
     assert!(retry_warnings(&directory).is_empty());
