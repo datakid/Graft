@@ -548,3 +548,4 @@ Tests `u_cli_run_says_that_a_read_was_retried`, `u_cli_run_without_retries_says_
 NOTE: lead: `repair-boot` makes no retried device read or write today, its table reads are checks made once, so the line is wired there but cannot appear and has no test.
 REQUEST: lead: STATUS, LIMITS and the website on the warning.
 DONE: E51
+READY: engine/e51-retry-warning bf9f783
