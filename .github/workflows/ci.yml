@@ -22,7 +22,7 @@ jobs:
     name: fmt (pinned)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -40,7 +40,7 @@ jobs:
         channel: [pinned, stable]
         crate: [graft-core, graft-engine, graft-cli, graft-winf]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -64,7 +64,7 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
         channel: [pinned, stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -90,7 +90,7 @@ jobs:
       matrix:
         channel: [pinned, stable]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -109,7 +109,7 @@ jobs:
     name: live-fat (ubuntu-24.04, real mkfs.fat and mcopy)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -126,7 +126,7 @@ jobs:
     name: winf-live (windows-2022, VHD)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -149,7 +149,7 @@ jobs:
     name: clippy-windows (windows-2022)
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -168,7 +168,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -187,7 +187,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -206,7 +206,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -221,7 +221,7 @@ jobs:
     name: audit (style, parity, gates)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -234,7 +234,7 @@ jobs:
     name: vectors-gate (every reference vector captured and locked)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -261,7 +261,7 @@ jobs:
     name: honesty (selfcheck, no false PASS)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -291,7 +291,7 @@ jobs:
     name: traceability (every plan id has one t_ test)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -315,7 +315,7 @@ jobs:
     name: msrv (declared rust-version)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: toolchain
         shell: bash
         run: |
@@ -328,8 +328,8 @@ jobs:
     name: licenses and bans
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check licenses bans sources advisories
 
@@ -338,7 +338,7 @@ jobs:
     runs-on: ubuntu-24.04
     if: ${{ startsWith(github.head_ref || github.ref_name, 'core/') || startsWith(github.head_ref || github.ref_name, 'engine/') || startsWith(github.head_ref || github.ref_name, 'winf/') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - name: lane diff
