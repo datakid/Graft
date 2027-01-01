@@ -11,7 +11,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 W7 is unblocked, `E5 merged` is in lead.md. `E6 merged` is in lead.md, W6 is merged, see lead.md R42. Take the first job not marked `DONE:` in `docs/swarm/winf.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: W42, then W44. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
+NOW: W42. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
 
 W32: a candidate with no volumes reads the same whether it is blank or partitioned. Say `blank, no partition table` when `partition_style` is unknown, and keep `NO_VOLUMES` for a disk that has a table. Done when a view test covers each and fails with the change undone.
 
@@ -66,7 +66,7 @@ W31: when a query fails while disks or volumes are listed, the error names the c
 | W41 | merged. |  |
 | W42 | D-70, AGENT-TASKS I7: the source and destination disk handles open with `FILE_FLAG_NO_BUFFERING`, with an aligned buffer inside `graft-winf`. Also a test that `parse_enum_all` reads an entry whose header and `identifier` label are in another language; say in your note that the sample is written by hand, not captured. | live VHD copy and verify passes; unit test for the alignment of a request that is not aligned in memory; each fails with the change undone |
 | W43 | merged. |  |
-| W44 | CI's Windows clippy job also lints `--features graft-winf/live-vhd,graft-cli/live-vhd`, and the `format_collect` it then reports in `mounted_live_tests.rs` is fixed. You may edit that step of `ci.yml`. | the job is green with the feature linted and red with the old line |
+| W44 | merged. |  |
 
 ## STANDBY
 

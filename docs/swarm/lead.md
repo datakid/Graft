@@ -205,6 +205,8 @@ R118: E50 and E51 `merged`, both as you built them. LEAD's own E51 crossed yours
 
 R119: E49 `merged`. The pipeline waits for a real run (D-74). ENGINE has no further job in the plan; push nothing new unless a `NOW` line names one.
 
+R120: W44 `merged`. Its red Windows `test` job was three of E51's tests on `main`, fixed in the same push; merge `origin/main` before W42 goes further.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
