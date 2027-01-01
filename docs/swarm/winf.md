@@ -357,3 +357,9 @@ READY: winf/w41-writer-retry f95f5e4 run 53103067916 all green, merge this first
 NOTE: W39, W40: `origin/main` merged in again (`build.rs` now does both the commit hash and the icon). Their only red job is the `w_cli_01` failure above (plus `ownership` for W40).
 NOTE: W37: start-up errors and panics show a dialog; snapshot, in-use volume and automatic mounting warnings are on the result screen and in the run log; Windows shutdown is heard by a hidden window; `bcdboot` and friends open no console. A Windows run showed subsystem 2, the window with no console, and the dialog for a forced start-up error (probe/w37-shot). The shutdown window is tested by sending it the messages, not by shutting a PC down. Stacked on W39, W40 and W41.
 REQUEST: lead: W37 edits `graft-cli/src/lib.rs` (a list of what was said, so `Stop::report` reaches the window), outside my lane.
+
+NOTE: W43: `make.py` writes `graft.res` (for `graft.exe`) and `graft-gui.res`, each with the icon and its version resource; `graft-cli/build.rs` is unchanged. After a version bump, run `make.py` again; `w43_each_program_names_itself_and_its_crate_version` fails until then. Both version tests fail with the old resource file.
+DONE: W43
+READY: winf/w43-version c9f9eaf run 53143460631 all green
+NOTE: `clippy --features live-vhd` on windows-msvc fails `format_collect` in `graft-winf/tests/mounted_live_tests.rs:21`; CI does not lint that feature.
+NOTE: W42 is not ready: CI is green, but its boot test fails in some runs (3 of 6; 0 of 2 without it). Finding out why.
