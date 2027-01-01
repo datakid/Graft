@@ -511,3 +511,12 @@ Writes: the boot step and read-back only, through the existing `BootWriter`. The
 Runner change: `manifest.tsv` is saved with its verified marks before `Verify` is journaled as exited, so a run killed in the boot step can be repaired.
 Evidence: a new run directory. Its journal is the earlier one up to the `Verify` exit, then `BootConfig`, `Report` and, on PASS, `Done`, so a second repair works from either.
 Limit: PASS rests on the recorded verify. The copy is not read again, so writes made to it since (booting it, mounting it) are not seen.
+
+## E47: built as designed above
+
+Engine `repair_admit`, `repair_check`, `repair_boot`; `graft repair-boot` on both builds. A refused `resume` of a verified copy now names `repair-boot`. Tests `u_repair_*` (8), `u_cli_repair_boot_*`, `u_cli_resume_points_at_repair_boot_after_a_failed_boot_step`, live `w_cli_05_a_run_left_at_the_boot_step_is_repaired_to_pass`.
+NOTE: lead: like `resume`, `repair-boot` refuses a destination with a mounted volume. After a restart Windows can give the copy drive letters, which must be removed first. Worth a line in LIMITS.
+REQUEST: lead: STATUS, README, LIMITS and the website list the new command and say its PASS rests on the recorded verify.
+
+DONE: E47
+READY: engine/e47-repair-boot 1a08022
