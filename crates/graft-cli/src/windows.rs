@@ -4,9 +4,8 @@ use crate::{
     evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
     report_command, resume_arguments, resume_lock_path, resume_noting, run_lock_path,
     source_report, transfer, verify_destination, version, warn, warnings, while_awake, Machine,
-    Named, Options,
-    RestoreOnDrop, Stop, Transferred, UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND, EXIT_ABORTED,
-    EXIT_PASS, EXIT_USAGE,
+    Named, Options, RestoreOnDrop, Stop, Transferred, UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND,
+    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -233,10 +232,10 @@ fn hold_still(source: &SourceFacts) -> Vec<VolumeLock> {
         .filter_map(|volume| match lock_for_reading(&volume.guid_path) {
             Ok(lock) => Some(lock),
             Err(error) => {
-                eprintln!(
+                warn(&format!(
                     "{} is in use and is copied as it stands: {error}",
                     volume.describe()
-                );
+                ));
                 None
             }
         })
