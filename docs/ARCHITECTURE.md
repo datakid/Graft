@@ -52,7 +52,7 @@ after, which is what makes interruption safe.
 | 6 | Copy | device | yes, via manifest |
 | 7 | Flush | device | yes |
 | 8 | Verify | none | yes |
-| 9 | BootConfig | boot files, `ReAgent.xml` and drive letters on the destination | no, guarded by re-check |
+| 9 | BootConfig | boot files, `ReAgent.xml` and drive letters on the destination | no, guarded by re-check. `repair-boot` runs it again on a verified copy |
 | 10 | Report | evidence dir | yes |
 
 Resume is permitted only from phases 6, 7, 8 and 10. Every other interrupted phase must be

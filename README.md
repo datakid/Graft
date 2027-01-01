@@ -119,6 +119,8 @@ graft run     --source 0 --destination 1 --confirm-serial <destination serial> \
               --confirm-destroy "ERASE <destination serial>" --evidence <dir>
 graft resume  --journal <file> --destination 1 --confirm-serial <serial> \
               --confirm-destroy "ERASE <serial>"
+graft repair-boot --journal <file> --destination 1 --confirm-serial <serial> \
+              --confirm-destroy "ERASE <serial>"
 graft verify  --evidence <run dir> --destination 1
 graft report  --evidence <run dir>
 graft selfcheck
@@ -127,6 +129,9 @@ graft selfcheck
 Exit codes: `0` PASS, `1` FAIL, `2` REFUSED, `3` ABORTED or INCOMPLETE, `4` usage error.
 There is no exit code that means "probably fine". `graft verify` does not re-read the partitions that
 change when the copy is set up to boot, so after a good run it says `partly checked` and ends with `3`.
+
+`graft repair-boot` is for a run whose copy verified and whose boot step then failed or was cut off.
+It runs the boot step alone. Its `PASS` rests on the verify the run recorded; the copy is not read again.
 
 `--evidence` is required for `run`, and the folder must not be on the destination. A preflight warning
 stops the run until `--accept-warnings <destination serial>` is given.
