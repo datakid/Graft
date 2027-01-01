@@ -4498,7 +4498,16 @@ fn u_guard_every_device_error_arm_is_mapped() {
         assert!(writer.writes().is_empty(), "{raised:?}");
         assert_eq!(writer.bytes_written(), 0, "{raised:?}");
         assert_eq!(writer.flush(&mut device), Err(expected), "flush {raised:?}");
-        assert_eq!((device.writes.len(), device.flushes), (1, 1), "{raised:?}");
+        let tries = if matches!(raised, DeviceError::Io(_)) {
+            3
+        } else {
+            1
+        };
+        assert_eq!(
+            (device.reads, device.writes.len(), device.flushes),
+            (tries, tries as usize, 1),
+            "{raised:?}"
+        );
     }
 }
 
@@ -4541,7 +4550,7 @@ fn u_guard_write_accounting_follows_the_device() {
         writer.write(&mut failing, 0, &data),
         Err(GraftError::Io("device io error: boom".to_string()))
     );
-    assert_eq!(failing.writes, vec![(0, 512)]);
+    assert_eq!(failing.writes, vec![(0, 512); 3]);
     assert!(writer.write_attempted());
     assert_eq!(writer.bytes_written(), 0);
     assert!(writer.writes().is_empty());
@@ -6832,4 +6841,640 @@ fn u_jrn_a_cancel_during_the_snapshot_leaves_the_destination_untouched() {
 #[test]
 fn u_jrn_a_cancel_before_the_snapshot_takes_none() {
     assert_eq!(cancelled_early("jrn-early", true), (0, 0));
+}
+
+struct Repairable {
+    root: std::path::PathBuf,
+    earlier: graft_engine::runner::EarlierRun,
+    destination: MockDevice,
+}
+
+fn repairable_with(
+    tag: &str,
+    writer: &mut MockBootWriter,
+    settings: RunConfig,
+    fault: Option<MockFault>,
+) -> Repairable {
+    let (mut source, destination, plan) = devices();
+    let mut destination = match fault {
+        Some(fault) => destination.with_fault(fault),
+        None => destination,
+    };
+    let root = std::env::temp_dir().join(format!("graft-repair-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-first").unwrap();
+    let _ = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+        Some(writer),
+    );
+    Repairable {
+        earlier: load_run(&store),
+        root,
+        destination,
+    }
+}
+
+fn repairable(tag: &str) -> Repairable {
+    let mut writer = MockBootWriter::new().without_loader();
+    repairable_with(tag, &mut writer, config(), None)
+}
+
+fn load_run(store: &graft_engine::Evidence) -> graft_engine::runner::EarlierRun {
+    let path = store.path("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    graft_engine::runner::load_earlier_run(&path, journal).unwrap()
+}
+
+fn repair(
+    case: &mut Repairable,
+    settings: &RunConfig,
+    cancel: Option<&graft_engine::device::CancelToken>,
+    writer: &mut MockBootWriter,
+    run_id: &str,
+) -> (Result<RunReport, GraftError>, graft_engine::Evidence) {
+    let store = graft_engine::Evidence::create(&case.root, run_id).unwrap();
+    let request = graft_engine::Resume {
+        earlier: &case.earlier,
+        source_partitions: &[],
+        source_serial: "SRC0001",
+        source_model: &settings.source_model,
+    };
+    let result = graft_engine::repair_boot(
+        request,
+        &mut case.destination,
+        settings,
+        cancel,
+        Some(&store),
+        writer,
+    );
+    (result, store)
+}
+
+fn refused_repair(mut case: Repairable, settings: RunConfig) -> String {
+    let before = case.destination.stats().0;
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &settings, None, &mut writer, "run-second");
+    let error = match result {
+        Ok(report) => panic!("repaired with {}", report.verdict.as_str()),
+        Err(error) => error.to_string(),
+    };
+    assert_eq!(writer.windows_entry_count(), 0, "{error}");
+    assert_eq!(case.destination.stats().0, before, "{error}");
+    error
+}
+
+fn class_of(store: &graft_engine::Evidence) -> graft_engine::runner::RunClass {
+    let text = store.read("journal.tsv").unwrap();
+    let journal = graft_core::journal::Journal::parse(&text).unwrap();
+    graft_engine::runner::classify_journal(&journal).unwrap()
+}
+
+#[test]
+fn u_repair_a_run_whose_boot_step_failed_passes_without_copying_again() {
+    let mut case = repairable("passes");
+    let before = case.destination.stats().0;
+    let mut writer = MockBootWriter::new();
+    let (result, store) = repair(&mut case, &config(), None, &mut writer, "run-second");
+    let report = result.unwrap();
+    assert_eq!(report.verdict, Verdict::Pass);
+    assert_eq!(case.destination.stats().0, before);
+    assert_eq!(writer.windows_entry_count(), 1);
+    assert!(report.outcome.segments_total > 0);
+    assert_eq!(
+        report.outcome.segments_verified,
+        report.outcome.segments_total
+    );
+    assert_eq!(class_of(&store), graft_engine::runner::RunClass::Complete);
+    assert!(store.read("verdict.txt").unwrap().starts_with("PASS\n"));
+    assert_eq!(
+        load_run(&store).manifest.render(),
+        case.earlier.manifest.render()
+    );
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+struct AsLeftByAKill {
+    inner: MockBootWriter,
+    from: std::path::PathBuf,
+    to: std::path::PathBuf,
+}
+
+impl BootWriter for AsLeftByAKill {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        std::fs::create_dir_all(&self.to).unwrap();
+        for name in ["plan.json", "manifest.tsv", "journal.tsv"] {
+            std::fs::copy(self.from.join(name), self.to.join(name)).unwrap();
+        }
+        self.inner.install_boot_files(plan)
+    }
+
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.inner.ensure_fallback_loader(plan)
+    }
+
+    fn read_back(&mut self) -> Result<graft_engine::BootReadBack, BootError> {
+        self.inner.read_back()
+    }
+}
+
+#[test]
+fn u_repair_a_run_killed_in_the_boot_step_can_be_repaired() {
+    let (mut source, destination, plan) = devices();
+    let root = std::env::temp_dir().join(format!("graft-repair-killed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-first").unwrap();
+    let mut killed = AsLeftByAKill {
+        inner: MockBootWriter::new(),
+        from: store.root().to_path_buf(),
+        to: root.join("run-killed"),
+    };
+    let mut destination = destination;
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        Some(&mut killed),
+    )
+    .unwrap();
+    let path = killed.to.join("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut case = Repairable {
+        earlier: graft_engine::runner::load_earlier_run(&path, journal).unwrap(),
+        root,
+        destination,
+    };
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-second");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+#[test]
+fn u_repair_a_repair_that_fails_can_be_repaired_again() {
+    let mut case = repairable("again");
+    let mut failing = MockBootWriter::new().without_loader();
+    let (result, store) = repair(&mut case, &config(), None, &mut failing, "run-second");
+    assert_eq!(result.unwrap().verdict, Verdict::Fail);
+    case.earlier = load_run(&store);
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-third");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+#[test]
+fn u_repair_is_refused_without_a_recorded_clean_verify() {
+    let windows = devices()
+        .2
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512)
+        .unwrap();
+    let mut writer = MockBootWriter::new();
+    let mismatched = repairable_with(
+        "mismatch",
+        &mut writer,
+        config(),
+        Some(MockFault::BitFlipAt(windows + 5)),
+    );
+    let error = refused_repair(mismatched, config());
+    assert!(error.contains("no clean verification"), "{error}");
+
+    let mut settings = config();
+    settings.failpoint = Some(graft_engine::runner::Failpoint {
+        phase: graft_core::journal::Phase::Verify,
+        boundary: graft_engine::runner::Boundary::Enter,
+    });
+    let unverified = repairable_with("unverified", &mut writer, settings, None);
+    let error = refused_repair(unverified, config());
+    assert!(error.contains("no clean verification"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_when_the_manifest_does_not_mark_every_segment() {
+    let mut case = repairable("manifest");
+    let mut manifest = graft_core::manifest::Manifest::new();
+    for (position, record) in case.earlier.manifest.records().iter().enumerate() {
+        let mut record = record.clone();
+        record.verified = position != 0;
+        manifest.record(record);
+    }
+    case.earlier.manifest = manifest;
+    let error = refused_repair(case, config());
+    assert!(error.contains("planned segments verified"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_on_any_other_disk_or_confirmation() {
+    let mut cases = Vec::new();
+    let mut settings = config();
+    settings.typed_serial = "OTHER".to_string();
+    cases.push(("serial", settings, "does not match destination"));
+    let mut settings = config();
+    settings.confirm_destroy = "ERASE OTHER".to_string();
+    cases.push(("erase", settings, "second confirmation"));
+    let mut settings = config();
+    settings.destination_model = "Another model".to_string();
+    cases.push(("model", settings, "Another model"));
+    let mut settings = config();
+    settings.source_model = "Another source".to_string();
+    cases.push(("source", settings, "Another source"));
+
+    for (tag, settings, expected) in cases {
+        let error = refused_repair(repairable(tag), settings);
+        assert!(error.contains(expected), "{tag}: {error}");
+    }
+
+    let mut case = repairable("table");
+    case.destination.corrupt(512);
+    let error = refused_repair(case, config());
+    assert!(error.contains("unreadable"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_for_a_run_that_passed() {
+    let mut writer = MockBootWriter::new();
+    let case = repairable_with("passed", &mut writer, config(), None);
+    let error = refused_repair(case, config());
+    assert!(error.contains("already recorded as complete"), "{error}");
+}
+
+#[test]
+fn u_repair_cancelled_before_the_boot_step_does_not_call_it() {
+    let mut case = repairable("cancel");
+    let token = graft_engine::device::CancelToken::new();
+    token.cancel();
+    let mut writer = MockBootWriter::new();
+    let (result, store) = repair(
+        &mut case,
+        &config(),
+        Some(&token),
+        &mut writer,
+        "run-second",
+    );
+    assert_eq!(result.unwrap().verdict, Verdict::Aborted);
+    assert_eq!(writer.windows_entry_count(), 0);
+    assert!(store.read("verdict.txt").unwrap().starts_with("ABORTED\n"));
+    case.earlier = load_run(&store);
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-third");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Read,
+    Write,
+    Flush,
+}
+
+struct Flaky {
+    inner: MockDevice,
+    operation: Operation,
+    offset: u64,
+    error: DeviceError,
+    failures: u32,
+    attempts: u32,
+}
+
+impl Flaky {
+    fn new(inner: MockDevice, operation: Operation, offset: u64, failures: u32) -> Flaky {
+        Flaky {
+            inner,
+            operation,
+            offset,
+            error: DeviceError::Io("transient".to_string()),
+            failures,
+            attempts: 0,
+        }
+    }
+
+    fn trip(&mut self, operation: Operation, offset: u64, len: u64) -> Result<(), DeviceError> {
+        if self.operation != operation || self.offset < offset || self.offset - offset >= len {
+            return Ok(());
+        }
+        self.attempts += 1;
+        if self.failures == 0 {
+            return Ok(());
+        }
+        self.failures -= 1;
+        Err(self.error.clone())
+    }
+}
+
+impl BlockDevice for Flaky {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.trip(Operation::Read, offset, buffer.len() as u64)?;
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.trip(Operation::Write, offset, data.len() as u64)?;
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.trip(Operation::Flush, self.offset, 1)?;
+        self.inner.flush()
+    }
+}
+
+struct Flakes {
+    result: Result<RunReport, GraftError>,
+    source: u32,
+    destination: u32,
+    recorded: String,
+}
+
+fn windows_offsets() -> (u64, u64) {
+    let plan = devices().2;
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    (windows.source_first_lba * 512, windows.first_lba * 512)
+}
+
+fn flaky_run(
+    tag: &str,
+    on_source: (Operation, u64, u32),
+    on_destination: (Operation, u64, u32),
+    error: Option<DeviceError>,
+) -> Flakes {
+    let (source, destination, plan) = devices();
+    let mut source = Flaky::new(source, on_source.0, on_source.1, on_source.2);
+    let mut destination = Flaky::new(
+        destination,
+        on_destination.0,
+        on_destination.1,
+        on_destination.2,
+    );
+    if let Some(error) = error {
+        destination.error = error;
+    }
+    let root = std::env::temp_dir().join(format!("graft-retry-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-r").unwrap();
+    let mut writer = MockBootWriter::new();
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        Some(&mut writer),
+    );
+    let recorded = store.read("retries.tsv").unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&root);
+    Flakes {
+        result,
+        source: source.attempts,
+        destination: destination.attempts,
+        recorded,
+    }
+}
+
+const QUIET: (Operation, u64, u32) = (Operation::Flush, u64::MAX, 0);
+
+fn lines_of(recorded: &str) -> Vec<Vec<&str>> {
+    recorded
+        .lines()
+        .map(|line| line.split('\t').collect())
+        .collect()
+}
+
+#[test]
+fn u_retry_one_failed_source_read_is_recorded_and_the_run_passes() {
+    let (on_source, _) = windows_offsets();
+    let done = flaky_run("source", (Operation::Read, on_source, 1), QUIET, None);
+    assert_eq!(done.result.unwrap().verdict, Verdict::Pass);
+    assert_eq!(done.source, 2);
+    let lines = lines_of(&done.recorded);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0][0], "source read");
+    assert_eq!(lines[0][1], on_source.to_string());
+    assert_eq!(&lines[0][3..], ["1", "device io error: transient"]);
+}
+
+#[test]
+fn u_retry_one_failed_write_or_read_back_is_recorded_and_the_run_passes() {
+    let (_, on_destination) = windows_offsets();
+    for (operation, named) in [
+        (Operation::Write, "destination write"),
+        (Operation::Read, "destination read"),
+    ] {
+        let done = flaky_run(named, QUIET, (operation, on_destination, 1), None);
+        assert_eq!(done.result.unwrap().verdict, Verdict::Pass, "{named}");
+        assert_eq!(done.destination, 2, "{named}");
+        let lines = lines_of(&done.recorded);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0][0], named);
+    }
+}
+
+#[test]
+fn u_retry_three_failures_end_the_run_as_one_did_before() {
+    let (on_source, on_destination) = windows_offsets();
+    let read = flaky_run("source3", (Operation::Read, on_source, 3), QUIET, None);
+    let message = io_message(read.result);
+    assert!(message.starts_with("source read at "), "{message}");
+    assert_eq!(read.source, 3);
+    assert_eq!(read.recorded.lines().count(), 2);
+
+    for (operation, tag) in [(Operation::Write, "write3"), (Operation::Read, "back3")] {
+        let done = flaky_run(tag, QUIET, (operation, on_destination, 3), None);
+        assert_eq!(
+            io_message(done.result),
+            "device io error: transient",
+            "{tag}"
+        );
+        assert_eq!(done.destination, 3, "{tag}");
+        assert_eq!(done.recorded.lines().count(), 2, "{tag}");
+    }
+}
+
+#[test]
+fn u_retry_flush_disconnect_and_short_transfers_are_tried_once() {
+    let (_, on_destination) = windows_offsets();
+    let flush = flaky_run("flush", QUIET, (Operation::Flush, 0, 1), None);
+    assert_eq!(io_message(flush.result), "device io error: transient");
+    assert_eq!(flush.destination, 1);
+    assert_eq!(flush.recorded, "");
+
+    for (tag, operation, error) in [
+        (
+            "gone-write",
+            Operation::Write,
+            DeviceError::Disconnected("gone".to_string()),
+        ),
+        (
+            "gone-read",
+            Operation::Read,
+            DeviceError::Disconnected("gone".to_string()),
+        ),
+        (
+            "short",
+            Operation::Write,
+            DeviceError::ShortWrite {
+                wanted: 512,
+                wrote: 0,
+            },
+        ),
+    ] {
+        let done = flaky_run(tag, QUIET, (operation, on_destination, 1), Some(error));
+        assert!(done.result.is_err(), "{tag}");
+        assert_eq!(done.destination, 1, "{tag}");
+        assert_eq!(done.recorded, "", "{tag}");
+    }
+}
+
+#[test]
+fn u_retry_covers_the_reads_of_a_resumed_run() {
+    let (_, on_destination) = windows_offsets();
+    for (tag, offset) in [("table", 512), ("kept", on_destination)] {
+        let (mut source, mut destination, plan) = devices();
+        let root =
+            std::env::temp_dir().join(format!("graft-retry-resume-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let first = graft_engine::Evidence::create(&root, "run-first").unwrap();
+        let mut settings = config();
+        settings.failpoint = Some(graft_engine::runner::Failpoint {
+            phase: graft_core::journal::Phase::Copy,
+            boundary: graft_engine::runner::Boundary::Exit,
+        });
+        run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &settings,
+            None,
+            Some(&first),
+            None,
+        )
+        .unwrap_err();
+        let earlier = load_run(&first);
+        let second = graft_engine::Evidence::create(&root, "run-second").unwrap();
+        let mut destination = Flaky::new(destination, Operation::Read, offset, 1);
+        let mut writer = MockBootWriter::new();
+        let report = graft_engine::resume(
+            graft_engine::Resume {
+                earlier: &earlier,
+                source_partitions: &source_facts().partitions,
+                source_serial: "SRC0001",
+                source_model: &config().source_model,
+            },
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&second),
+            Some(&mut writer),
+        )
+        .unwrap();
+        assert_eq!(report.verdict, Verdict::Pass, "{tag}");
+        let recorded = second.read("retries.tsv").unwrap();
+        assert_eq!(recorded.lines().count(), 1, "{tag}: {recorded}");
+        assert!(recorded.starts_with("destination read\t"), "{recorded}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn u_retry_is_not_made_when_it_cannot_be_recorded() {
+    let root = std::env::temp_dir().join(format!("graft-retry-unrecorded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-u").unwrap();
+    std::fs::create_dir_all(store.path("retries.tsv")).unwrap();
+    let mut log = graft_engine::retry::RetryLog::default();
+    log.record_to(store);
+    let mut attempts = 0;
+    let result = log.run("destination write", 0, 512, || {
+        attempts += 1;
+        Err(DeviceError::Io("transient".to_string()))
+    });
+    assert_eq!(result, Err(DeviceError::Io("transient".to_string())));
+    assert_eq!(attempts, 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn lock_case(tag: &str, contents: &str) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(format!("graft-lock-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("run.lock");
+    std::fs::write(&path, contents).unwrap();
+    path
+}
+
+#[test]
+fn u_lock_takeover_takes_a_dead_holder_once() {
+    let path = lock_case("once", "pid 7\nboot_id before\n");
+    let nobody = |pid: u32| pid == std::process::id();
+    let (lock, left) = graft_engine::RunLock::acquire_taking_over(&path, &nobody, "now").unwrap();
+    assert_eq!(left.map(|holder| holder.pid), Some(7));
+    let second = graft_engine::RunLock::acquire_taking_over(&path, &nobody, "now");
+    assert!(
+        matches!(&second, Err(GraftError::Refused(reasons)) if reasons[0].contains("held by")),
+        "{second:?}"
+    );
+    drop(lock);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn u_lock_takeover_waits_for_no_other_claimant_and_clears_a_dead_one() {
+    let path = lock_case("claim", "pid 7\nboot_id before\n");
+    let claim = path.with_extension("lock.takeover");
+    let alive = |pid: u32| pid == 8;
+    std::fs::write(&claim, "pid 8\nboot_id now\n").unwrap();
+    let refused = graft_engine::RunLock::acquire_taking_over(&path, &alive, "now");
+    assert!(
+        matches!(refused, Err(GraftError::Refused(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "pid 7\nboot_id before\n"
+    );
+    std::fs::write(&claim, "pid 9\nboot_id before\n").unwrap();
+    let (lock, left) = graft_engine::RunLock::acquire_taking_over(&path, &alive, "now").unwrap();
+    assert_eq!(left.map(|holder| holder.pid), Some(7));
+    assert!(!claim.exists());
+    drop(lock);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn u_lock_takeover_leaves_a_live_holder_whose_boot_is_unknown() {
+    for (tag, recorded, current) in [
+        ("no-current", "pid 7\nboot_id before\n", "unknown"),
+        ("no-recorded", "pid 7\nboot_id unknown\n", "now"),
+    ] {
+        let path = lock_case(tag, recorded);
+        let running = |_: u32| true;
+        let result = graft_engine::RunLock::acquire_taking_over(&path, &running, current);
+        assert!(
+            matches!(result, Err(GraftError::Refused(_))),
+            "{tag}: {result:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), recorded, "{tag}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
 }

@@ -509,3 +509,76 @@ READY: engine/e45-selfcheck-help a7d17a5
 
 DONE: E46
 READY: engine/e46-error-kinds 9db0dc5
+
+## E47: design of `graft repair-boot` (AGENT-TASKS B5), sent before the code
+
+Command: `graft repair-boot --journal <run>/journal.tsv --confirm-serial <s> --confirm-destroy "ERASE <s>"`, plus `--source`, `--destination`, `--accept-warnings` as `resume`.
+Refused, with nothing written, unless all hold: the run lock is free; both confirmations; the policy check and accepted warnings as `resume`; evidence on neither disk; destination serial, capacity, sector and model and source serial and model match the journal; the journal is not complete; its last `Verify` entry is an exit with `0 mismatches`; `manifest.tsv` marks every planned segment verified; the destination table matches `plan.json`; the destination has no mounted volume.
+Writes: the boot step and read-back only, through the existing `BootWriter`. The disk handle Graft itself holds is opened for reading. No snapshot, no copy, no table write.
+Runner change: `manifest.tsv` is saved with its verified marks before `Verify` is journaled as exited, so a run killed in the boot step can be repaired.
+Evidence: a new run directory. Its journal is the earlier one up to the `Verify` exit, then `BootConfig`, `Report` and, on PASS, `Done`, so a second repair works from either.
+Limit: PASS rests on the recorded verify. The copy is not read again, so writes made to it since (booting it, mounting it) are not seen.
+
+## E47: built as designed above
+
+Engine `repair_admit`, `repair_check`, `repair_boot`; `graft repair-boot` on both builds. A refused `resume` of a verified copy now names `repair-boot`. Tests `u_repair_*` (8), `u_cli_repair_boot_*`, `u_cli_resume_points_at_repair_boot_after_a_failed_boot_step`, live `w_cli_05_a_run_left_at_the_boot_step_is_repaired_to_pass`.
+NOTE: lead: like `resume`, `repair-boot` refuses a destination with a mounted volume. After a restart Windows can give the copy drive letters, which must be removed first. Worth a line in LIMITS.
+REQUEST: lead: STATUS, README, LIMITS and the website list the new command and say its PASS rests on the recorded verify.
+
+NOTE: lead: CI on this branch is red only in `w_cli_01`: `VSS writer MSMQ Writer failed, HRESULT 0x800423F2`, as on `main` at 3426448. `w_cli_05` passed and the boot test passed (run 53103876727). W41 retries this writer timeout.
+DONE: E47
+READY: engine/e47-repair-boot 480a117
+
+## E48: D-68, bounded retries
+
+Source reads, and every destination read and write the run makes, including the table and `kept` reads of a resume, are tried three times, 500 ms apart, on `DeviceError::Io` only. Flush, disconnect, short transfers and cancel are tried once. Each retry is a line in the run's `retries.tsv` (operation, offset, length, attempt, error). A retry that cannot be recorded is not made.
+Not retried, because there is no run directory yet or none at all: the checks `resume` and `repair-boot` make before it creates one, and `graft verify`.
+Tests `u_retry_*` (6). `u_guard_write_accounting_follows_the_device` and `u_guard_every_device_error_arm_is_mapped` now expect three attempts for `Io`.
+NOTE: lead: a run can reach PASS after retries and nothing on screen says so. A disk that needs them may be failing, so a line in the command line and the window is worth a job.
+REQUEST: lead: STATUS, LIMITS and the website on retries.
+
+DONE: E48
+NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
+READY: engine/e48-retries f210c8b
+
+## E50: D-72, a stale run lock is taken over
+
+`run`, `resume` and `repair-boot` take over a lock whose process is gone, or that was written before this boot, once their confirmations pass, and warn with the process id. A live lock is refused. An unreadable lock is refused as `run lock unusable:` with its path. A run refused by a confirmation leaves the stale lock as it was. Two programs started over one stale lock are serialised by `run.lock.takeover`. A lock from another boot id is not taken while its process is alive and either boot id is `unknown`.
+Tests `u_cli_run_goes_on_past_a_stale_lock`, `u_cli_resume_goes_on_past_a_stale_lock`, `u_cli_repair_boot_goes_on_past_a_stale_lock`, `u_cli_repair_boot_refuses_a_live_lock`, `u_cli_resume_refuses_an_unreadable_lock_and_names_it`, `u_lock_takeover_*`.
+REQUEST: lead: STATUS, LIMITS and the website on the takeover, where they say a stale lock must be deleted by hand.
+DONE: E50
+READY: engine/e50-stale-lock 97cf636
+
+## E51: D-73, a run that needed retries says so
+
+When a run, a resume or a repair-boot leaves `retries.tsv` with lines, `graft_cli::warn` says how many reads and how many writes were retried, that a disk may be failing, and where the file is. The verdict is unchanged.
+Tests `u_cli_run_says_that_a_read_was_retried`, `u_cli_run_without_retries_says_nothing_about_them`, `u_cli_resume_says_that_a_write_was_retried`.
+NOTE: lead: `repair-boot` makes no retried device read or write today, its table reads are checks made once, so the line is wired there but cannot appear and has no test.
+REQUEST: lead: STATUS, LIMITS and the website on the warning.
+DONE: E51
+READY: engine/e51-retry-warning bf9f783
+
+## E49: D-69, the copy and verify loop, measured
+
+`m_perf_02_the_copy_and_verify_loop_is_measured` (release, Linux, so the CI memory job prints it) runs 676 MiB in 169 segments between two file-backed devices on a 2 core cloud VM. Reads come from the page cache and `fsync` is nearly free there, so these are not disk speeds.
+
+| | MB/s or ms |
+|---|---|
+| source read | about 7000 MB/s |
+| BLAKE3 | about 6000 MB/s |
+| write | about 4500 MB/s |
+| manifest sync | 0.07 to 0.10 ms a segment |
+
+Median of 12 runs, before and after reusing the segment buffers:
+
+| | before | after |
+|---|---|---|
+| copy phase, with the device flush | 658 ms | 631 ms |
+| verify phase | 240 ms (234 to 250) | 210 ms (204 to 219) |
+| whole run | 911 ms | 847 ms |
+
+Kept: the buffer reuse. Not done: batched manifest sync, 169 syncs cost about 17 ms here. A USB stick holding the evidence may be far slower, which only a real machine can show.
+Not done: a reader and writer pipeline. Disks are much slower than the hash, so the gain is in overlapping the source read with the destination write, and neither Windows device can move to another thread (`graft-winf` `Handle` is a raw pointer, the snapshot provider is COM). By arithmetic, not measurement, two equally fast disks would copy nearly twice as fast.
+REQUEST: lead: decide whether the pipeline is worth a WINF job to make the devices `Send`, best after one real run shows `copy_millis`.
+DONE: E49
+READY: engine/e49-throughput aa57141

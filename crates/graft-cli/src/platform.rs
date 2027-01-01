@@ -1,5 +1,5 @@
 use graft_core::error::GraftError;
-use graft_engine::lock::{LockState, RunLock};
+use graft_engine::lock::{LockHolder, LockState, RunLock};
 use std::path::Path;
 
 #[cfg(windows)]
@@ -20,6 +20,20 @@ pub fn acquire_run_lock(path: &Path) -> Result<RunLock, GraftError> {
 #[cfg(not(windows))]
 pub fn acquire_run_lock(path: &Path) -> Result<RunLock, GraftError> {
     RunLock::acquire(path)
+}
+
+#[cfg(windows)]
+pub fn take_run_lock(path: &Path) -> Result<(RunLock, Option<LockHolder>), GraftError> {
+    RunLock::acquire_taking_over(path, &alive, &boot_id())
+}
+
+#[cfg(not(windows))]
+pub fn take_run_lock(path: &Path) -> Result<(RunLock, Option<LockHolder>), GraftError> {
+    RunLock::acquire_taking_over(
+        path,
+        &graft_engine::lock::process_is_alive,
+        &graft_engine::lock::current_boot_id(),
+    )
 }
 
 #[cfg(windows)]

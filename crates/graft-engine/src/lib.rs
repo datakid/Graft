@@ -8,6 +8,7 @@ pub mod lock;
 pub mod mock;
 pub mod progress;
 pub mod recheck;
+pub mod retry;
 pub mod runner;
 pub mod snapshot;
 pub mod verify;
@@ -21,7 +22,7 @@ pub use mock::{
     MockBootStore, MockBootWriter, MockDevice, MockFault, MockSnapshotFault, MockSnapshotProvider,
 };
 pub use progress::{Progress, ProgressSnapshot};
-pub use runner::{resume, run, EarlierRun, Resume, RunConfig, RunReport};
+pub use runner::{repair_boot, resume, run, EarlierRun, Resume, RunConfig, RunReport};
 pub use snapshot::{SnapshotBackedSource, SnapshotError, SnapshotProvider, SnapshotSet};
 pub use verify::{SegmentDigest, VerificationReport};
 

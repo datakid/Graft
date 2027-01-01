@@ -1,14 +1,16 @@
+use std::collections::BTreeSet;
 use std::fmt::Display;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use graft_cli::{
     automount_notice, check, run_seed, seed_from, source_report, Options, Stop, Transferred,
 };
 use graft_core::facts::{DiskFacts, SourceFacts};
+use graft_core::verdict::Verdict;
 use graft_engine::evidence::Evidence;
 use graft_engine::runner::{write_full_environment, RunReport};
 
-use crate::state::{Candidate, Choice, Confirmation, Finished, Listing, Survey};
+use crate::state::{Candidate, Choice, Confirmation, Finished, Listing, ResumeRequest, Survey};
 
 fn options(command: &str, source: Option<u32>, choice: &Choice, seed: &str) -> Options {
     Options {
@@ -34,6 +36,95 @@ pub fn run_options(source: Option<u32>, confirmation: &Confirmation) -> Options 
         confirm_destroy: Some(confirmation.destroy.clone()),
         accept_warnings: confirmation.accepted_warnings.clone(),
         ..options("run", source, &confirmation.choice, &confirmation.seed)
+    }
+}
+
+pub const JOURNAL: &str = "journal.tsv";
+
+pub fn resume_options(source: Option<u32>, request: &ResumeRequest) -> Options {
+    Options {
+        command: "resume".to_string(),
+        source,
+        destination: Some(request.destination),
+        confirm_serial: Some(request.serial.clone()),
+        confirm_destroy: Some(request.destroy.clone()),
+        evidence: None,
+        journal: Some(
+            Path::new(&request.folder)
+                .join(JOURNAL)
+                .display()
+                .to_string(),
+        ),
+        seed: None,
+        accept_warnings: request.accepted_warnings.clone(),
+    }
+}
+
+pub fn run_folders(root: &Path) -> BTreeSet<PathBuf> {
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+pub fn resumed(record: Option<&Path>, code: i32) -> Result<Finished, Stop> {
+    let unproven = |message: String| Stop { code, message };
+    let folder = record.ok_or_else(|| {
+        unproven(format!(
+            "the resume stopped before it wrote a new run record (exit {code})"
+        ))
+    })?;
+    let text = std::fs::read_to_string(folder.join("verdict.txt")).map_err(|error| {
+        unproven(format!(
+            "no verdict in {} (exit {code}): {error}",
+            folder.display()
+        ))
+    })?;
+    let field = |name: &str| {
+        text.lines()
+            .find_map(|line| line.strip_prefix(name))
+            .map(str::trim)
+    };
+    let number = |name: &str| field(name).and_then(|value| value.parse::<u64>().ok());
+    let verdict = [
+        Verdict::Pass,
+        Verdict::Fail,
+        Verdict::Aborted,
+        Verdict::Refused,
+        Verdict::Incomplete,
+    ]
+    .into_iter()
+    .find(|verdict| field("verdict ") == Some(verdict.as_str()));
+    match (
+        verdict,
+        number("segments total "),
+        number("segments verified "),
+        number("segments mismatched "),
+    ) {
+        (Some(verdict), Some(segments_total), Some(segments_verified), Some(mismatches)) => {
+            let unfinished = code != 0 && verdict.is_success();
+            Ok(Finished {
+                verdict: if unfinished {
+                    Verdict::Incomplete
+                } else {
+                    verdict
+                },
+                segments_total,
+                segments_verified,
+                mismatches: usize::try_from(mismatches).unwrap_or(usize::MAX),
+                report: text.clone(),
+                evidence: Some(folder.display().to_string()),
+                stopped: None,
+                warnings: Vec::new(),
+            })
+        }
+        _ => Err(unproven(format!(
+            "the verdict in {} cannot be read",
+            folder.display()
+        ))),
     }
 }
 
@@ -122,7 +213,33 @@ pub fn survey_from(
     }
 }
 
+pub fn with_warnings(result: Result<Finished, Stop>, lines: Vec<String>) -> Result<Finished, Stop> {
+    match result {
+        Ok(finished) => Ok(Finished {
+            warnings: lines,
+            ..finished
+        }),
+        Err(mut stop) => {
+            for line in lines {
+                if !stop.message.contains(&line) {
+                    stop.message = format!("{}\n{line}", stop.message);
+                }
+            }
+            Err(stop)
+        }
+    }
+}
+
 impl Survey {
+    pub fn noting(self, lines: Vec<String>) -> Survey {
+        let mut said = lines;
+        said.extend(self.notice.clone().filter(|notice| !said.contains(notice)));
+        Survey {
+            notice: (!said.is_empty()).then(|| said.join("\n")),
+            ..self
+        }
+    }
+
     pub fn with_automount<E: Display>(self, enabled: Result<bool, E>) -> Result<Survey, Stop> {
         Ok(Survey {
             notice: automount_notice(enabled)?,
@@ -153,6 +270,7 @@ impl Finished {
             report: report.outcome.render_text(),
             evidence: report.evidence_root.clone(),
             stopped: report.stopped.clone(),
+            warnings: Vec::new(),
         }
     }
 }

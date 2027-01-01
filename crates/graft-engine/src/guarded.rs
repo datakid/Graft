@@ -1,4 +1,5 @@
 use crate::device::{BlockDevice, DeviceError};
+use crate::retry::RetryLog;
 use graft_core::error::GraftError;
 use graft_core::layout::LayoutPlan;
 
@@ -28,6 +29,7 @@ pub struct GuardedWriter {
     bytes_written: u64,
     write_attempts: u64,
     destructive_armed: bool,
+    pub(crate) retries: RetryLog,
 }
 
 impl GuardedWriter {
@@ -41,6 +43,7 @@ impl GuardedWriter {
             bytes_written: 0,
             write_attempts: 0,
             destructive_armed: false,
+            retries: RetryLog::default(),
         }
     }
 
@@ -143,7 +146,11 @@ impl GuardedWriter {
     ) -> Result<(), GraftError> {
         self.validate(offset, data.len() as u64)?;
         self.write_attempts += 1;
-        device.write_at(offset, data).map_err(map_device_error)?;
+        self.retries
+            .run("destination write", offset, data.len() as u64, || {
+                device.write_at(offset, data)
+            })
+            .map_err(map_device_error)?;
         self.writes.push(WriteRecord {
             offset,
             len: data.len() as u64,
@@ -169,7 +176,12 @@ impl GuardedWriter {
                 alignment: self.sector_size,
             });
         }
-        device.read_at(offset, buffer).map_err(map_device_error)
+        let len = buffer.len() as u64;
+        self.retries
+            .run("destination read", offset, len, || {
+                device.read_at(offset, buffer)
+            })
+            .map_err(map_device_error)
     }
 }
 

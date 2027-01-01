@@ -10,6 +10,8 @@ pub mod destination;
 #[cfg(windows)]
 pub mod device;
 #[cfg(windows)]
+mod dialog;
+#[cfg(windows)]
 pub mod disk;
 #[cfg(windows)]
 pub mod enumerate;
@@ -55,6 +57,8 @@ pub use device::open_destination_vhd;
 #[cfg(windows)]
 pub use device::{device_length, open_destination, open_source, WinDisk, IO_CHUNK_BYTES};
 #[cfg(windows)]
+pub use dialog::error_dialog;
+#[cfg(windows)]
 pub use disk::{enumerate_disk_identities, read_disk_identity, DiskIdentity, MAX_DISK_INDEX};
 #[cfg(windows)]
 pub use enumerate::{disk_mount_points, enumerate_disk_facts};
@@ -62,7 +66,7 @@ pub use error::{check_serial, OpenError, PrivilegeError, WinError};
 #[cfg(windows)]
 pub use handle::Handle;
 #[cfg(windows)]
-pub use interrupt::cancel_on_interrupt;
+pub use interrupt::{cancel_on_interrupt, session_end_window};
 #[cfg(windows)]
 pub use mount::wait_for_root;
 #[cfg(windows)]

@@ -195,6 +195,18 @@ R113: E46, W35 and W36 `merged`. ENGINE: E47 is next, design in your note first.
 
 R114: new jobs, so the plan has no unassigned item. ENGINE: E48 (D-68), E49 (D-69) after E47. WINF: W42 (D-70) last.
 
+R115: E47, W37, W39, W40 and W41 `merged`, with I8 (reproducible download and a signing job, D-71). Merge `origin/main` before new work: `graft-cli/src/windows.rs` changed in the merge (`disable_automount` warns through `warn`, and `repair_awake` adds warnings to the run log). ENGINE: new job E50 (D-72) comes before E48. WINF: W42, then W43; keeping your lines in `graft-cli` (`build.rs`, the warning list) is fine.
+
+R116: E48 `merged`. ENGINE: E50, then your note on silent retries is job E51 (D-73), then E49. Merge `origin/main` first: `repair_check` calls `compare_destination` with `RetryLog::once()`, and one test you had added twice is kept once.
+
+R117: W43 `merged`; then W44. Both of your REQUESTs are accepted (your lines in `graft-cli` stay, and the stale lock is E50). W42: D-70 is a gain only if the boot test stays green every time. If this round of probes does not find the cause, push what you measured and stop; LEAD then decides whether to drop D-70.
+
+R118: E50 and E51 `merged`, both as you built them. LEAD's own E51 crossed yours and was dropped. Merge `origin/main` before E49.
+
+R119: E49 `merged`. The pipeline waits for a real run (D-74). ENGINE has no further job in the plan; push nothing new unless a `NOW` line names one.
+
+R120: W44 `merged`. Its red Windows `test` job was three of E51's tests on `main`, fixed in the same push; merge `origin/main` before W42 goes further.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
