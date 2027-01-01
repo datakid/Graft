@@ -2,6 +2,7 @@
 
 pub mod align;
 pub mod assemble;
+pub mod automount;
 pub mod bcd;
 #[cfg(windows)]
 pub mod boot;
@@ -46,6 +47,7 @@ pub mod winre;
 pub use align::{
     check_whole_sectors, round_up_to_sector, AlignError, AlignedBuf, BUFFER_ALIGNMENT,
 };
+pub use automount::{automount_is_owed, forget_note, note_before_disabling, AUTOMOUNT_RECORD};
 #[cfg(windows)]
 pub use boot::WinBootWriter;
 #[cfg(all(windows, feature = "live-vhd"))]
@@ -83,5 +85,6 @@ pub use source_facts::read_vhd_source_facts;
 #[cfg(windows)]
 pub use volume::{
     auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, lock_for_reading,
-    read_volume_flags, AutoMountGuard, VolumeFlags, VolumeLock,
+    read_volume_flags, restore_left_off, restore_owed_automount, AutoMountGuard, VolumeFlags,
+    VolumeLock,
 };
