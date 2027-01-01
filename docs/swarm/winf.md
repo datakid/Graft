@@ -346,3 +346,14 @@ NOTE: W39: a resume that fails after its checks pass prints the reason to the co
 DONE: W39
 READY: winf/w39-app d7f6b02 run 52915258522 all green
 NOTE: first real PC (owner, 2026-12-31, build of run 52685097613): `probe` and `plan` ran. 1000 GB SATA source, build 26300, UEFI, secure boot on, ready to be copied. Only USB sticks as other disks, so R02 and R05 refused as they should. No `run` yet. R05 gives bytes only and does not say that the last partition, ending at the disk's end, sets the size.
+
+NOTE: W35, W36: done and in `main` (R113). W36 restores at the next start instead of asking first: it only puts back what GRAFT changed, and skips a folder whose run is still going.
+DONE: W35
+DONE: W36
+NOTE: W36 has made `main` red until W41 is in: its kill test runs just before `w_cli_01`, which then fails with MSMQ Writer state 7, HRESULT 0x800423F2 (runs 53033366493, 53103625575, 53103833628). With W41 merged in, the same tests passed (run 53104143205, one run). Inferred, not measured: the killed run leaves the writer busy.
+REQUEST: lead: after a killed run, `resume` with the same evidence folder refuses `run lock left by dead process N; reclaim it explicitly`, and no command reclaims it (`RunLock::reclaim_stale` has no caller). The person has to delete `<evidence>/run.lock` by hand and nothing says so.
+DONE: W41
+READY: winf/w41-writer-retry f95f5e4 run 53103067916 all green, merge this first
+NOTE: W39, W40: `origin/main` merged in again (`build.rs` now does both the commit hash and the icon). Their only red job is the `w_cli_01` failure above (plus `ownership` for W40).
+NOTE: W37: start-up errors and panics show a dialog; snapshot, in-use volume and automatic mounting warnings are on the result screen and in the run log; Windows shutdown is heard by a hidden window; `bcdboot` and friends open no console. A Windows run showed subsystem 2, the window with no console, and the dialog for a forced start-up error (probe/w37-shot). The shutdown window is tested by sending it the messages, not by shutting a PC down. Stacked on W39, W40 and W41.
+REQUEST: lead: W37 edits `graft-cli/src/lib.rs` (a list of what was said, so `Stop::report` reaches the window), outside my lane.
