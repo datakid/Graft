@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
 
@@ -34,11 +35,20 @@ fn start() -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
+fn tell(error: &str) {
+    eprintln!("graft-gui: {error}");
+    #[cfg(windows)]
+    graft_winf::error_dialog("GRAFT", error);
+}
+
 fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|panic| {
+        tell(&format!("GRAFT stopped unexpectedly: {panic}"));
+    }));
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("graft-gui: {error}");
+            tell(&format!("GRAFT could not start: {error}"));
             ExitCode::FAILURE
         }
     }

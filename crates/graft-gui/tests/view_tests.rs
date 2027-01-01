@@ -998,3 +998,50 @@ fn w39_a_resumed_run_is_read_from_its_record_and_an_unreadable_one_is_not_a_pass
     assert!(stop.message.contains("new run record"), "{}", stop.message);
     let _ = std::fs::remove_dir_all(root);
 }
+
+struct Warned;
+
+impl Session for Warned {
+    fn is_simulation(&self) -> bool {
+        true
+    }
+
+    fn disks(&self) -> Result<Listing, Stop> {
+        Ok(held_listing())
+    }
+
+    fn survey(&self, choice: &Choice) -> Result<Survey, Stop> {
+        Ok(held_survey(choice))
+    }
+
+    fn run(&self, _: &Confirmation, _: &CancelToken, _: &Progress) -> Result<Finished, Stop> {
+        let mut report = failed_then_stopped();
+        report.verdict = Verdict::Pass;
+        let mut done = Finished::from_report(&report);
+        done.warnings = vec!["the snapshot was not released: busy".to_string()];
+        Ok(done)
+    }
+}
+
+#[test]
+fn w37_the_result_screen_shows_the_warnings() {
+    let ctx = context();
+    let mut shell = opened(Arc::new(Warned));
+    for _ in 0..4 {
+        forward(&mut shell, &ctx);
+    }
+    shell.app().typed_serial = "DST-1".to_string();
+    shell.app().typed_destroy = "ERASE DST-1".to_string();
+    shell.act(Action::Start, &ctx);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while shell.app().result().is_none() {
+        assert!(Instant::now() < deadline, "the run never finished");
+        std::thread::sleep(Duration::from_millis(5));
+        shell.poll();
+    }
+    let texts = draw(&ctx, &mut shell);
+    assert!(
+        contains(&texts, "the snapshot was not released: busy"),
+        "{texts:?}"
+    );
+}

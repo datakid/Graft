@@ -28,6 +28,7 @@ use graft_engine::runner::{environment_text, write_full_environment, RunConfig, 
 use graft_engine::{resume, run, Progress, Resume};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub const RUN_LOCK: &str = "run.lock";
 
@@ -99,7 +100,7 @@ impl Stop {
     }
 
     pub fn report(&self) -> i32 {
-        eprintln!("{}", self.message);
+        warn(&self.message);
         self.code
     }
 }
@@ -1229,6 +1230,25 @@ impl<L, B: BootWriter> BootWriter for UnlockedForBoot<'_, L, B> {
     }
 }
 
+static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn held() -> MutexGuard<'static, Vec<String>> {
+    WARNINGS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn warn(line: &str) {
+    eprintln!("{line}");
+    held().push(line.to_string());
+}
+
+pub fn warnings() -> Vec<String> {
+    held().clone()
+}
+
+pub fn take_warnings() -> Vec<String> {
+    std::mem::take(&mut *held())
+}
+
 pub const AUTOMOUNT_RESTORE_COMMAND: &str = "mountvol /E";
 
 pub struct RestoreOnDrop<R: FnOnce() -> Result<(), String>, W: FnMut(&str)> {
@@ -1325,13 +1345,13 @@ pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
         match Evidence::create_new(&root, &run_id_now()).and_then(|store| noted(store, notice)) {
             Ok(value) => value,
             Err(error) => {
-                eprintln!("evidence directory unusable: {error}");
+                warn(&format!("evidence directory unusable: {error}"));
                 return EXIT_ABORTED;
             }
         };
     let typed = options.accept_warnings.clone().unwrap_or_default();
     if let Err(error) = record_accepted_warnings(&store, &decision, &typed) {
-        eprintln!("warnings not recorded: {error}");
+        warn(&format!("warnings not recorded: {error}"));
         return EXIT_ABORTED;
     }
     if let Err(error) = store.write_environment(&environment_text(
@@ -1339,7 +1359,7 @@ pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
         &machine.destination_facts,
         machine.source_facts.windows_build,
     )) {
-        eprintln!("evidence directory unusable: {error}");
+        warn(&format!("evidence directory unusable: {error}"));
         return EXIT_ABORTED;
     }
     let config = RunConfig {
@@ -1430,7 +1450,7 @@ pub fn end_run(
     match outcome {
         Ok(report) => finish_run(&report, store, source, destination, windows_build),
         Err(error) => {
-            eprintln!("aborted: {error}");
+            warn(&format!("aborted: {error}"));
             if let Some(store) = store {
                 eprintln!("evidence {}", store.root().display());
             }

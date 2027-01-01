@@ -21,6 +21,7 @@ use graft_core::layout::LayoutPlan;
 use graft_engine::boot::{BootError, BootReadBack, BootWriter};
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -81,12 +82,15 @@ impl ToolOutput {
     }
 }
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 fn run_tool(name: &str, arguments: &[String]) -> Result<ToolOutput, String> {
     let directory = system_directory().map_err(|error| error.to_string())?;
     let output = Command::new(format!("{directory}\\{name}"))
         .args(arguments)
         .current_dir(&directory)
         .stdin(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("cannot run {name}: {error}"))?;
     Ok(ToolOutput {

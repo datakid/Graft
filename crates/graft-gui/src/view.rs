@@ -443,6 +443,9 @@ fn verdict(ui: &mut Ui, app: &App) {
                 );
             }
             facts(ui, &finished.report);
+            for line in &finished.warnings {
+                ui.label(RichText::new(line).color(colours(ui).warning));
+            }
             if let Some(evidence) = &finished.evidence {
                 ui.label(format!("Evidence saved in {evidence}"));
             }

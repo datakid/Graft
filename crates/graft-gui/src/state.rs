@@ -104,6 +104,7 @@ pub struct Finished {
     pub report: String,
     pub evidence: Option<String>,
     pub stopped: Option<String>,
+    pub warnings: Vec<String>,
 }
 
 impl Finished {

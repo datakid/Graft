@@ -118,6 +118,7 @@ pub fn resumed(record: Option<&Path>, code: i32) -> Result<Finished, Stop> {
                 report: text.clone(),
                 evidence: Some(folder.display().to_string()),
                 stopped: None,
+                warnings: Vec::new(),
             })
         }
         _ => Err(unproven(format!(
@@ -212,7 +213,33 @@ pub fn survey_from(
     }
 }
 
+pub fn with_warnings(result: Result<Finished, Stop>, lines: Vec<String>) -> Result<Finished, Stop> {
+    match result {
+        Ok(finished) => Ok(Finished {
+            warnings: lines,
+            ..finished
+        }),
+        Err(mut stop) => {
+            for line in lines {
+                if !stop.message.contains(&line) {
+                    stop.message = format!("{}\n{line}", stop.message);
+                }
+            }
+            Err(stop)
+        }
+    }
+}
+
 impl Survey {
+    pub fn noting(self, lines: Vec<String>) -> Survey {
+        let mut said = lines;
+        said.extend(self.notice.clone().filter(|notice| !said.contains(notice)));
+        Survey {
+            notice: (!said.is_empty()).then(|| said.join("\n")),
+            ..self
+        }
+    }
+
     pub fn with_automount<E: Display>(self, enabled: Result<bool, E>) -> Result<Survey, Stop> {
         Ok(Survey {
             notice: automount_notice(enabled)?,
@@ -243,6 +270,7 @@ impl Finished {
             report: report.outcome.render_text(),
             evidence: report.evidence_root.clone(),
             stopped: report.stopped.clone(),
+            warnings: Vec::new(),
         }
     }
 }
