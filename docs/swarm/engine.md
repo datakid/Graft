@@ -538,8 +538,8 @@ NOTE: lead: a run can reach PASS after retries and nothing on screen says so. A 
 REQUEST: lead: STATUS, LIMITS and the website on retries.
 
 DONE: E48
-<<<<<<< HEAD
-READY: engine/e48-retries 022f61a
+NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
+READY: engine/e48-retries f210c8b
 
 ## E50: D-72, a stale run lock is taken over
 
@@ -547,8 +547,4 @@ READY: engine/e48-retries 022f61a
 Tests `u_cli_run_goes_on_past_a_stale_lock`, `u_cli_resume_goes_on_past_a_stale_lock`, `u_cli_repair_boot_goes_on_past_a_stale_lock`, `u_cli_repair_boot_refuses_a_live_lock`, `u_cli_resume_refuses_an_unreadable_lock_and_names_it`, `u_lock_takeover_*`.
 REQUEST: lead: STATUS, LIMITS and the website on the takeover, where they say a stale lock must be deleted by hand.
 DONE: E50
-=======
-NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
-READY: engine/e48-retries f210c8b
->>>>>>> origin/main
 READY: engine/e50-stale-lock 97cf636
