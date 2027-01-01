@@ -526,4 +526,4 @@ NOTE: lead: like `resume`, `repair-boot` refuses a destination with a mounted vo
 REQUEST: lead: STATUS, README, LIMITS and the website list the new command and say its PASS rests on the recorded verify.
 
 DONE: E47
-READY: engine/e47-repair-boot 1a08022
+READY: engine/e47-repair-boot 480a117
