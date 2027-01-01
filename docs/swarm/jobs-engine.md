@@ -9,7 +9,7 @@ Every job ends with the four commands of SWARM-PLAN section 6 exiting 0, then `R
 
 This order replaces the plan's numeric order. E4 is unblocked, `K4 merged` is in `docs/swarm/lead.md`. Take the first job not marked `DONE:` in `docs/swarm/engine.md` whose dependency is met. Queue empty: take STANDBY. Never idle.
 
-NOW: E50, then E48, then E49. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
+NOW: E50, then E51, then E49. One branch each, from `origin/main`. `AGENT-TASKS.md` has the detail and its rules apply; `docs/STATUS.md` and the website are LEAD's at merge.
 
 E41: the window shows what is on each disk before one is chosen, `graft probe` does not. Under each disk in `disks_report` print one line per volume Windows sees on it (letter or `no letter`, label, file system, size). With none, say `blank, no partition table` when the partition style is unknown, otherwise `no volumes Windows can see; it may still hold data`. The refusal lines and `can be a destination` stay as they are. Done when tests cover a disk with volumes, a blank disk and a partitioned disk without volumes, and the boot test still passes.
 
@@ -62,9 +62,10 @@ E40: `graft probe` without `--destination` lists the other disks by name only, s
 | E45 | merged. AGENT-TASKS B4 and B8: `selfcheck` exit code, `--help`, `-h`, `help`, `--version`. | tests for each; CI checks the selfcheck exit code |
 | E46 | merged. AGENT-TASKS B7: write and flush errors keep their type. | `u_guard_every_device_error_arm_is_mapped` covers all three operations |
 | E47 | merged. `graft repair-boot`. | merged |
-| E48 | D-68, AGENT-TASKS I6: bounded retries for reads and writes in `graft-engine` (source read, destination write, read-back, resume). Only `DeviceError::Io`. Each retry is recorded in the evidence. Flush is never retried. | mock tests: one failure then success reaches PASS with the retry recorded; three failures fail as today; a flush failure and a disconnect are tried once; each fails with the change undone |
+| E48 | merged. |  |
 | E49 | D-69, AGENT-TASKS I3: first a measurement of the copy and verify loop (a test or bench that prints MB/s for read, hash, write and manifest sync, over file-backed devices), reported in your note. Only then the change the numbers support. | numbers before and after in the note; 512 MiB memory test passes; resume tests pass after a kill between manifest syncs |
 | E50 | D-72, first: a killed run or a power cut leaves `run.lock` and every later `run`, `resume` and `repair-boot` refuses. A stale lock (dead process or earlier boot) is taken over after the confirmations pass, with a warning (`graft_cli::warn`) that names the process; a live lock stays refused; an unreadable lock stays refused and names the file. Update `u_cli_exit_run_stale_lock_is_not_reported_as_held`. | a run, a resume and a repair-boot each go on past a stale lock; a live one refuses; each test fails with the change undone |
+| E51 | D-73: after `run`, `resume` or `repair-boot`, when the run folder's `retries.tsv` has lines, say how many reads and writes were retried and that the disk may be failing, through `graft_cli::warn` (the window and the run log get it from there). The verdict does not change. | a run with one retried read says so, a clean run says nothing; each test fails with the change undone |
 
 ## STANDBY
 

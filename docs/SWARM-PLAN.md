@@ -153,6 +153,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-70 | I7: both disk handles are opened with `FILE_FLAG_NO_BUFFERING` through a buffer aligned to 4096 bytes, so that read-back comes from the disk and the flag is written down. |
 | D-71 | I8, signing: only the programs that passed the boot test on `main` are signed, in a separate job. The certificate lives in the `release` environment, limited to `main`, as the secrets `SIGNING_PFX` and `SIGNING_PASSWORD`; without them nothing is signed. No key is ever written in the repository or sent to an agent. Agents do not edit the signing job or scripts. |
 | D-72 | A stale run lock is taken over by `run`, `resume` and `repair-boot` once their confirmations pass, with a warning. The holder is shown dead by its process id and boot id, and the typed confirmations are the deliberate act R19 asks for. Without this, a power cut makes `resume` refuse until a file is deleted by hand. A live or unreadable lock still refuses. |
+| D-73 | A run that needed retries says so on screen and in its log. The verdict is unchanged, because every byte was still verified, but a disk that needs retries may be failing and the person should know. |
 
 ## 5. Ownership
 
