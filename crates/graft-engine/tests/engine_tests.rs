@@ -252,8 +252,11 @@ fn t_copy_04_short_write_detected() {
         None,
         None,
     );
-    let message = io_message(result);
-    assert!(message.contains("short write"), "got {message}");
+    assert!(
+        matches!(result, Err(GraftError::ShortWrite { wanted, wrote }) if wrote < wanted),
+        "got {:?}",
+        result.map(|report| report.verdict)
+    );
 }
 
 #[test]
@@ -4483,9 +4486,19 @@ fn u_guard_every_device_error_arm_is_mapped() {
         let mut buffer = vec![0u8; 512];
         assert_eq!(
             writer.read(&mut device, 0, &mut buffer),
-            Err(expected),
-            "{raised:?}"
+            Err(expected.clone()),
+            "read {raised:?}"
         );
+        assert_eq!(
+            writer.write(&mut device, 0, &buffer),
+            Err(expected.clone()),
+            "write {raised:?}"
+        );
+        assert!(writer.write_attempted(), "{raised:?}");
+        assert!(writer.writes().is_empty(), "{raised:?}");
+        assert_eq!(writer.bytes_written(), 0, "{raised:?}");
+        assert_eq!(writer.flush(&mut device), Err(expected), "flush {raised:?}");
+        assert_eq!((device.writes.len(), device.flushes), (1, 1), "{raised:?}");
     }
 }
 
