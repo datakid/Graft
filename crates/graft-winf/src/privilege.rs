@@ -4,11 +4,11 @@ use crate::handle::Handle;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
-use windows_sys::Win32::Foundation::{HANDLE, LUID};
+use windows_sys::Win32::Foundation::{ERROR_PRIVILEGE_NOT_HELD, HANDLE, LUID};
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, GetTokenInformation, LookupPrivilegeValueW, TokenElevation,
-    LUID_AND_ATTRIBUTES, SE_MANAGE_VOLUME_NAME, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES,
-    TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
+    LUID_AND_ATTRIBUTES, SE_BACKUP_NAME, SE_MANAGE_VOLUME_NAME, SE_PRIVILEGE_ENABLED,
+    SE_RESTORE_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -148,6 +148,20 @@ pub(crate) fn enable_manage_volume_given(elevated: bool) -> Result<PrivilegeGuar
 
 pub fn enable_manage_volume() -> Result<PrivilegeGuard, PrivilegeError> {
     enable_manage_volume_given(is_elevated()?)
+}
+
+pub(crate) fn enable_hive_access() -> Result<[PrivilegeGuard; 2], WinError> {
+    let refused = |error: PrivilegeError| {
+        WinError::new(
+            "AdjustTokenPrivileges",
+            ERROR_PRIVILEGE_NOT_HELD,
+            error.to_string(),
+        )
+    };
+    Ok([
+        enable(SE_BACKUP_NAME, "SeBackupPrivilege").map_err(refused)?,
+        enable(SE_RESTORE_NAME, "SeRestorePrivilege").map_err(refused)?,
+    ])
 }
 
 #[cfg(test)]

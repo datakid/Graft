@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Holds,
+    Partly,
     Fails,
     NotMade,
 }
@@ -34,6 +35,7 @@ pub const TABLE: &str = "partition table";
 pub const LOADER: &str = "boot loader";
 pub const MANIFEST: &str = "manifest";
 pub const CONTENT: &str = "content";
+const HIDDEN_ATTRIBUTE: u64 = 1 << 62;
 
 pub fn recheck<D: BlockDevice>(
     destination: &mut D,
@@ -159,11 +161,13 @@ fn content_check<D: BlockDevice>(
         .collect();
     let mut hashed = Vec::new();
     let mut skipped = Vec::new();
+    let mut written = Vec::new();
     for target in copied(plan) {
         if matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows) {
             skipped.push(label(target));
             continue;
         }
+        let mut differs = None;
         for (offset, len) in planned(plan, target, chunk_bytes) {
             let Some(digest) = recorded.get(&(target.source_index, offset)) else {
                 return Check::new(
@@ -181,31 +185,43 @@ fn content_check<D: BlockDevice>(
                 );
             }
             if digest_bytes(&buffer) != *digest {
-                return Check::new(
-                    CONTENT,
-                    Outcome::Fails,
-                    format!("{} differs at {offset}", label(target)),
-                );
+                if target.attributes & HIDDEN_ATTRIBUTE == 0 {
+                    return Check::new(
+                        CONTENT,
+                        Outcome::Fails,
+                        format!("{} differs at {offset}", label(target)),
+                    );
+                }
+                differs = Some(offset);
+                break;
             }
         }
-        hashed.push(label(target));
+        match differs {
+            Some(offset) => written.push(format!("{} at {offset}", label(target))),
+            None => hashed.push(label(target)),
+        }
     }
     let list = |names: &[String]| match names.is_empty() {
         true => "nothing".to_string(),
         false => names.join(", "),
     };
-    let outcome = if hashed.is_empty() {
+    let outcome = if hashed.is_empty() && written.is_empty() {
         Outcome::NotMade
-    } else {
+    } else if skipped.is_empty() && written.is_empty() {
         Outcome::Holds
+    } else {
+        Outcome::Partly
     };
-    Check::new(
-        CONTENT,
-        outcome,
-        format!(
-            "re-hashed {}; not re-hashed, the boot step changes them: {}",
-            list(&hashed),
-            list(&skipped)
-        ),
-    )
+    let mut detail = format!(
+        "re-hashed {}; not re-hashed, the boot step changes them: {}",
+        list(&hashed),
+        list(&skipped)
+    );
+    if !written.is_empty() {
+        detail.push_str(&format!(
+            "; differs, not checked, Windows writes to a hidden partition when it opens it: {}",
+            written.join(", ")
+        ));
+    }
+    Check::new(CONTENT, outcome, detail)
 }

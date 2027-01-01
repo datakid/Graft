@@ -14,6 +14,23 @@ function Say([string]$text) {
     }
 }
 
+function Get-Layout([int]$number) {
+    Get-Partition -DiskNumber $number | Sort-Object Offset | ForEach-Object {
+        "$($_.GptType) $($_.Size) hidden=$([int]$_.IsHidden) noletter=$([int]$_.NoDefaultDriveLetter)"
+    }
+}
+
+function Get-VendorHash([string]$label) {
+    $volume = Get-Volume | Where-Object { $_.FileSystemLabel -eq $label } | Select-Object -First 1
+    if (-not $volume) { return "missing" }
+    try {
+        $stream = [System.IO.File]::OpenRead("$($volume.Path)vendor.bin")
+        try { return (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash } finally { $stream.Dispose() }
+    } catch {
+        return "unreadable $_"
+    }
+}
+
 function Stop-Machine {
     Say "SHUTDOWN"
     shutdown.exe /s /t 5

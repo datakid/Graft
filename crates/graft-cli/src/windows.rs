@@ -1,9 +1,10 @@
 use crate::platform::inspect_run_lock;
 use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
-    evidence_allowed, load_run_record, plan_command, preflight, probe_report, report_command,
-    resume_arguments, resume_lock_path, resume_noting, run_lock_path, selfcheck, source_report,
-    transfer, verify_destination, warn, warnings, while_awake, Machine, Named, Options,
+    evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
+    report_command, resume_arguments, resume_lock_path, resume_noting, run_lock_path,
+    source_report, transfer, verify_destination, version, warn, warnings, while_awake, Machine,
+    Named, Options,
     RestoreOnDrop, Stop, Transferred, UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND, EXIT_ABORTED,
     EXIT_PASS, EXIT_USAGE,
 };
@@ -16,9 +17,9 @@ use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::{BootWriter, Progress};
 use graft_winf::{
     auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
-    is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
-    restore_left_off, AutoMountGuard, KeepAwake, SourceStore, VolumeLock, WinBootWriter, WinDisk,
-    WinSnapshotProvider,
+    is_elevated, lock_and_dismount, lock_for_reading, open_destination, open_source,
+    read_source_facts, restore_left_off, AutoMountGuard, KeepAwake, SourceStore, VolumeLock,
+    WinBootWriter, WinDisk, WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -46,9 +47,10 @@ usage:
   graft verify --evidence <run dir> [--destination <n>]
   graft report --evidence <run dir>
   graft selfcheck
+  graft --help | --version
 
 exit codes:
-  0 PASS   1 FAIL   2 REFUSED   3 ABORTED   4 usage error
+  0 PASS   1 FAIL   2 REFUSED   3 ABORTED or INCOMPLETE   4 usage error
 
 Run from an administrator prompt. `run` and `resume` erase the destination disk.
 The source disk is the one Windows is running from unless --source names another.
@@ -214,6 +216,33 @@ fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
         .collect()
 }
 
+fn read_from_the_disk(source: &SourceFacts) -> impl Iterator<Item = &VolumeFacts> {
+    let sector = u64::from(source.disk.sector_size);
+    source.disk.volumes.iter().filter(move |volume| {
+        volume.mount_point.is_none()
+            && !volume.guid_path.is_empty()
+            && source.partitions.iter().any(|partition| {
+                partition.first_lba * sector == volume.offset_bytes
+                    && !matches!(partition.kind, PartitionKind::Esp | PartitionKind::Msr)
+            })
+    })
+}
+
+fn hold_still(source: &SourceFacts) -> Vec<VolumeLock> {
+    read_from_the_disk(source)
+        .filter_map(|volume| match lock_for_reading(&volume.guid_path) {
+            Ok(lock) => Some(lock),
+            Err(error) => {
+                eprintln!(
+                    "{} is in use and is copied as it stands: {error}",
+                    volume.describe()
+                );
+                None
+            }
+        })
+        .collect()
+}
+
 #[cfg(feature = "live-vhd")]
 fn stand_in(index: u32, serial: &str) -> bool {
     serial == format!("LIVEVHD{index}")
@@ -300,6 +329,7 @@ where
         .map(|volume| volume.guid_path.as_str())
         .collect();
     let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
+    let held = hold_still(source);
     let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
     let mut reader = SnapshotBackedSource::deferred(
         &mut provider,
@@ -321,7 +351,8 @@ where
     let mut writer = open_writing(destination)?;
     let mut boot = UnlockedForBoot::new(
         &mut locks,
-        WinBootWriter::for_destination(destination.index, SourceStore::System),
+        WinBootWriter::for_destination(destination.index, SourceStore::System)
+            .keeping_letters_of(source.disk.index),
     );
     let result = work(&mut reader, &mut writer, &mut boot);
     drop(boot);
@@ -330,6 +361,7 @@ where
         warn(&format!("the snapshot was not released: {error}"));
     }
     drop(locks);
+    drop(held);
     result
 }
 
@@ -607,10 +639,11 @@ pub fn execute(options: &Options) -> i32 {
         "resume" => resume(options),
         "verify" => verify(options),
         "report" => Ok(report_command(options)),
-        "selfcheck" => {
-            print!("{}", selfcheck());
+        "version" => {
+            println!("{}", version());
             Ok(EXIT_PASS)
         }
+        "selfcheck" => Ok(print_selfcheck()),
         other => {
             eprintln!("unknown command `{other}`\n");
             print!("{HELP}");

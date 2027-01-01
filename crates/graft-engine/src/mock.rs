@@ -390,6 +390,8 @@ impl BootWriter for MockBootWriter {
                     windows_entry_count: self.entries.len(),
                     device_disk_guid: disk,
                     device_partition_guid: partition,
+                    osdevice_disk_guid: disk,
+                    osdevice_partition_guid: partition,
                     loader_present: self.files_installed
                         && self.loader_installed
                         && self.fallback == MockFallbackLoader::Matching,

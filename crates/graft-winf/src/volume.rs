@@ -250,8 +250,16 @@ impl Drop for VolumeLock {
 }
 
 pub fn lock_and_dismount(volume: &str) -> Result<VolumeLock, WinError> {
+    lock_with(volume, GENERIC_READ | GENERIC_WRITE)
+}
+
+pub fn lock_for_reading(volume: &str) -> Result<VolumeLock, WinError> {
+    lock_with(volume, GENERIC_READ)
+}
+
+fn lock_with(volume: &str, access: u32) -> Result<VolumeLock, WinError> {
     let device = normalise_volume_path(volume)?;
-    let handle = open_device(&device, GENERIC_READ | GENERIC_WRITE)?;
+    let handle = open_device(&device, access)?;
     ioctl_none(&handle, FSCTL_LOCK_VOLUME, "FSCTL_LOCK_VOLUME")?;
     let lock = VolumeLock {
         handle: Some(handle),

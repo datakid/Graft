@@ -483,3 +483,29 @@ REQUEST: lead: STATUS and the website if they describe either behaviour.
 
 DONE: E43
 READY: engine/b1-failed-phase 893032d
+
+## E44: AGENT-TASKS B2, first half (D-64)
+
+`graft verify` now ends "partly checked, not every copied partition was re-read" with exit 3 when a copied partition was skipped. A failed check still exits 1. With an ESP or Windows partition in the plan it can no longer exit 0. Tests `u_cli_verify_never_passes_a_changed_windows_partition`, `u_cli_verify_of_a_run_is_partly_checked_and_writes_nothing`; `w_cli_01` now expects 3.
+
+REQUEST: lead: `scripts/boot-test/host.py` passes on `GRAFT-MIGRATED run=0 verify=0`, which is now `verify=3`. `boot-test` fails on this branch until that line changes, so it was not run here
+REQUEST: lead: STATUS, README and the website if they describe `verify`
+
+DONE: E44
+READY: engine/e44-partly-checked 69f05c2
+
+## E45: AGENT-TASKS B4 and B8
+
+`selfcheck` exits 1 when a check fails, on both builds. `--help`, `-h` and `help` as the first argument exit 0. `--version` prints the package version and the 12-digit commit, which the new `graft-cli/build.rs` reads from git (`unknown` outside a checkout). Both help texts say exit 3 is ABORTED or INCOMPLETE. Tests `u_cli_selfcheck_with_a_failed_check_exits_one`, `u_cli_help_is_accepted_first_and_exits_zero`, `u_cli_version_names_the_release_and_the_commit`.
+NOTE: lead: the CI selfcheck step needs no change for the exit code. It runs under `shell: bash`, which stops on a failing command substitution.
+REQUEST: lead: STATUS, README and the website if they list the command line.
+
+DONE: E45
+READY: engine/e45-selfcheck-help a7d17a5
+
+## E46: AGENT-TASKS B7
+
+`GuardedWriter::write` and `flush` use `map_device_error`, as `read` does. A removed disk is now `Aborted` whichever operation meets it, a short write is `GraftError::ShortWrite`, and a device cancel during a write is a cancel. One visible change: a disk removed at the Report phase flush ends ABORTED, it was INCOMPLETE. Tests `u_guard_every_device_error_arm_is_mapped` (all three operations) and `t_copy_04_short_write_detected`, which now asserts the `ShortWrite` variant (T-COPY-04).
+
+DONE: E46
+READY: engine/e46-error-kinds 9db0dc5

@@ -25,6 +25,7 @@ pub mod interrupt;
 pub mod liveness;
 #[cfg(windows)]
 mod mount;
+pub mod mounted_devices;
 pub mod parse;
 #[cfg(windows)]
 mod power;
@@ -87,6 +88,7 @@ pub use source_facts::read_source_facts;
 pub use source_facts::read_vhd_source_facts;
 #[cfg(windows)]
 pub use volume::{
-    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, read_volume_flags,
-    restore_left_off, restore_owed_automount, AutoMountGuard, VolumeFlags, VolumeLock,
+    auto_mount_enabled, enumerate_volume_paths, lock_and_dismount, lock_for_reading,
+    read_volume_flags, restore_left_off, restore_owed_automount, AutoMountGuard, VolumeFlags,
+    VolumeLock,
 };
