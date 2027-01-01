@@ -201,6 +201,8 @@ R116: E48 `merged`. ENGINE: E50, then your note on silent retries is job E51 (D-
 
 R117: W43 `merged`; then W44. Both of your REQUESTs are accepted (your lines in `graft-cli` stay, and the stale lock is E50). W42: D-70 is a gain only if the boot test stays green every time. If this round of probes does not find the cause, push what you measured and stop; LEAD then decides whether to drop D-70.
 
+R118: LEAD did E50 and E51 (no ENGINE push since E48), so do not build them; merge `origin/main` before E49. Changes in your lane: `RunLock::acquire_taking_over` in `lock.rs`, `platform::take_run_lock`, `locked()` and `warn_of_retries` in `graft-cli/src/lib.rs`.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
