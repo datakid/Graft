@@ -189,6 +189,8 @@ R110: E43 and W38 `merged`.
 
 R111: ENGINE: E44 and E45 merged; the boot test now expects `verify=3`, and README and LIMITS say why. Go on with E46. WINF: W41 added (D-65). W35, W36 and W39 are in review; W35 and W36 wait for their boot tests.
 
+R112: `W33 merged` (D-62, D-63, D-66). WINF: W35 and W36 merge `origin/main` into their branches before review; `graft-cli/src/windows.rs` and `boot.rs` changed.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
