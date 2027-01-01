@@ -143,9 +143,7 @@ impl GuardedWriter {
     ) -> Result<(), GraftError> {
         self.validate(offset, data.len() as u64)?;
         self.write_attempts += 1;
-        device
-            .write_at(offset, data)
-            .map_err(|error| GraftError::Io(error.to_string()))?;
+        device.write_at(offset, data).map_err(map_device_error)?;
         self.writes.push(WriteRecord {
             offset,
             len: data.len() as u64,
@@ -155,9 +153,7 @@ impl GuardedWriter {
     }
 
     pub fn flush<D: BlockDevice>(&mut self, device: &mut D) -> Result<(), GraftError> {
-        device
-            .flush()
-            .map_err(|error| GraftError::Io(error.to_string()))
+        device.flush().map_err(map_device_error)
     }
 
     pub fn read<D: BlockDevice>(

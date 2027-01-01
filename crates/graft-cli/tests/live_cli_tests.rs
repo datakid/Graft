@@ -4,12 +4,14 @@
 mod boot_support;
 
 use boot_support::{serialised, system32, system_root, try_tool};
-use graft_cli::windows::run_on_this_machine;
+use graft_cli::windows::{run_on_this_machine, AUTOMOUNT_TURNED_BACK_ON};
 use graft_cli::{end_run, EXIT_ABORTED, EXIT_PASS, EXIT_REFUSED};
 use graft_core::facts::{DiskFacts, PartitionKind};
 use graft_core::layout::LayoutPlan;
 use graft_engine::{CancelToken, Progress};
-use graft_winf::{auto_mount_enabled, enumerate_disk_facts, enumerate_disk_identities};
+use graft_winf::{
+    auto_mount_enabled, enumerate_disk_facts, enumerate_disk_identities, AUTOMOUNT_RECORD,
+};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,7 +172,7 @@ fn source_disk() -> (Vhd, char) {
     let vhd = Vhd::create(
         "source",
         &format!(
-            "create partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary size=700\nformat fs=ntfs quick label=GRAFTSRC\nassign letter={letter}\ncreate partition primary size=150\nformat fs=ntfs quick label=GRAFTRE\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac\n"
+            "create partition efi size=100\nformat fs=fat32 quick label=GRAFTESP\ncreate partition primary size=600\nformat fs=ntfs quick label=GRAFTSRC\nassign letter={letter}\ncreate partition primary size=150\nformat fs=ntfs quick label=GRAFTRE\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac\n"
         ),
     );
     let from = PathBuf::from(format!("{}Windows", system_root()));
@@ -187,6 +189,17 @@ fn source_disk() -> (Vhd, char) {
         }
     }
     std::fs::write(format!(r"{letter}:\{PAYLOAD}"), payload()).expect("write the payload");
+    let spare = free_letter();
+    let file = vhd.path.display().to_string();
+    diskpart(
+        &format!("select vdisk file=\"{file}\"\ncreate partition primary size=100\nformat fs=ntfs quick label=OEMRESTORE\nassign letter={spare}\n"),
+        "vendor",
+    );
+    std::fs::write(format!(r"{spare}:\vendor.bin"), &payload()[..3 << 20]).expect("vendor file");
+    diskpart(
+        &format!("select volume {spare}\nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac override\nremove letter={spare}\ngpt attributes=0xC000000000000000\n"),
+        "hide",
+    );
     (vhd, letter)
 }
 
@@ -444,7 +457,9 @@ fn w_cli_01_probe_run_and_verify_between_two_virtual_disks() {
         &neutral,
         &["verify", "--evidence", &run, "--destination", &destination],
     );
-    assert_eq!(code, 0, "{text}");
+    assert_eq!(code, 3, "{text}");
+    assert!(text.contains("verify: partly checked"), "{text}");
+    assert!(!text.contains("FAILED"), "{text}");
 
     assert!(
         payload_on_destination(&machines.destination, &runs[0]) == payload(),
@@ -522,6 +537,108 @@ fn w_cli_03_a_destination_reattached_with_automounting_on_resumes_to_pass() {
         payload_on_destination(&machines.destination, run) == payload(),
         "the copied payload differs"
     );
+}
+
+const KILL_ME: &str = "GRAFT_W36_RUN_TO_KILL";
+
+#[test]
+fn w36_the_run_that_is_killed_mid_copy() {
+    let Ok(arguments) = std::env::var(KILL_ME) else {
+        return;
+    };
+    let arguments: Vec<String> = arguments.lines().map(str::to_string).collect();
+    let options =
+        graft_cli::parse(&arguments).unwrap_or_else(|_| panic!("the run arguments do not parse"));
+    let progress = Progress::default();
+    let finished = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !finished.load(Ordering::SeqCst) {
+                if progress.read().written_bytes > 0 {
+                    let id = std::process::id().to_string();
+                    let _ = try_tool(&system32("taskkill.exe"), &["/F", "/PID", &id]);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let run = run_on_this_machine(&options, &CancelToken::new(), &progress);
+        finished.store(true, Ordering::SeqCst);
+        run.map(|_| ())
+            .unwrap_or_else(|stop| panic!("{}", stop.message));
+    });
+}
+
+#[test]
+fn w36_a_killed_run_gets_automatic_mounting_back_on_the_next_start() {
+    let _serial = serialised();
+    let machines = Machines::create();
+    let _automount = AutomountOn::new();
+    let source = machines.source.index.to_string();
+    let destination = machines.destination.index.to_string();
+    let serial = machines.serial();
+    let erase = format!("ERASE {serial}");
+    let evidence = machines.evidence.display().to_string();
+    let note = machines.evidence.join(AUTOMOUNT_RECORD);
+    let arguments = [
+        "run",
+        "--source",
+        &source,
+        "--destination",
+        &destination,
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+        "--evidence",
+        &evidence,
+        "--accept-warnings",
+        &serial,
+    ]
+    .join("\n");
+
+    let killed = Command::new(std::env::current_exe().expect("this test binary"))
+        .args([
+            "w36_the_run_that_is_killed_mid_copy",
+            "--exact",
+            "--nocapture",
+        ])
+        .env(KILL_ME, arguments)
+        .env("GRAFT_LIVE_SOURCE_DISK", &source)
+        .env("GRAFT_LIVE_SOURCE_ROOT", format!(r"{}:\", machines.letter))
+        .env("GRAFT_LIVE_VHD_DISK", &destination)
+        .env("GRAFT_LIVE_VHD_BYTES", machines.bytes.to_string())
+        .output()
+        .expect("start the run to kill");
+    let printed = format!(
+        "{}{}",
+        String::from_utf8_lossy(&killed.stdout),
+        String::from_utf8_lossy(&killed.stderr)
+    );
+    assert!(!killed.status.success(), "{printed}");
+    let runs = machines.run_directories();
+    assert_eq!(runs.len(), 1, "{runs:?} {printed}");
+    assert!(!runs[0].join("verdict.txt").exists(), "{printed}");
+    assert!(
+        !auto_mount_enabled().expect("query automounting"),
+        "the killed run turned it back on: {printed}"
+    );
+    assert!(note.is_file(), "{printed}");
+
+    let (_, text) = machines.graft(
+        &machines.evidence,
+        &[
+            "plan",
+            "--source",
+            &source,
+            "--destination",
+            &destination,
+            "--evidence",
+            &evidence,
+        ],
+    );
+    assert!(text.contains(AUTOMOUNT_TURNED_BACK_ON), "{text}");
+    assert!(auto_mount_enabled().expect("query automounting"), "{text}");
+    assert!(!note.exists(), "{text}");
 }
 
 fn verdict_of(report: &str, index: u32) -> String {

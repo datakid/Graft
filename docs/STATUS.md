@@ -61,7 +61,11 @@ one.
 The first whole run found that the copy inherited the source boot store and held three Windows
 entries (SWARM-PLAN D-53, fixed). The second passed: the copy started with the source removed, 24 of
 24 test files matched, `chkdsk /scan` found no problems and Secure Boot was on. A later run
-(52685097613) has the Windows recovery environment enabled on the copy.
+(52685097613) has the Windows recovery environment enabled on the copy. Run 53039741117 added a data
+partition and two hidden manufacturer partitions to the source: the copy booted alone with the same
+partition layout, the data volume kept its drive letter, and the test files on the data and hidden
+partitions matched. Windows wrote to one hidden partition of the copy after the run had compared it,
+and `graft verify` named it as not checked (SWARM-PLAN D-66).
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.

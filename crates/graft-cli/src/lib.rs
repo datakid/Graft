@@ -54,9 +54,10 @@ usage:
   graft verify --evidence <run dir> [--destination <n>]
   graft report --evidence <run dir>
   graft selfcheck
+  graft --help | --version
 
 exit codes:
-  0 PASS   1 FAIL   2 REFUSED   3 ABORTED   4 usage error
+  0 PASS   1 FAIL   2 REFUSED   3 ABORTED or INCOMPLETE   4 usage error
 
 This build performs no device access. It exercises the engine against in-memory
 devices and reports the portable verdict. A real migration requires the Windows
@@ -122,6 +123,12 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
         Some(value) => value.clone(),
         None => return Err(ParseError::new("no command given")),
     };
+    let command = match command.as_str() {
+        "--help" | "-h" => "help".to_string(),
+        "--version" => "version".to_string(),
+        _ => command,
+    };
+    let answered = command == "help" || command == "version";
     let mut options = Options {
         command,
         source: None,
@@ -133,7 +140,7 @@ pub fn parse(args: &[String]) -> Result<Options, ParseError> {
         seed: None,
         accept_warnings: None,
     };
-    let mut index = 1usize;
+    let mut index = if answered { args.len() } else { 1 };
     while index < args.len() {
         let flag = args[index].clone();
         let value = match flag.as_str() {
@@ -820,20 +827,28 @@ pub fn verify_destination<D: BlockDevice>(record: &RunRecord, destination: &mut 
     );
     let mut failed = false;
     let mut not_made = false;
+    let mut partly = false;
     for check in &checks {
         let word = match check.outcome {
             Outcome::Holds => "ok",
+            Outcome::Partly => "partly",
             Outcome::Fails => "FAILED",
             Outcome::NotMade => "not made",
         };
         failed |= check.outcome == Outcome::Fails;
         not_made |= check.outcome == Outcome::NotMade;
+        partly |= check.outcome == Outcome::Partly;
         println!("{word:<8}  {}: {}", check.name, check.detail);
     }
     let (summary, code) = if failed {
         ("a check failed", EXIT_FAIL)
     } else if not_made {
         ("a check could not be made", EXIT_ABORTED)
+    } else if partly {
+        (
+            "partly checked, not every copied partition was re-read",
+            EXIT_ABORTED,
+        )
     } else {
         ("all checks hold", EXIT_PASS)
     };
@@ -853,10 +868,11 @@ pub fn execute(options: &Options) -> i32 {
         }
         "plan" => plan_command(options, &source_for(options), &destination_for(options)),
         "run" => execute_run(options),
-        "selfcheck" => {
-            print!("{}", selfcheck());
+        "version" => {
+            println!("{}", version());
             EXIT_PASS
         }
+        "selfcheck" => print_selfcheck(),
         "verify" => verify_command(options),
         "report" => report_command(options),
         "resume" => resume_command(options),
@@ -1468,8 +1484,26 @@ pub fn finish_run(
     report.verdict.exit_code()
 }
 
+pub fn version() -> String {
+    format!(
+        "graft {} {}",
+        env!("CARGO_PKG_VERSION"),
+        env!("GRAFT_COMMIT")
+    )
+}
+
+pub fn print_selfcheck() -> i32 {
+    let (text, code) = selfcheck_summary(&selfcheck_results());
+    print!("{text}");
+    code
+}
+
 pub fn selfcheck() -> String {
-    let mut results: BTreeMap<&str, bool> = BTreeMap::new();
+    selfcheck_summary(&selfcheck_results()).0
+}
+
+fn selfcheck_results() -> BTreeMap<&'static str, bool> {
+    let mut results: BTreeMap<&'static str, bool> = BTreeMap::new();
     results.insert(
         "crc32 reference vector",
         graft_core::crc32::crc32(b"123456789") == 0xCBF4_3926,
@@ -1557,9 +1591,13 @@ pub fn selfcheck() -> String {
             }
         }
     }
+    results
+}
+
+pub fn selfcheck_summary(results: &BTreeMap<&str, bool>) -> (String, i32) {
     let mut out = String::from("GRAFT selfcheck\n\n");
     let mut failures = 0;
-    for (name, passed) in &results {
+    for (name, passed) in results {
         out.push_str(&format!(
             "  {:<30} {}\n",
             name,
@@ -1570,5 +1608,6 @@ pub fn selfcheck() -> String {
         }
     }
     out.push_str(&format!("\n{} failure(s)\n", failures));
-    out
+    let code = if failures == 0 { EXIT_PASS } else { EXIT_FAIL };
+    (out, code)
 }

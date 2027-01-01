@@ -223,12 +223,20 @@ fn booting() -> Vec<u8> {
 }
 
 #[test]
-fn u_cli_verify_holds_on_the_disk_the_run_wrote_and_writes_nothing() {
+fn u_cli_verify_of_a_run_is_partly_checked_and_writes_nothing() {
     let mut state = migrated("holds", Some(&booting()));
     let before = state.destination.stats();
-    assert_eq!(state.verify(), graft_cli::EXIT_PASS);
+    assert_eq!(state.verify(), graft_cli::EXIT_ABORTED);
     let after = state.destination.stats();
     assert_eq!((after.0, after.3), (before.0, before.3));
+}
+
+#[test]
+fn u_cli_verify_never_passes_a_changed_windows_partition() {
+    let mut state = migrated("windows", Some(&booting()));
+    let windows = state.start_of(PartitionKind::Windows);
+    state.destination.corrupt(windows + 100);
+    assert_eq!(state.verify(), graft_cli::EXIT_ABORTED);
 }
 
 #[test]
@@ -318,14 +326,10 @@ fn u_cli_verify_reads_only_a_disk_of_the_planned_size() {
     let record = graft_cli::load_run_record(&state.run).unwrap();
     let needed = record.plan.destination_sectors * u64::from(record.plan.sector_size);
     let real = state.destination.info().clone();
-    for (capacity, sector_size, expected) in [
-        (
-            needed - u64::from(real.sector_size),
-            512,
-            graft_cli::EXIT_ABORTED,
-        ),
-        (needed, 4096, graft_cli::EXIT_ABORTED),
-        (needed + (1 << 30), 512, graft_cli::EXIT_PASS),
+    for (capacity, sector_size, reads) in [
+        (needed - u64::from(real.sector_size), 512, false),
+        (needed, 4096, false),
+        (needed + (1 << 30), 512, true),
     ] {
         let mut info = real.clone();
         info.capacity_bytes = capacity;
@@ -337,15 +341,11 @@ fn u_cli_verify_reads_only_a_disk_of_the_planned_size() {
         };
         assert_eq!(
             graft_cli::verify_destination(&record, &mut disk),
-            expected,
+            graft_cli::EXIT_ABORTED,
             "{capacity} {sector_size}"
         );
         let read = state.destination.stats() != before;
-        assert_eq!(
-            read,
-            expected == graft_cli::EXIT_PASS,
-            "{capacity} {sector_size}"
-        );
+        assert_eq!(read, reads, "{capacity} {sector_size}");
     }
 }
 
