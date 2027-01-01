@@ -539,3 +539,10 @@ REQUEST: lead: STATUS, LIMITS and the website on retries.
 
 DONE: E48
 READY: engine/e48-retries 022f61a
+
+## E50: D-72, a stale run lock is taken over
+
+`run`, `resume` and `repair-boot` take over a lock whose process is gone, or that was written before this boot, once their confirmations pass, and warn with the process id. A live lock is refused. An unreadable lock is refused as `run lock unusable:` with its path. A run refused by a confirmation leaves the stale lock as it was. Two programs started over one stale lock are serialised by `run.lock.takeover`. A lock from another boot id is not taken while its process is alive and either boot id is `unknown`.
+Tests `u_cli_run_goes_on_past_a_stale_lock`, `u_cli_resume_goes_on_past_a_stale_lock`, `u_cli_repair_boot_goes_on_past_a_stale_lock`, `u_cli_repair_boot_refuses_a_live_lock`, `u_cli_resume_refuses_an_unreadable_lock_and_names_it`, `u_lock_takeover_*`.
+REQUEST: lead: STATUS, LIMITS and the website on the takeover, where they say a stale lock must be deleted by hand.
+DONE: E50
