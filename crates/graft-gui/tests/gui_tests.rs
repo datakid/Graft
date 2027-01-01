@@ -10,7 +10,9 @@ use graft_core::policy::{Code, Finding, Severity};
 use graft_core::verdict::Verdict;
 use graft_engine::device::CancelToken;
 use graft_engine::{Progress, ProgressSnapshot};
-use graft_gui::request::{listing as list_disks, run_options, source_disk, survey_options};
+use graft_gui::request::{
+    listing as list_disks, run_options, source_disk, survey_options, with_warnings,
+};
 use graft_gui::session::{default_session, Session, SimulatedSession};
 use graft_gui::state::{App, Candidate, Choice, Confirmation, Finished, Listing, Screen, Survey};
 use graft_gui::worker::Worker;
@@ -96,6 +98,7 @@ fn finished(verdict: Verdict, total: u64, verified: u64, mismatches: usize) -> F
         report: String::new(),
         evidence: None,
         stopped: None,
+        warnings: Vec::new(),
     }
 }
 
@@ -692,4 +695,55 @@ fn u_gui_the_practice_disks_own_no_drive_letter_of_this_computer() {
         })
         .expect("survey");
     assert!(survey.allowed, "{:?}", survey.findings);
+}
+
+#[test]
+fn w37_warnings_from_a_run_reach_the_result() {
+    let lines = vec![
+        "the snapshot was not released: busy".to_string(),
+        "automatic mounting was not turned back on".to_string(),
+    ];
+    let done = with_warnings(Ok(finished(Verdict::Pass, 1, 1, 0)), lines.clone())
+        .unwrap_or_else(|stop| panic!("{}", stop.message));
+    assert_eq!(done.warnings, lines);
+    let stop = Stop::refused("the resume stopped (exit 2)".to_string());
+    let said = vec![
+        "the resume stopped (exit 2)".to_string(),
+        "resume refused: run lock left by dead process 7".to_string(),
+    ];
+    let stop = with_warnings(Err(stop), said).expect_err("still stopped");
+    assert_eq!(
+        stop.message,
+        "the resume stopped (exit 2)\nresume refused: run lock left by dead process 7"
+    );
+}
+
+#[test]
+fn w37_what_the_command_line_says_is_kept_for_the_window() {
+    graft_cli::warn("w37 one");
+    graft_cli::warn("w37 two");
+    let kept = graft_cli::take_warnings();
+    assert!(
+        kept.ends_with(&["w37 one".to_string(), "w37 two".to_string()]),
+        "{kept:?}"
+    );
+    assert!(!graft_cli::take_warnings().contains(&"w37 one".to_string()));
+}
+
+#[test]
+fn w37_what_was_said_during_the_checks_joins_the_notice_once() {
+    let lines = vec!["turned back on".to_string(), "off now".to_string()];
+    let mut checked = survey();
+    checked.notice = Some("off now".to_string());
+    assert_eq!(
+        checked.noting(lines).notice.as_deref(),
+        Some("turned back on\noff now")
+    );
+    let mut checked = survey();
+    checked.notice = Some("off now".to_string());
+    assert_eq!(
+        checked.noting(Vec::new()).notice.as_deref(),
+        Some("off now")
+    );
+    assert_eq!(survey().noting(Vec::new()).notice, None);
 }

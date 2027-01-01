@@ -108,6 +108,7 @@ fn u_cli_help_documents_every_command() {
         "plan",
         "run",
         "resume",
+        "repair-boot",
         "verify",
         "report",
         "selfcheck",
@@ -2446,4 +2447,156 @@ fn u_cli_selfcheck_with_a_failed_check_exits_one() {
     assert!(text.contains("1 failure(s)"), "{text}");
     let results = std::collections::BTreeMap::from([("holds", true)]);
     assert_eq!(graft_cli::selfcheck_summary(&results).1, EXIT_PASS);
+}
+
+fn boot_failed_run(tag: &str) -> Interrupted {
+    let options = parse(&args(&["resume"])).unwrap();
+    let plan = graft_cli::plan_for(&options).unwrap();
+    let source_facts = graft_cli::source_for(&options);
+    let sector = plan.sector_size;
+    let mut source = MockDevice::new(
+        "source",
+        &source_facts.disk.serial,
+        (plan.source_last_used_lba + 1) * sector as u64,
+        sector,
+    );
+    source.fill(0x9A);
+    let mut destination = MockDevice::new(
+        "destination",
+        &demo_serial(),
+        plan.destination_sectors * sector as u64,
+        sector,
+    );
+    let directory = std::env::temp_dir().join(format!("graft-cli-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let store = Evidence::create(&directory, "run-c").unwrap();
+    let config = RunConfig {
+        run_id: "run-c".to_string(),
+        typed_serial: demo_serial(),
+        confirm_destroy: erase_demo(),
+        windows_build: source_facts.windows_build,
+        destination_model: graft_cli::destination_for(&options).model,
+        source_model: source_facts.disk.model.clone(),
+        ..RunConfig::default()
+    };
+    let mut writer = MockBootWriter::new().without_loader();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config,
+        None,
+        Some(&store),
+        Some(&mut writer),
+    )
+    .unwrap();
+    Interrupted {
+        journal_path: store.root().join("journal.tsv").display().to_string(),
+        destination,
+        plan,
+        directory,
+    }
+}
+
+fn repair_to(case: &mut Interrupted, typed: &str, writer: &mut MockBootWriter) -> i32 {
+    let erase = erase_demo();
+    let options = parse(&args(&[
+        "repair-boot",
+        "--journal",
+        &case.journal_path,
+        "--confirm-serial",
+        typed,
+        "--confirm-destroy",
+        &erase,
+        "--accept-warnings",
+        &demo_serial(),
+    ]))
+    .unwrap();
+    let (source, destination) = demo_facts();
+    graft_cli::repair_noting(
+        &options,
+        &source,
+        &destination,
+        &mut case.destination,
+        &graft_engine::CancelToken::new(),
+        writer,
+        None,
+    )
+}
+
+#[test]
+fn u_cli_repair_boot_takes_a_failed_boot_step_to_pass_without_writing() {
+    let mut case = boot_failed_run("repair-pass");
+    let before = case.destination.stats().0;
+    let mut writer = MockBootWriter::new();
+    assert_eq!(repair_to(&mut case, &demo_serial(), &mut writer), EXIT_PASS);
+    assert_eq!(case.destination.stats().0, before);
+    assert_eq!(writer.windows_entry_count(), 1);
+    let runs = resumed_runs(&case.directory);
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let verdict = std::fs::read_to_string(runs[0].join("verdict.txt")).unwrap();
+    assert!(verdict.starts_with("PASS\n"), "{verdict}");
+    for name in graft_engine::evidence::REQUIRED_FILES {
+        assert!(runs[0].join(name).exists(), "{name}");
+    }
+    case.journal_path = runs[0].join("journal.tsv").display().to_string();
+    assert_eq!(repair_to(&mut case, &demo_serial(), &mut writer), EXIT_PASS);
+    assert_eq!(resumed_runs(&case.directory).len(), 1);
+    let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+#[test]
+fn u_cli_repair_boot_refusals_call_no_boot_step_and_create_no_run() {
+    let mut writer = MockBootWriter::new();
+
+    let mut case = boot_failed_run("repair-serial");
+    assert_eq!(repair_to(&mut case, "OTHER", &mut writer), EXIT_REFUSED);
+    assert!(resumed_runs(&case.directory).is_empty());
+
+    case.destination.corrupt(512);
+    assert_eq!(
+        repair_to(&mut case, &demo_serial(), &mut writer),
+        EXIT_REFUSED
+    );
+    assert!(resumed_runs(&case.directory).is_empty());
+    let _ = std::fs::remove_dir_all(&case.directory);
+
+    let mut case = interrupted_at("repair-early", Phase::Copy, Boundary::Enter);
+    assert_eq!(
+        repair_to(&mut case, &demo_serial(), &mut writer),
+        EXIT_REFUSED
+    );
+    assert!(resumed_runs(&case.directory).is_empty());
+    assert_eq!(writer.windows_entry_count(), 0);
+    let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+#[test]
+fn u_cli_resume_points_at_repair_boot_after_a_failed_boot_step() {
+    let case = boot_failed_run("repair-hint");
+    let (source, destination) = demo_facts();
+    let erase = erase_demo();
+    let serial = demo_serial();
+    let options = parse(&args(&[
+        "resume",
+        "--journal",
+        &case.journal_path,
+        "--confirm-serial",
+        &serial,
+        "--confirm-destroy",
+        &erase,
+    ]))
+    .unwrap();
+    let stop = match graft_cli::resume_preflight(&options, &source, &destination) {
+        Err(stop) => stop,
+        Ok(_) => panic!("resume was admitted"),
+    };
+    assert_eq!(stop.code, EXIT_REFUSED);
+    assert!(
+        stop.message.contains("graft repair-boot"),
+        "{}",
+        stop.message
+    );
+    let _ = std::fs::remove_dir_all(&case.directory);
 }

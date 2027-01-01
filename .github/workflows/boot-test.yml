@@ -16,13 +16,11 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: build the command line and the window
         shell: pwsh
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p graft-cli -p graft-gui
-      - uses: actions/upload-artifact@v4
+        run: ./scripts/build-release.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: graft-windows
           path: |
@@ -35,8 +33,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: graft-windows
           path: ${{ runner.temp }}/exe
@@ -49,7 +47,7 @@ jobs:
           sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm 2>/dev/null || true
           sudo chmod 666 /dev/kvm
           df -h /
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: iso
         with:
           path: ${{ runner.temp }}/windows.iso
@@ -60,16 +58,44 @@ jobs:
           curl -sSL --fail --retry 3 -o "$RUNNER_TEMP/windows.iso" "https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us"
           echo "::notice::iso $(stat -c %s "$RUNNER_TEMP/windows.iso") bytes"
           test "$(stat -c %s "$RUNNER_TEMP/windows.iso")" -gt 4000000000
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.iso.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/windows.iso
           key: windows-11-enterprise-eval-2382600
       - name: install, migrate, boot the copy
         run: python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: boot-test-results
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
+
+  sign:
+    needs: [build, boot]
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: graft-windows
+          path: signed
+      - name: sign what passed, when a certificate is stored
+        id: sign
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if (-not $env:SIGNING_PFX) { "::notice::no signing certificate is stored, the programs are not signed"; exit 0 }
+          ./scripts/sign-release.ps1 -Files signed/graft.exe, signed/graft-gui.exe
+          "signed=true" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: graft-windows-signed
+          path: signed

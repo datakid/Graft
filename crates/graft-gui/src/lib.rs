@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
+pub mod browse;
 pub mod fonts;
+pub mod icon;
 #[cfg(windows)]
 pub mod machine;
 pub mod request;

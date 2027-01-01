@@ -6843,6 +6843,295 @@ fn u_jrn_a_cancel_before_the_snapshot_takes_none() {
     assert_eq!(cancelled_early("jrn-early", true), (0, 0));
 }
 
+struct Repairable {
+    root: std::path::PathBuf,
+    earlier: graft_engine::runner::EarlierRun,
+    destination: MockDevice,
+}
+
+fn repairable_with(
+    tag: &str,
+    writer: &mut MockBootWriter,
+    settings: RunConfig,
+    fault: Option<MockFault>,
+) -> Repairable {
+    let (mut source, destination, plan) = devices();
+    let mut destination = match fault {
+        Some(fault) => destination.with_fault(fault),
+        None => destination,
+    };
+    let root = std::env::temp_dir().join(format!("graft-repair-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-first").unwrap();
+    let _ = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &settings,
+        None,
+        Some(&store),
+        Some(writer),
+    );
+    Repairable {
+        earlier: load_run(&store),
+        root,
+        destination,
+    }
+}
+
+fn repairable(tag: &str) -> Repairable {
+    let mut writer = MockBootWriter::new().without_loader();
+    repairable_with(tag, &mut writer, config(), None)
+}
+
+fn load_run(store: &graft_engine::Evidence) -> graft_engine::runner::EarlierRun {
+    let path = store.path("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    graft_engine::runner::load_earlier_run(&path, journal).unwrap()
+}
+
+fn repair(
+    case: &mut Repairable,
+    settings: &RunConfig,
+    cancel: Option<&graft_engine::device::CancelToken>,
+    writer: &mut MockBootWriter,
+    run_id: &str,
+) -> (Result<RunReport, GraftError>, graft_engine::Evidence) {
+    let store = graft_engine::Evidence::create(&case.root, run_id).unwrap();
+    let request = graft_engine::Resume {
+        earlier: &case.earlier,
+        source_partitions: &[],
+        source_serial: "SRC0001",
+        source_model: &settings.source_model,
+    };
+    let result = graft_engine::repair_boot(
+        request,
+        &mut case.destination,
+        settings,
+        cancel,
+        Some(&store),
+        writer,
+    );
+    (result, store)
+}
+
+fn refused_repair(mut case: Repairable, settings: RunConfig) -> String {
+    let before = case.destination.stats().0;
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &settings, None, &mut writer, "run-second");
+    let error = match result {
+        Ok(report) => panic!("repaired with {}", report.verdict.as_str()),
+        Err(error) => error.to_string(),
+    };
+    assert_eq!(writer.windows_entry_count(), 0, "{error}");
+    assert_eq!(case.destination.stats().0, before, "{error}");
+    error
+}
+
+fn class_of(store: &graft_engine::Evidence) -> graft_engine::runner::RunClass {
+    let text = store.read("journal.tsv").unwrap();
+    let journal = graft_core::journal::Journal::parse(&text).unwrap();
+    graft_engine::runner::classify_journal(&journal).unwrap()
+}
+
+#[test]
+fn u_repair_a_run_whose_boot_step_failed_passes_without_copying_again() {
+    let mut case = repairable("passes");
+    let before = case.destination.stats().0;
+    let mut writer = MockBootWriter::new();
+    let (result, store) = repair(&mut case, &config(), None, &mut writer, "run-second");
+    let report = result.unwrap();
+    assert_eq!(report.verdict, Verdict::Pass);
+    assert_eq!(case.destination.stats().0, before);
+    assert_eq!(writer.windows_entry_count(), 1);
+    assert!(report.outcome.segments_total > 0);
+    assert_eq!(
+        report.outcome.segments_verified,
+        report.outcome.segments_total
+    );
+    assert_eq!(class_of(&store), graft_engine::runner::RunClass::Complete);
+    assert!(store.read("verdict.txt").unwrap().starts_with("PASS\n"));
+    assert_eq!(
+        load_run(&store).manifest.render(),
+        case.earlier.manifest.render()
+    );
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+struct AsLeftByAKill {
+    inner: MockBootWriter,
+    from: std::path::PathBuf,
+    to: std::path::PathBuf,
+}
+
+impl BootWriter for AsLeftByAKill {
+    fn install_boot_files(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        std::fs::create_dir_all(&self.to).unwrap();
+        for name in ["plan.json", "manifest.tsv", "journal.tsv"] {
+            std::fs::copy(self.from.join(name), self.to.join(name)).unwrap();
+        }
+        self.inner.install_boot_files(plan)
+    }
+
+    fn ensure_fallback_loader(&mut self, plan: &LayoutPlan) -> Result<(), BootError> {
+        self.inner.ensure_fallback_loader(plan)
+    }
+
+    fn read_back(&mut self) -> Result<graft_engine::BootReadBack, BootError> {
+        self.inner.read_back()
+    }
+}
+
+#[test]
+fn u_repair_a_run_killed_in_the_boot_step_can_be_repaired() {
+    let (mut source, destination, plan) = devices();
+    let root = std::env::temp_dir().join(format!("graft-repair-killed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-first").unwrap();
+    let mut killed = AsLeftByAKill {
+        inner: MockBootWriter::new(),
+        from: store.root().to_path_buf(),
+        to: root.join("run-killed"),
+    };
+    let mut destination = destination;
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        Some(&mut killed),
+    )
+    .unwrap();
+    let path = killed.to.join("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut case = Repairable {
+        earlier: graft_engine::runner::load_earlier_run(&path, journal).unwrap(),
+        root,
+        destination,
+    };
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-second");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+#[test]
+fn u_repair_a_repair_that_fails_can_be_repaired_again() {
+    let mut case = repairable("again");
+    let mut failing = MockBootWriter::new().without_loader();
+    let (result, store) = repair(&mut case, &config(), None, &mut failing, "run-second");
+    assert_eq!(result.unwrap().verdict, Verdict::Fail);
+    case.earlier = load_run(&store);
+    let mut writer = MockBootWriter::new();
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-third");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
+#[test]
+fn u_repair_is_refused_without_a_recorded_clean_verify() {
+    let windows = devices()
+        .2
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .map(|partition| partition.first_lba * 512)
+        .unwrap();
+    let mut writer = MockBootWriter::new();
+    let mismatched = repairable_with(
+        "mismatch",
+        &mut writer,
+        config(),
+        Some(MockFault::BitFlipAt(windows + 5)),
+    );
+    let error = refused_repair(mismatched, config());
+    assert!(error.contains("no clean verification"), "{error}");
+
+    let mut settings = config();
+    settings.failpoint = Some(graft_engine::runner::Failpoint {
+        phase: graft_core::journal::Phase::Verify,
+        boundary: graft_engine::runner::Boundary::Enter,
+    });
+    let unverified = repairable_with("unverified", &mut writer, settings, None);
+    let error = refused_repair(unverified, config());
+    assert!(error.contains("no clean verification"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_when_the_manifest_does_not_mark_every_segment() {
+    let mut case = repairable("manifest");
+    let mut manifest = graft_core::manifest::Manifest::new();
+    for (position, record) in case.earlier.manifest.records().iter().enumerate() {
+        let mut record = record.clone();
+        record.verified = position != 0;
+        manifest.record(record);
+    }
+    case.earlier.manifest = manifest;
+    let error = refused_repair(case, config());
+    assert!(error.contains("planned segments verified"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_on_any_other_disk_or_confirmation() {
+    let mut cases = Vec::new();
+    let mut settings = config();
+    settings.typed_serial = "OTHER".to_string();
+    cases.push(("serial", settings, "does not match destination"));
+    let mut settings = config();
+    settings.confirm_destroy = "ERASE OTHER".to_string();
+    cases.push(("erase", settings, "second confirmation"));
+    let mut settings = config();
+    settings.destination_model = "Another model".to_string();
+    cases.push(("model", settings, "Another model"));
+    let mut settings = config();
+    settings.source_model = "Another source".to_string();
+    cases.push(("source", settings, "Another source"));
+
+    for (tag, settings, expected) in cases {
+        let error = refused_repair(repairable(tag), settings);
+        assert!(error.contains(expected), "{tag}: {error}");
+    }
+
+    let mut case = repairable("table");
+    case.destination.corrupt(512);
+    let error = refused_repair(case, config());
+    assert!(error.contains("unreadable"), "{error}");
+}
+
+#[test]
+fn u_repair_is_refused_for_a_run_that_passed() {
+    let mut writer = MockBootWriter::new();
+    let case = repairable_with("passed", &mut writer, config(), None);
+    let error = refused_repair(case, config());
+    assert!(error.contains("already recorded as complete"), "{error}");
+}
+
+#[test]
+fn u_repair_cancelled_before_the_boot_step_does_not_call_it() {
+    let mut case = repairable("cancel");
+    let token = graft_engine::device::CancelToken::new();
+    token.cancel();
+    let mut writer = MockBootWriter::new();
+    let (result, store) = repair(
+        &mut case,
+        &config(),
+        Some(&token),
+        &mut writer,
+        "run-second",
+    );
+    assert_eq!(result.unwrap().verdict, Verdict::Aborted);
+    assert_eq!(writer.windows_entry_count(), 0);
+    assert!(store.read("verdict.txt").unwrap().starts_with("ABORTED\n"));
+    case.earlier = load_run(&store);
+    let (result, _) = repair(&mut case, &config(), None, &mut writer, "run-third");
+    assert_eq!(result.unwrap().verdict, Verdict::Pass);
+    let _ = std::fs::remove_dir_all(&case.root);
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Operation {
     Read,
@@ -7123,11 +7412,4 @@ fn u_retry_is_not_made_when_it_cannot_be_recorded() {
     assert_eq!(result, Err(DeviceError::Io("transient".to_string())));
     assert_eq!(attempts, 1);
     let _ = std::fs::remove_dir_all(&root);
-}
-
-fn load_run(store: &graft_engine::Evidence) -> graft_engine::runner::EarlierRun {
-    let path = store.path("journal.tsv");
-    let journal =
-        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    graft_engine::runner::load_earlier_run(&path, journal).unwrap()
 }
