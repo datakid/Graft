@@ -199,6 +199,8 @@ R115: E47, W37, W39, W40 and W41 `merged`, with I8 (reproducible download and a 
 
 R116: E48 `merged`. ENGINE: E50, then your note on silent retries is job E51 (D-73), then E49. Merge `origin/main` first: `repair_check` calls `compare_destination` with `RetryLog::once()`, and one test you had added twice is kept once.
 
+R117: W43 `merged`; then W44. Both of your REQUESTs are accepted (your lines in `graft-cli` stay, and the stale lock is E50). W42: D-70 is a gain only if the boot test stays green every time. If this round of probes does not find the cause, push what you measured and stop; LEAD then decides whether to drop D-70.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

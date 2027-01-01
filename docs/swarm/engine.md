@@ -532,12 +532,13 @@ READY: engine/e47-repair-boot 480a117
 ## E48: D-68, bounded retries
 
 Source reads, and every destination read and write the run makes, including the table and `kept` reads of a resume, are tried three times, 500 ms apart, on `DeviceError::Io` only. Flush, disconnect, short transfers and cancel are tried once. Each retry is a line in the run's `retries.tsv` (operation, offset, length, attempt, error). A retry that cannot be recorded is not made.
-Not retried, because there is no run directory yet or none at all: the checks `resume` makes before it creates one, and `graft verify`.
+Not retried, because there is no run directory yet or none at all: the checks `resume` and `repair-boot` make before it creates one, and `graft verify`.
 Tests `u_retry_*` (6). `u_guard_write_accounting_follows_the_device` and `u_guard_every_device_error_arm_is_mapped` now expect three attempts for `Io`.
 NOTE: lead: a run can reach PASS after retries and nothing on screen says so. A disk that needs them may be failing, so a line in the command line and the window is worth a job.
 REQUEST: lead: STATUS, LIMITS and the website on retries.
 
 DONE: E48
+<<<<<<< HEAD
 READY: engine/e48-retries 022f61a
 
 ## E50: D-72, a stale run lock is taken over
@@ -546,3 +547,8 @@ READY: engine/e48-retries 022f61a
 Tests `u_cli_run_goes_on_past_a_stale_lock`, `u_cli_resume_goes_on_past_a_stale_lock`, `u_cli_repair_boot_goes_on_past_a_stale_lock`, `u_cli_repair_boot_refuses_a_live_lock`, `u_cli_resume_refuses_an_unreadable_lock_and_names_it`, `u_lock_takeover_*`.
 REQUEST: lead: STATUS, LIMITS and the website on the takeover, where they say a stale lock must be deleted by hand.
 DONE: E50
+=======
+NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
+READY: engine/e48-retries f210c8b
+>>>>>>> origin/main
+READY: engine/e50-stale-lock 97cf636
