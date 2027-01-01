@@ -509,3 +509,14 @@ READY: engine/e45-selfcheck-help a7d17a5
 
 DONE: E46
 READY: engine/e46-error-kinds 9db0dc5
+
+## E48: D-68, bounded retries
+
+Source reads, and every destination read and write the run makes, including the table and `kept` reads of a resume, are tried three times, 500 ms apart, on `DeviceError::Io` only. Flush, disconnect, short transfers and cancel are tried once. Each retry is a line in the run's `retries.tsv` (operation, offset, length, attempt, error). A retry that cannot be recorded is not made.
+Not retried, because there is no run directory yet or none at all: the checks `resume` makes before it creates one, and `graft verify`.
+Tests `u_retry_*` (6). `u_guard_write_accounting_follows_the_device` and `u_guard_every_device_error_arm_is_mapped` now expect three attempts for `Io`.
+NOTE: lead: a run can reach PASS after retries and nothing on screen says so. A disk that needs them may be failing, so a line in the command line and the window is worth a job.
+REQUEST: lead: STATUS, LIMITS and the website on retries.
+
+DONE: E48
+READY: engine/e48-retries 022f61a
