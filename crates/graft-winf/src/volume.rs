@@ -22,7 +22,7 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetFileAttributesW,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    FILE_FLAG_NO_BUFFERING, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Ioctl::{
     FSCTL_DISMOUNT_VOLUME, FSCTL_GET_NTFS_VOLUME_DATA, FSCTL_LOCK_VOLUME, FSCTL_UNLOCK_VOLUME,
@@ -140,6 +140,14 @@ fn ioctl_none(handle: &Handle, code: u32, context: &'static str) -> Result<(), W
 }
 
 pub(crate) fn open_device(path: &str, access: u32) -> Result<Handle, WinError> {
+    open_with(path, access, 0)
+}
+
+pub(crate) fn open_disk(path: &str, access: u32) -> Result<Handle, WinError> {
+    open_with(path, access, FILE_FLAG_NO_BUFFERING)
+}
+
+fn open_with(path: &str, access: u32, flags: u32) -> Result<Handle, WinError> {
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     let raw = unsafe {
         CreateFileW(
@@ -148,7 +156,7 @@ pub(crate) fn open_device(path: &str, access: u32) -> Result<Handle, WinError> {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             ptr::null(),
             OPEN_EXISTING,
-            0,
+            flags,
             ptr::null_mut(),
         )
     };

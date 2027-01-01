@@ -187,3 +187,24 @@ fn u_src_source_reports_read_only_and_refuses_writes_without_touching_the_device
     );
     assert_eq!(source.flush(), Ok(()));
 }
+
+#[test]
+fn w42_memory_that_is_not_aligned_is_written_and_read_back() {
+    let _serial = serialised();
+    let mut destination = open_vhd();
+    let sector = destination.sector_size() as usize;
+    let offset = 33 * 4096u64;
+    let len = IO_CHUNK_BYTES + sector;
+    let mut room = pattern(len + 2, 9);
+    let shift = usize::from(room.as_ptr() as usize % 4096 == 0);
+    let data = room[shift..shift + len].to_vec();
+    destination
+        .write_at(offset, &room[shift..shift + len])
+        .expect("write from unaligned memory");
+    destination.flush().expect("flush");
+    room.fill(0);
+    destination
+        .read_at(offset, &mut room[shift..shift + len])
+        .expect("read into unaligned memory");
+    assert!(room[shift..shift + len] == data[..]);
+}
