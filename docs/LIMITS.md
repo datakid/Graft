@@ -97,7 +97,7 @@ matter that GRAFT does not influence and does not address.
 - A volume on the source disk with no drive letter and no folder mount point is read directly, not from the snapshot. Graft locks it for the length of the copy, so it is flushed and cannot change. The EFI partition, and any such volume that a program has open, is read as it stands: a change to it during the copy goes unnoticed.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
   interruption in those phases requires a full re-run.
-- Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, run `mountvol /E` from an administrator prompt; until then the source keeps it off and a later copy inherits that.
+- Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, the next Graft run given the same evidence folder or journal turns it back on, or run `mountvol /E` from an administrator prompt. Until then the source keeps it off and a later copy inherits that.
 - The recovery environment is registered for the copy only when the source has it enabled.
 - Partitions that were copied keep their drive letters on the copy. A drive that stays in the PC and is not copied keeps its own.
 - Run evidence needs a third local drive. A network share is not accepted.
