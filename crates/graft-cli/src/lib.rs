@@ -705,12 +705,31 @@ pub struct Transferred {
 }
 
 fn locked(path: &Path, refused: &str) -> Result<RunLock, Stop> {
-    match platform::acquire_run_lock(path) {
-        Ok(lock) => Ok(lock),
+    match platform::take_run_lock(path) {
+        Ok((lock, left)) => {
+            if let Some(holder) = left {
+                warn(&format!(
+                    "took over the run lock left by process {}, which is no longer running",
+                    holder.pid
+                ));
+            }
+            Ok(lock)
+        }
         Err(GraftError::Refused(reasons)) => {
             Err(Stop::refused(format!("{refused}: {}", reasons.join("; "))))
         }
         Err(error) => Err(Stop::aborted(format!("run lock unusable: {error}"))),
+    }
+}
+
+fn warn_of_retries(store: &Evidence) {
+    let name = graft_engine::retry::RETRY_LOG;
+    let count = store.read(name).map_or(0, |text| text.lines().count());
+    if count > 0 {
+        warn(&format!(
+            "disk read or write retries: {count}. A disk that needs them may be failing; see {}",
+            store.path(name).display()
+        ));
     }
 }
 
@@ -774,6 +793,7 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
         Some(&store),
         boot,
     );
+    warn_of_retries(&store);
     Ok(Transferred {
         outcome,
         store,
@@ -1444,6 +1464,7 @@ pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
         Some(&store),
         boot,
     );
+    warn_of_retries(&store);
     end_run(
         outcome,
         Some(&store),
@@ -1522,6 +1543,7 @@ pub fn repair_noting<D: BlockDevice>(
         Some(&store),
         boot,
     );
+    warn_of_retries(&store);
     end_run(
         outcome,
         Some(&store),

@@ -830,15 +830,17 @@ fn u_cli_run_refuses_when_the_lock_is_held() {
 
 #[cfg(unix)]
 #[test]
-fn u_cli_run_refuses_a_stale_lock_without_reclaiming_it() {
+fn u_cli_run_takes_over_a_stale_lock_and_says_so() {
     let directory = lock_scratch("stale");
     let lock_path = directory.join("run.lock");
-    let stale = "pid 4194303\nboot_id some-other-boot\n";
-    std::fs::write(&lock_path, stale).unwrap();
+    std::fs::write(&lock_path, "pid 4194302\nboot_id some-other-boot\n").unwrap();
     let options = run_options(&directory);
-    assert_eq!(execute(&options), EXIT_REFUSED);
-    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), stale);
-    assert!(run_directories(&directory).is_empty());
+    assert_ne!(execute(&options), EXIT_REFUSED);
+    assert!(!lock_path.exists());
+    assert_eq!(run_directories(&directory).len(), 1);
+    assert!(graft_cli::warnings()
+        .iter()
+        .any(|line| line.contains("run lock left by process 4194302")));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -1122,10 +1124,13 @@ fn u_cli_exit_run_stale_lock_is_not_reported_as_held() {
     .unwrap();
     assert!(!decide(&run_options(&directory)).has(graft_core::policy::Code::R19));
     let output = run_into(&directory);
-    assert_eq!(output.code, 2);
-    assert_eq!(
-        output.stderr,
-        "refused: run lock left by dead process 4194303; reclaim it explicitly\n"
+    assert_ne!(output.code, 2);
+    assert!(
+        output
+            .stderr
+            .contains("took over the run lock left by process 4194303"),
+        "{}",
+        output.stderr
     );
     let _ = std::fs::remove_dir_all(&directory);
 }
@@ -2599,4 +2604,91 @@ fn u_cli_resume_points_at_repair_boot_after_a_failed_boot_step() {
         stop.message
     );
     let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+fn leave_stale_lock(directory: &std::path::Path, pid: u32) {
+    std::fs::write(
+        directory.join("run.lock"),
+        format!("pid {pid}\nboot_id some-other-boot\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn u_cli_resume_takes_over_a_stale_lock() {
+    let mut state = interrupted_at("stale-resume", Phase::Copy, Boundary::Enter);
+    leave_stale_lock(&state.directory, 4194301);
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
+    assert_ne!(code, EXIT_REFUSED);
+    assert_eq!(resumed_runs(&state.directory).len(), 1);
+    assert!(!state.directory.join("run.lock").exists());
+    assert!(graft_cli::warnings()
+        .iter()
+        .any(|line| line.contains("run lock left by process 4194301")));
+    let _ = std::fs::remove_dir_all(&state.directory);
+}
+
+#[test]
+fn u_cli_repair_boot_takes_over_a_stale_lock() {
+    let mut case = boot_failed_run("stale-repair");
+    leave_stale_lock(&case.directory, 4194300);
+    let mut writer = MockBootWriter::new();
+    assert_eq!(repair_to(&mut case, &demo_serial(), &mut writer), EXIT_PASS);
+    assert!(!case.directory.join("run.lock").exists());
+    let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+struct FailsFirstWrite {
+    inner: MockDevice,
+    failed: bool,
+}
+
+impl graft_engine::device::BlockDevice for FailsFirstWrite {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(
+        &mut self,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        if !std::mem::replace(&mut self.failed, true) {
+            return Err(graft_engine::device::DeviceError::Io(
+                "transient".to_string(),
+            ));
+        }
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.flush()
+    }
+}
+
+#[test]
+fn u_cli_a_retried_write_is_said_and_a_clean_run_says_nothing() {
+    for (tag, failed) in [("retried", false), ("clean", true)] {
+        let state = interrupted_at(tag, Phase::Copy, Boundary::Enter);
+        let mut destination = FailsFirstWrite {
+            inner: state.destination,
+            failed,
+        };
+        resume_on(&state.journal_path, &demo_serial(), &mut destination);
+        let run = resumed_runs(&state.directory).remove(0);
+        let said = graft_cli::warnings().iter().any(|line| {
+            line.starts_with("disk read or write retries: 1.")
+                && line.contains(&*run.to_string_lossy())
+        });
+        assert_eq!(said, !failed, "{tag}");
+        let _ = std::fs::remove_dir_all(&state.directory);
+    }
 }

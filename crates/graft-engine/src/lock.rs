@@ -1,5 +1,5 @@
 use graft_core::error::GraftError;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +76,7 @@ impl RunLock {
         };
         let holder = parse(&text).ok_or_else(|| {
             GraftError::Io(format!(
-                "lock {} is unreadable; not reclaiming",
+                "lock {} is unreadable; not reclaiming. Delete it once no Graft is running",
                 path.display()
             ))
         })?;
@@ -132,6 +132,19 @@ impl RunLock {
         })
     }
 
+    pub fn acquire_taking_over(
+        path: &Path,
+        alive: &dyn Fn(u32) -> bool,
+        boot_id: &str,
+    ) -> Result<(RunLock, Option<LockHolder>), GraftError> {
+        let _one_at_a_time = takeover_guard(path)?;
+        let left = match RunLock::inspect(path, alive, boot_id)? {
+            LockState::Stale(_) => Some(RunLock::reclaim_stale(path, alive, boot_id)?),
+            LockState::Free | LockState::Held(_) => None,
+        };
+        Ok((RunLock::acquire_with(path, alive, boot_id)?, left))
+    }
+
     pub fn reclaim_stale(
         path: &Path,
         alive: &dyn Fn(u32) -> bool,
@@ -159,6 +172,37 @@ impl RunLock {
     pub fn path(&self) -> &Path {
         &self.path
     }
+}
+
+#[cfg(windows)]
+fn takeover_guard(path: &Path) -> Result<File, GraftError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    const SHARING_VIOLATION: i32 = 32;
+    let guard = path.with_extension("takeover");
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .custom_flags(DELETE_ON_CLOSE)
+        .open(&guard)
+        .map_err(|error| {
+            if error.raw_os_error() == Some(SHARING_VIOLATION) {
+                GraftError::Refused(vec![
+                    "run lock is being taken by another process".to_string()
+                ])
+            } else {
+                GraftError::Io(format!("open {}: {error}", guard.display()))
+            }
+        })
+}
+
+#[cfg(not(windows))]
+fn takeover_guard(path: &Path) -> Result<Option<File>, GraftError> {
+    let _ = path;
+    Ok(None)
 }
 
 impl Drop for RunLock {

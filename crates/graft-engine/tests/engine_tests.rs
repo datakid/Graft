@@ -7413,3 +7413,67 @@ fn u_retry_is_not_made_when_it_cannot_be_recorded() {
     assert_eq!(attempts, 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn lock_folder(tag: &str) -> std::path::PathBuf {
+    let directory =
+        std::env::temp_dir().join(format!("graft-engine-take-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    directory
+}
+
+#[test]
+fn u_res_a_stale_lock_is_taken_over_and_a_live_or_unreadable_one_is_not() {
+    use graft_engine::lock::RunLock;
+    let directory = lock_folder("states");
+    let path = directory.join("run.lock");
+    let alive = |pid: u32| pid == 7;
+
+    let (lock, left) = RunLock::acquire_taking_over(&path, &alive, "now").unwrap();
+    assert_eq!(left, None);
+    drop(lock);
+
+    for stale in ["pid 7\nboot_id before\n", "pid 8\nboot_id now\n"] {
+        std::fs::write(&path, stale).unwrap();
+        let (lock, left) = RunLock::acquire_taking_over(&path, &alive, "now").unwrap();
+        assert!(left.is_some(), "{stale}");
+        assert_eq!(lock.holder().pid, std::process::id());
+        drop(lock);
+        assert!(!path.exists());
+    }
+
+    for kept in ["pid 7\nboot_id now\n", ""] {
+        std::fs::write(&path, kept).unwrap();
+        assert!(RunLock::acquire_taking_over(&path, &alive, "now").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), kept);
+    }
+    assert_eq!(
+        std::fs::read_dir(&directory).unwrap().count(),
+        1,
+        "only the lock is left"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(windows)]
+#[test]
+fn u_res_only_one_process_can_take_over_at_a_time() {
+    use graft_engine::lock::RunLock;
+    use std::os::windows::fs::OpenOptionsExt;
+    let directory = lock_folder("guard");
+    let path = directory.join("run.lock");
+    std::fs::write(&path, "pid 8\nboot_id before\n").unwrap();
+    let other = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(path.with_extension("takeover"))
+        .unwrap();
+    let refused = RunLock::acquire_taking_over(&path, &|_| false, "now").unwrap_err();
+    assert!(refused.to_string().contains("being taken"), "{refused}");
+    assert!(path.exists());
+    drop(other);
+    assert!(RunLock::acquire_taking_over(&path, &|_| false, "now").is_ok());
+    let _ = std::fs::remove_dir_all(&directory);
+}
