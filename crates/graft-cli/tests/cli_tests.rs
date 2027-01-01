@@ -2600,3 +2600,182 @@ fn u_cli_resume_points_at_repair_boot_after_a_failed_boot_step() {
     );
     let _ = std::fs::remove_dir_all(&case.directory);
 }
+
+struct Flaky<'a> {
+    inner: &'a mut MockDevice,
+    write: bool,
+    offset: u64,
+    pass: u32,
+    failures: u32,
+}
+
+impl<'a> Flaky<'a> {
+    fn new(inner: &'a mut MockDevice, write: bool, offset: u64, pass: u32, failures: u32) -> Self {
+        Flaky {
+            inner,
+            write,
+            offset,
+            pass,
+            failures,
+        }
+    }
+
+    fn trip(
+        &mut self,
+        write: bool,
+        offset: u64,
+        len: usize,
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        let hit = self.write == write && offset <= self.offset && self.offset - offset < len as u64;
+        if !hit || self.failures == 0 {
+            return Ok(());
+        }
+        if self.pass > 0 {
+            self.pass -= 1;
+            return Ok(());
+        }
+        self.failures -= 1;
+        Err(graft_engine::device::DeviceError::Io(
+            "transient".to_string(),
+        ))
+    }
+}
+
+impl graft_engine::device::BlockDevice for Flaky<'_> {
+    fn info(&self) -> &graft_engine::device::DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(
+        &mut self,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.trip(false, offset, buffer.len())?;
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(
+        &mut self,
+        offset: u64,
+        data: &[u8],
+    ) -> Result<(), graft_engine::device::DeviceError> {
+        self.trip(true, offset, data.len())?;
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), graft_engine::device::DeviceError> {
+        self.inner.flush()
+    }
+}
+
+fn retry_warnings(directory: &std::path::Path) -> Vec<String> {
+    let directory = directory.to_string_lossy().into_owned();
+    graft_cli::warnings()
+        .into_iter()
+        .filter(|line| line.contains("retried") && line.contains(&directory))
+        .collect()
+}
+
+fn run_with_a_flaky_source(tag: &str, failures: u32) -> (std::path::PathBuf, String) {
+    let directory = lock_scratch(tag);
+    let options = parse(&args(&[
+        "run",
+        "--confirm-serial",
+        &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
+        "--evidence",
+        directory.to_str().unwrap(),
+        "--accept-warnings",
+        &demo_serial(),
+    ]))
+    .unwrap();
+    let source_facts = graft_cli::source_for(&options);
+    let destination_facts = graft_cli::destination_for(&options);
+    let checked = graft_cli::preflight(&options, &source_facts, &destination_facts).unwrap();
+    let plan = graft_cli::plan_for(&options).unwrap();
+    let sector = plan.sector_size;
+    let mut source = MockDevice::new(
+        "source",
+        &source_facts.disk.serial,
+        (plan.source_last_used_lba + 1) * sector as u64,
+        sector,
+    );
+    source.fill(0x9A);
+    let first = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.copy_bytes > 0)
+        .map(|partition| partition.source_first_lba)
+        .unwrap();
+    let mut source = Flaky::new(&mut source, false, first * sector as u64, 0, failures);
+    let mut destination = MockDevice::new(
+        "destination",
+        &demo_serial(),
+        plan.destination_sectors * sector as u64,
+        sector,
+    );
+    let mut machine = graft_cli::Machine {
+        source_facts,
+        destination_facts,
+        source: &mut source,
+        destination: &mut destination,
+    };
+    let done = graft_cli::transfer(
+        &options,
+        &checked,
+        &mut machine,
+        &graft_engine::device::CancelToken::new(),
+        &graft_engine::Progress::default(),
+        None,
+    )
+    .unwrap_or_else(|stop| panic!("{}", stop.message));
+    let mismatches = done.outcome.map(|report| report.outcome.mismatches);
+    assert!(mismatches.unwrap().is_empty());
+    (directory, done.store.run_id().to_string())
+}
+
+#[test]
+fn u_cli_run_says_that_a_read_was_retried() {
+    let (directory, run) = run_with_a_flaky_source("retried-run", 2);
+    let said = retry_warnings(&directory);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].starts_with(
+            "warning: retried reads: 1, retried writes: 0. A disk may be failing, see "
+        ),
+        "{said:?}"
+    );
+    assert!(directory.join(run).join("retries.tsv").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_run_without_retries_says_nothing_about_them() {
+    let (directory, run) = run_with_a_flaky_source("unretried-run", 0);
+    assert!(retry_warnings(&directory).is_empty());
+    assert!(!directory.join(run).join("retries.tsv").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_says_that_a_write_was_retried() {
+    let mut state = interrupted_at("retried-resume", Phase::Copy, Boundary::Enter);
+    let plan = graft_cli::plan_for(&parse(&args(&["resume"])).unwrap()).unwrap();
+    let first = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.copy_bytes > 0)
+        .map(|partition| partition.first_lba * plan.sector_size as u64)
+        .unwrap();
+    let mut destination = Flaky::new(&mut state.destination, true, first, 0, 1);
+    resume_on(&state.journal_path, &demo_serial(), &mut destination);
+    let said = retry_warnings(&state.directory);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("retried reads: 0, retried writes: 1."),
+        "{said:?}"
+    );
+    let _ = std::fs::remove_dir_all(&state.directory);
+}

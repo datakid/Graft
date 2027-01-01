@@ -540,3 +540,11 @@ REQUEST: lead: STATUS, LIMITS and the website on retries.
 DONE: E48
 NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
 READY: engine/e48-retries f210c8b
+
+## E51: D-73, a run that needed retries says so
+
+When a run, a resume or a repair-boot leaves `retries.tsv` with lines, `graft_cli::warn` says how many reads and how many writes were retried, that a disk may be failing, and where the file is. The verdict is unchanged.
+Tests `u_cli_run_says_that_a_read_was_retried`, `u_cli_run_without_retries_says_nothing_about_them`, `u_cli_resume_says_that_a_write_was_retried`.
+NOTE: lead: `repair-boot` makes no retried device read or write today, its table reads are checks made once, so the line is wired there but cannot appear and has no test.
+REQUEST: lead: STATUS, LIMITS and the website on the warning.
+DONE: E51

@@ -24,6 +24,7 @@ use graft_engine::guarded::check_destroy_confirmation;
 use graft_engine::lock::RunLock;
 use graft_engine::mock::{MockBootWriter, MockDevice};
 use graft_engine::recheck::{recheck, Outcome};
+use graft_engine::retry::RETRY_LOG;
 use graft_engine::runner::{
     environment_text, repair_admit, repair_check, write_full_environment, RunConfig, RunReport,
 };
@@ -774,6 +775,7 @@ pub fn transfer<S: BlockDevice, D: BlockDevice>(
         Some(&store),
         boot,
     );
+    say_retries(&store);
     Ok(Transferred {
         outcome,
         store,
@@ -1444,6 +1446,7 @@ pub fn resume_noting<S: BlockDevice, D: BlockDevice>(
         Some(&store),
         boot,
     );
+    say_retries(&store);
     end_run(
         outcome,
         Some(&store),
@@ -1522,6 +1525,7 @@ pub fn repair_noting<D: BlockDevice>(
         Some(&store),
         boot,
     );
+    say_retries(&store);
     end_run(
         outcome,
         Some(&store),
@@ -1617,6 +1621,27 @@ fn execute_run(options: &Options) -> i32 {
     );
     drop(done.lock);
     code
+}
+
+fn say_retries(store: &Evidence) {
+    let Ok(log) = store.read(RETRY_LOG) else {
+        return;
+    };
+    let (mut reads, mut writes) = (0u64, 0u64);
+    for line in log.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields.as_slice() {
+            [operation, _, _, "1", ..] if operation.ends_with("write") => writes += 1,
+            [_, _, _, "1", ..] => reads += 1,
+            _ => {}
+        }
+    }
+    if reads + writes > 0 {
+        warn(&format!(
+            "warning: retried reads: {reads}, retried writes: {writes}. A disk may be failing, see {}",
+            store.path(RETRY_LOG).display()
+        ));
+    }
 }
 
 pub fn end_run(
