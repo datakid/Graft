@@ -1,0 +1,624 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.5
+  Downloaded windows-targets v0.52.6
+  Downloaded constant_time_eq v0.3.1
+  Downloaded shlex v2.0.1
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded cc v1.14.0
+  Downloaded arrayvec v0.7.9
+  Downloaded arrayref v0.3.9
+  Downloaded blake3 v1.8.0
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded windows-sys v0.59.0
+   Compiling find-msvc-tools v0.1.18
+   Compiling shlex v2.0.1
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling cfg-if v1.0.5
+   Compiling arrayref v0.3.9
+   Compiling arrayvec v0.7.9
+   Compiling constant_time_eq v0.3.1
+   Compiling cc v1.14.0
+   Compiling blake3 v1.8.0
+   Compiling windows-targets v0.52.6
+   Compiling windows-sys v0.59.0
+   Compiling graft-core v0.1.0 (D:\a\Graft\Graft\crates\graft-core)
+   Compiling graft-engine v0.1.0 (D:\a\Graft\Graft\crates\graft-engine)
+   Compiling graft-winf v0.1.0 (D:\a\Graft\Graft\crates\graft-winf)
+   Compiling graft-cli v0.1.0 (D:\a\Graft\Graft\crates\graft-cli)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.77s
+     Running tests\live_cli_tests.rs (target\debug\deps\live_cli_tests-87c95b1427f05429.exe)
+
+running 6 tests
+test w36_a_killed_run_gets_automatic_mounting_back_on_the_next_start ... graft ["plan", "--source", "6", "--destination", "7", "--evidence", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296"]
+destination disk GUID  E38B847A-E706-812E-874B-6DCB3686E57D
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  06D11DAA-42D4-80A2-B0E1-B985BA06C7FB
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  98261704-5BF6-84BB-A0A3-48FFE7859120
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  DCBEA1FF-C5CD-850C-912B-8D6375F4746D
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  18B7136F-FC20-86F3-B931-94EE664BEF4A
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+an earlier run was stopped before it could turn automatic mounting of new volumes back on; it is on again now
+
+ok
+test w36_the_run_that_is_killed_mid_copy ... ok
+test w_cli_01_probe_run_and_verify_between_two_virtual_disks ... graft ["probe", "--source", "6", "--destination", "7"]
+GRAFT probe
+
+source
+  disk 6 · Msft Virtual Disk · Virtual · 1 GB · 512 B sectors · serial <unknown>
+  build 22631 | firmware UEFI | secure boot false
+  [ 1] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA         34..32767      Microsoft reserved partition
+  [ 2] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA      32768..237567     EFI system partition
+  [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     237568..1671167    Basic data partition
+  [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA    1671168..1978367    Basic data partition
+
+destination
+  disk 7 · Msft Virtual Disk · Virtual · 1 GB · 512 B sectors · serial LIVEVHD7
+
+graft ["plan", "--source", "6", "--destination", "7"]
+destination disk GUID  673BC2D7-0F8A-8BFC-B609-88907E5E143C
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  C5E39561-0EDE-86D1-897A-5DE04890A7BF
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  303BAB51-1FDA-8E59-A4DD-E5EA864602C4
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  1B40EECD-D4F4-8D49-BA96-6953F812F02D
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  91F150D6-4171-8F6C-B5E0-C972C3611C9A
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+
+graft ["run", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--evidence", "J:\\evidence", "--accept-warnings", "LIVEVHD7"]
+refused: refused: R17 evidence directory J:\evidence is on the source disk
+
+graft ["run", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--evidence", "relative-evidence", "--accept-warnings", "LIVEVHD7"]
+refused: refused: R17 evidence directory J:\relative-evidence is on the source disk
+
+graft ["run", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--evidence", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296"]
+destination disk GUID  A6DF1A13-F34B-82CC-8938-91CA75D937EF
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  BD401DED-55C8-83D3-973B-C51CA17EB650
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  838B798A-FF32-8E11-878D-13FF7B043096
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  ECD859A3-EFAD-8B4B-98D3-6D67FDCC905A
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  26992BCA-A153-8549-858F-631FB28DC639
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+refused: warnings W02, W07 need --accept-warnings <destination serial>
+
+graft ["run", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--evidence", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296", "--accept-warnings", "LIVEVHD7"]
+destination disk GUID  79D30F3E-5EBD-8E18-B924-F49BB03B29BC
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  AF15E3C9-0B27-8231-8AB1-827D793AB18A
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  9E8740F4-3BF1-8314-AADA-D7ECDD87DFE7
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  CF2C6F9C-92C7-8407-BDA3-7FE088D0D317
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  081B6FB7-13EE-847C-A7FB-DD287BEDA5B6
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+verdict                REFUSED
+segments total         0
+segments verified      0
+segments mismatched    0
+bytes written          0
+bytes verified         0
+copy duration          0 ms
+verify duration        0 ms
+stopped                refused: VSS writer MSMQ Writer (MSMQ) failed: state 7, HRESULT 0x800423F2
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence C:\Users\RUNNER~1\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064600Z-7240
+Snapshot: written 0 of 996147200 bytes, verified 0
+
+thread 'w_cli_01_probe_run_and_verify_between_two_virtual_disks' panicked at crates\graft-cli\tests\live_cli_tests.rs:439:5:
+assertion `left == right` failed: destination disk GUID  79D30F3E-5EBD-8E18-B924-F49BB03B29BC
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  AF15E3C9-0B27-8231-8AB1-827D793AB18A
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  9E8740F4-3BF1-8314-AADA-D7ECDD87DFE7
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  CF2C6F9C-92C7-8407-BDA3-7FE088D0D317
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  081B6FB7-13EE-847C-A7FB-DD287BEDA5B6
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+verdict                REFUSED
+segments total         0
+segments verified      0
+segments mismatched    0
+bytes written          0
+bytes verified         0
+copy duration          0 ms
+verify duration        0 ms
+stopped                refused: VSS writer MSMQ Writer (MSMQ) failed: state 7, HRESULT 0x800423F2
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence C:\Users\RUNNER~1\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064600Z-7240
+Snapshot: written 0 of 996147200 bytes, verified 0
+
+  left: 2
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test w_cli_02_a_run_stopped_during_transfer_resumes_to_pass ... destination disk GUID  BEF9108C-E793-834A-8A23-9F046A3EC317
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  585C1701-34B4-8C87-B965-CDF69A0ED020
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  3A7CB04E-A8BD-8C9B-9820-6066E79E4193
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  D12BC867-EB71-839A-B963-B2A35610C350
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  251C0F0F-1050-823F-84C0-F835F9D2E916
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+verdict                ABORTED
+segments total         0
+segments verified      0
+segments mismatched    0
+bytes written          4228608
+bytes verified         0
+copy duration          55 ms
+verify duration        0 ms
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence C:\Users\RUNNER~1\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064611Z-4296
+graft ["resume", "--journal", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296\\run-20270101T064611Z-4296\\journal.tsv", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--accept-warnings", "LIVEVHD7"]
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+resuming a run interrupted in Copy
+verdict                PASS
+segments total         238
+segments verified      238
+segments mismatched    0
+bytes written          757071872
+bytes verified         996147200
+copy duration          17598 ms
+verify duration        6084 ms
+boot checks
+  BOOT-LOADER-PRESENT — bootmgfw.efi present on destination ESP
+  BCD-REFERENCES-DESTINATION — BCD device references disk BEF9108C-E793-834A-8A23-9F046A3EC317 partition D12BC867-EB71-839A-B963-B2A35610C350
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence \\?\C:\Users\runneradmin\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064616Z-8156
+Copy: written 192937984 of 996147200 bytes, verified 0
+Copy: written 419430400 of 996147200 bytes, verified 0
+Copy: written 662700032 of 996147200 bytes, verified 0
+Verify: written 996147200 of 996147200 bytes, verified 142606336
+Verify: written 996147200 of 996147200 bytes, verified 780140544
+BootConfig: written 996147200 of 996147200 bytes, verified 996147200
+Report: written 996147200 of 996147200 bytes, verified 996147200
+Done: written 996147200 of 996147200 bytes, verified 996147200
+
+ok
+test w_cli_03_a_destination_reattached_with_automounting_on_resumes_to_pass ... destination disk GUID  517D2516-E830-8602-B147-9134F0BAC411
+sector size           512 bytes
+destination sectors   2097152
+source last used LBA  1978367
+required extent bytes 1012924416
+first usable LBA      34
+last usable LBA       2097118
+bytes to copy         996147200
+duration class        short
+trailing free bytes   59768832
+free space delta      60817408
+
+  idx  kind     type GUID                             first LBA     last LBA        bytes
+  ---------------------------------------------------------------------------------------
+    1  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE        2048       34781      16759808
+       unique GUID  25792E96-E695-82F6-A593-27615BC45D46
+       source LBA   34 to 32767
+       attributes   0
+       name         "Microsoft reserved partition"
+       action       create, 0 bytes
+    2  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B       34816      239615     104857600
+       unique GUID  AD86DECF-5A2F-8161-B3DD-08B55AB17DD0
+       source LBA   32768 to 237567
+       attributes   0
+       name         "EFI system partition"
+       action       copy, 104857600 bytes
+    3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      239616     1673215     734003200
+       unique GUID  36DB0E89-E972-8C21-AF6A-F28241952014
+       source LBA   237568 to 1671167
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 734003200 bytes
+    4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC     1673216     1980415     157286400
+       unique GUID  47054AB8-638A-8680-A191-52693DDF1391
+       source LBA   1671168 to 1978367
+       attributes   0
+       name         "Basic data partition"
+       action       copy, 157286400 bytes
+
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+verdict                ABORTED
+segments total         0
+segments verified      0
+segments mismatched    0
+bytes written          545293824
+bytes verified         0
+copy duration          9216 ms
+verify duration        0 ms
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence C:\Users\RUNNER~1\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064724Z-4296
+after the reattach the destination is mounted at ["E:\\"]
+graft ["resume", "--journal", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296\\run-20270101T064724Z-4296\\journal.tsv", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--accept-warnings", "LIVEVHD7"]
+R02  REFUSAL   Destination is in use — E:\
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+1 refusal(s), 2 warning(s), allowed: false
+resume refused: no device was written
+
+graft ["resume", "--journal", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\graft_cli_live_4296\\run-20270101T064724Z-4296\\journal.tsv", "--source", "6", "--destination", "7", "--confirm-serial", "LIVEVHD7", "--confirm-destroy", "ERASE LIVEVHD7", "--accept-warnings", "LIVEVHD7"]
+W02  WARNING   Secure Boot disabled
+W07  WARNING   Virtual machine source
+
+0 refusal(s), 2 warning(s), allowed: true
+resuming a run interrupted in Copy
+verdict                PASS
+segments total         238
+segments verified      238
+segments mismatched    0
+bytes written          656408576
+bytes verified         996147200
+copy duration          15304 ms
+verify duration        6083 ms
+boot checks
+  BOOT-LOADER-PRESENT — bootmgfw.efi present on destination ESP
+  BCD-REFERENCES-DESTINATION — BCD device references disk 517D2516-E830-8602-B147-9134F0BAC411 partition 36DB0E89-E972-8C21-AF6A-F28241952014
+
+source_index 6
+source_model Msft Virtual Disk
+source_serial 
+source_capacity 1073741824
+source_sector 512
+source_bus Virtual
+destination_index 7
+destination_model Msft Virtual Disk
+destination_serial LIVEVHD7
+destination_capacity 1073741824
+destination_sector 512
+destination_bus Virtual
+windows_build 22631
+
+evidence \\?\C:\Users\runneradmin\AppData\Local\Temp\graft_cli_live_4296\run-20270101T064754Z-3284
+Copy: written 239075328 of 996147200 bytes, verified 0
+Copy: written 511705088 of 996147200 bytes, verified 0
+Copy: written 759169024 of 996147200 bytes, verified 0
+Verify: written 996147200 of 996147200 bytes, verified 398458880
+BootConfig: written 996147200 of 996147200 bytes, verified 996147200
+Done: written 996147200 of 996147200 bytes, verified 996147200
+
+ok
+test w_cli_04_probe_says_which_disks_can_be_a_destination ... graft ["probe", "--source", "6"]
+GRAFT probe
+
+source
+  disk 6 · Msft Virtual Disk · Virtual · 1 GB · 512 B sectors · serial <unknown>
+  build 22631 | firmware UEFI | secure boot false
+  [ 1] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA         34..32767      Microsoft reserved partition
+  [ 2] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA      32768..237567     EFI system partition
+  [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     237568..1671167    Basic data partition
+  [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA    1671168..1978367    Basic data partition
+
+this PC
+    ready to be copied
+
+other disks
+  disk 0 · Msft Virtual Disk · Other · 274 GB · 512 B sectors · serial 2
+    no letter · Recovery · NTFS · 471 MB
+    no letter · no label · FAT32 · 103 MB
+    C: · Windows · NTFS · 274 GB
+    R02 Destination is in use: C:\
+    R04 Destination is an active system disk
+    R18 another disk reports the same serial
+  disk 1 · Msft Virtual Disk · Other · 161 GB · 512 B sectors · serial 2
+    D: · Temporary Storage · NTFS · 161 GB
+    R02 Destination is in use: D:\
+    R03 Destination hosts system paging
+    R18 another disk reports the same serial
+  disk 2 · Msft Virtual Disk · Virtual · 0 GB · 512 B sectors · serial <unknown>
+    R: · GRAFTLIVE · NTFS · 65 MB
+    R02 Destination is in use: R:\
+    R05 Destination too small: required 1012924416 bytes, available 67108864 bytes
+    R18 Destination identity changed: the destination reports no serial number, so it cannot be confirmed
+  disk 3 · Msft Virtual Disk · Virtual · 0 GB · 512 B sectors · serial <unknown>
+    no volumes Windows can see; it may still hold data
+    R05 Destination too small: required 1012924416 bytes, available 67108864 bytes
+    R18 Destination identity changed: the destination reports no serial number, so it cannot be confirmed
+  disk 4 · Msft Virtual Disk · Virtual · 0 GB · 512 B sectors · serial <unknown>
+    S: · GRAFTLIVE · NTFS · 65 MB
+    R02 Destination is in use: S:\
+    R05 Destination too small: required 1012924416 bytes, available 67108864 bytes
+    R18 Destination identity changed: the destination reports no serial number, so it cannot be confirmed
+  disk 5 · Msft Virtual Disk · Virtual · 0 GB · 512 B sectors · serial <unknown>
+    Q: · GRAFTLIVE · NTFS · 65 MB
+    R02 Destination is in use: Q:\
+    R05 Destination too small: required 1012924416 bytes, available 67108864 bytes
+    R18 Destination identity changed: the destination reports no serial number, so it cannot be confirmed
+  disk 7 · Msft Virtual Disk · Virtual · 1 GB · 512 B sectors · serial LIVEVHD7
+    no volumes Windows can see; it may still hold data
+    can be a destination
+
+ok
+
+failures:
+
+failures:
+    w_cli_01_probe_run_and_verify_between_two_virtual_disks
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 209.78s
+
+error: test failed, to rerun pass `-p graft-cli --test live_cli_tests`
