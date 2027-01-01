@@ -3,6 +3,7 @@ use crate::device::{BlockDevice, CancelToken, DeviceInfo};
 use crate::evidence::Evidence;
 use crate::guarded::{check_destroy_confirmation, GuardedWriter};
 use crate::progress::Progress;
+use crate::retry::RetryLog;
 use crate::verify::{DigestAccumulator, SegmentDigest, VerificationReport};
 use graft_core::error::GraftError;
 use graft_core::facts::SourcePartition;
@@ -361,16 +362,29 @@ pub fn read_partition_table<D: BlockDevice>(
     device: &mut D,
     sector_size: u32,
 ) -> Result<GptTable, GraftError> {
+    read_table(device, sector_size, &mut RetryLog::once())
+}
+
+fn read_table<D: BlockDevice>(
+    device: &mut D,
+    sector_size: u32,
+    retries: &mut RetryLog,
+) -> Result<GptTable, GraftError> {
     let mut sector = vec![0u8; sector_size as usize];
-    device
-        .read_at(sector_size as u64, &mut sector)
+    let at = sector_size as u64;
+    retries
+        .run("destination read", at, at, || {
+            device.read_at(at, &mut sector)
+        })
         .map_err(|error| GraftError::Io(error.to_string()))?;
     let header = GptHeader::parse(&sector)?;
     let array_len = (header.entry_count * header.entry_size) as usize;
     let mut entries = vec![0u8; array_len];
     let offset = header.entries_lba * sector_size as u64;
-    device
-        .read_at(offset, &mut entries)
+    retries
+        .run("destination read", offset, array_len as u64, || {
+            device.read_at(offset, &mut entries)
+        })
         .map_err(|error| GraftError::Io(error.to_string()))?;
     let computed = graft_core::crc32::crc32(&entries);
     if computed != header.entries_crc {
@@ -411,8 +425,11 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
             let source_offset = target.source_first_lba * sector + segment_offset;
             let destination_offset = target.first_lba * sector + segment_offset;
             let mut buffer = vec![0u8; len as usize];
-            source
-                .read_at(source_offset, &mut buffer)
+            writer
+                .retries
+                .run("source read", source_offset, len, || {
+                    source.read_at(source_offset, &mut buffer)
+                })
                 .map_err(|error| {
                     GraftError::Io(format!("source read at {source_offset}: {error}"))
                 })?;
@@ -532,6 +549,14 @@ pub fn check_boot_configuration<D: BlockDevice>(
     destination: &mut D,
     plan: &LayoutPlan,
 ) -> Result<Vec<(BootCheck, String)>, GraftError> {
+    check_boot(destination, plan, &mut RetryLog::once())
+}
+
+fn check_boot<D: BlockDevice>(
+    destination: &mut D,
+    plan: &LayoutPlan,
+    retries: &mut RetryLog,
+) -> Result<Vec<(BootCheck, String)>, GraftError> {
     let sector = plan.sector_size as u64;
     let esp = plan
         .partitions
@@ -550,6 +575,7 @@ pub fn check_boot_configuration<D: BlockDevice>(
     let esp_len = esp.byte_len(plan.sector_size);
     let loader = {
         let mut window = DeviceWindow {
+            retries: &mut *retries,
             device: destination,
             base: esp_start,
             limit: esp_len,
@@ -571,7 +597,7 @@ pub fn check_boot_configuration<D: BlockDevice>(
         Err(error) => checks.push((BootCheck::Unverified, format!("ESP unreadable: {error}"))),
     }
 
-    let table = read_partition_table(destination, plan.sector_size)?;
+    let table = read_table(destination, plan.sector_size, retries)?;
     match table
         .entries
         .iter()
@@ -595,6 +621,7 @@ pub fn check_boot_configuration<D: BlockDevice>(
 }
 
 struct DeviceWindow<'a, D: BlockDevice> {
+    retries: &'a mut RetryLog,
     device: &'a mut D,
     base: u64,
     limit: u64,
@@ -620,8 +647,11 @@ impl<D: BlockDevice> graft_core::fat32::ByteSource for DeviceWindow<'_, D> {
         let span = (extra + buffer.len()) as u64;
         let rounded = span.div_ceil(alignment) * alignment;
         let mut staging = vec![0u8; rounded as usize];
-        self.device
-            .read_at(aligned, &mut staging)
+        let device = &mut *self.device;
+        self.retries
+            .run("destination read", aligned, rounded, || {
+                device.read_at(aligned, &mut staging)
+            })
             .map_err(|error| GraftError::Io(error.to_string()))?;
         buffer.copy_from_slice(&staging[extra..extra + buffer.len()]);
         Ok(())
@@ -815,6 +845,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
         failpoint: config.failpoint,
         progress: &config.progress,
     };
+    if let Some(store) = evidence {
+        writer.retries.record_to(store.clone());
+    }
 
     let result = (|| -> Result<RunReport, GraftError> {
         if let Some(store) = evidence {
@@ -983,14 +1016,16 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                             }
                         }
                     }
-                    Work::Resumed(_) => match compare_destination(destination, plan) {
-                        Ok(()) => stage.close("destination table matches the plan")?,
-                        Err(error) => {
-                            stage.fail(format!("resume refused: {error}"));
-                            record_refusal(&journal, &outcome, evidence, &error)?;
-                            return Err(error);
+                    Work::Resumed(_) => {
+                        match compare_destination(destination, plan, &mut writer.retries) {
+                            Ok(()) => stage.close("destination table matches the plan")?,
+                            Err(error) => {
+                                stage.fail(format!("resume refused: {error}"));
+                                record_refusal(&journal, &outcome, evidence, &error)?;
+                                return Err(error);
+                            }
                         }
-                    },
+                    }
                 }
             }
 
@@ -1100,6 +1135,9 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         .first()
                         .map_or(Verdict::Aborted, |_| Verdict::Fail);
                 }
+                if let Some(store) = evidence {
+                    store.write_manifest(&manifest)?;
+                }
                 stage.close(format!("{} mismatches", outcome.mismatches.len()))?;
             }
 
@@ -1120,7 +1158,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         outcome.boot_checks = boot_checks_from_writer(boot, plan);
                         stage.close("boot writer checks collected")?;
                     }
-                    None => match check_boot_configuration(destination, plan) {
+                    None => match check_boot(destination, plan, &mut writer.retries) {
                         Ok(checks) => {
                             outcome.boot_checks = checks;
                             stage.close("boot checks collected")?;
@@ -1304,6 +1342,15 @@ fn admit_destination(
         }
         RunClass::Unsafe(reason) => return Err(GraftError::Aborted(reason)),
     };
+    compare_destination_identity(journal, info, model)?;
+    Ok(phase)
+}
+
+fn compare_destination_identity(
+    journal: &Journal,
+    info: &DeviceInfo,
+    model: &str,
+) -> Result<(), GraftError> {
     let (serial, capacity, sector, recorded_model) =
         recorded_identity(journal).ok_or_else(|| {
             GraftError::JournalCorrupt("no destination identity recorded".to_string())
@@ -1321,7 +1368,7 @@ fn admit_destination(
             ),
         });
     }
-    Ok(phase)
+    Ok(())
 }
 
 fn recorded_source(journal: &Journal) -> Option<(&str, &str)> {
@@ -1419,8 +1466,9 @@ pub fn resume_admit(
 fn compare_destination<D: BlockDevice>(
     destination: &mut D,
     plan: &LayoutPlan,
+    retries: &mut RetryLog,
 ) -> Result<(), GraftError> {
-    let table = read_partition_table(destination, plan.sector_size)
+    let table = read_table(destination, plan.sector_size, retries)
         .map_err(|error| GraftError::DestinationTableMismatch(format!("unreadable: {error}")))?;
     compare_table(plan, &table)
 }
@@ -1457,7 +1505,7 @@ pub fn resume_check<D: BlockDevice>(
     chunk_bytes: u64,
 ) -> Result<Phase, GraftError> {
     let phase = resume_admit(request, destination.info(), model, chunk_bytes)?;
-    compare_destination(destination, &request.earlier.plan)?;
+    compare_destination(destination, &request.earlier.plan, &mut RetryLog::once())?;
     Ok(phase)
 }
 
@@ -1468,7 +1516,7 @@ pub fn resume_gate<D: BlockDevice>(
     plan: &LayoutPlan,
 ) -> Result<Phase, GraftError> {
     let phase = admit_destination(journal, destination.info(), model)?;
-    compare_destination(destination, plan)?;
+    compare_destination(destination, plan, &mut RetryLog::once())?;
     Ok(phase)
 }
 
@@ -1491,4 +1539,194 @@ pub fn recorded_verdict_text(journal: &Journal, text: &str) -> Result<Verdict, G
     .into_iter()
     .find(|verdict| verdict.as_str() == token)
     .ok_or_else(|| GraftError::Io(format!("verdict.txt holds `{token}`")))
+}
+
+const CLEAN_VERIFY: &str = "0 mismatches";
+
+fn through_clean_verify(journal: &Journal) -> Result<Journal, GraftError> {
+    let entries = journal.entries();
+    let verified = entries
+        .iter()
+        .rposition(|entry| entry.phase == Phase::Verify)
+        .filter(|&last| entries[last].event == Event::Exit && entries[last].detail == CLEAN_VERIFY)
+        .ok_or_else(|| {
+            GraftError::Refused(vec![
+                "the journal records no clean verification; a full re-run is required".to_string(),
+            ])
+        })?;
+    let mut kept = Journal::new();
+    for entry in &entries[..=verified] {
+        kept.append(entry.phase, entry.event, entry.detail.clone());
+    }
+    Ok(kept)
+}
+
+fn every_segment_verified(
+    plan: &LayoutPlan,
+    manifest: &Manifest,
+    chunk_bytes: u64,
+) -> Result<(), GraftError> {
+    check_manifest(plan, manifest, chunk_bytes)?;
+    let sector = plan.sector_size as u64;
+    let mut planned = 0u64;
+    let mut unverified = 0u64;
+    for target in plan
+        .partitions
+        .iter()
+        .filter(|target| target.action == TargetAction::Copy)
+    {
+        for (offset, len) in plan.segments_for(target, chunk_bytes) {
+            planned += 1;
+            if !manifest.is_complete(target.source_index, target.first_lba * sector + offset, len) {
+                unverified += 1;
+            }
+        }
+    }
+    if planned == 0 || unverified > 0 {
+        return Err(GraftError::Refused(vec![format!(
+            "manifest.tsv does not mark {unverified} of {planned} planned segments verified; a full re-run is required"
+        )]));
+    }
+    Ok(())
+}
+
+pub fn repair_admit(
+    request: Resume<'_>,
+    info: &DeviceInfo,
+    model: &str,
+    chunk_bytes: u64,
+) -> Result<Journal, GraftError> {
+    let earlier = request.earlier;
+    match classify_journal(&earlier.journal)? {
+        RunClass::Complete => {
+            return Err(GraftError::Aborted(
+                "run already recorded as complete".to_string(),
+            ))
+        }
+        RunClass::Restartable => {
+            return Err(GraftError::Aborted(
+                "destination untouched; start a new run".to_string(),
+            ))
+        }
+        RunClass::Resumable(_) | RunClass::Unsafe(_) => {}
+    }
+    compare_destination_identity(&earlier.journal, info, model)?;
+    compare_source_identity(
+        &earlier.journal,
+        request.source_serial,
+        request.source_model,
+    )?;
+    let kept = through_clean_verify(&earlier.journal)?;
+    every_segment_verified(&earlier.plan, &earlier.manifest, chunk_bytes)?;
+    Ok(kept)
+}
+
+pub fn repair_check<D: BlockDevice>(
+    request: Resume<'_>,
+    destination: &mut D,
+    model: &str,
+    chunk_bytes: u64,
+) -> Result<Journal, GraftError> {
+    let kept = repair_admit(request, destination.info(), model, chunk_bytes)?;
+    compare_destination(destination, &request.earlier.plan, &mut RetryLog::once())?;
+    Ok(kept)
+}
+
+pub fn repair_boot<D: BlockDevice>(
+    request: Resume<'_>,
+    destination: &mut D,
+    config: &RunConfig,
+    cancel: Option<&CancelToken>,
+    evidence: Option<&Evidence>,
+    boot: &mut dyn BootWriter,
+) -> Result<RunReport, GraftError> {
+    let mut journal = repair_check(
+        request,
+        destination,
+        &config.destination_model,
+        config.chunk_bytes,
+    )?;
+    let plan = &request.earlier.plan;
+    let manifest = &request.earlier.manifest;
+    let mut writer = GuardedWriter::new(plan, &destination.info().serial, request.source_serial);
+    writer.arm(&config.typed_serial)?;
+    check_destroy_confirmation(&config.confirm_destroy, &destination.info().serial)?;
+
+    let mut outcome = RunOutcome {
+        segments_total: manifest.records().len() as u64,
+        segments_verified: manifest
+            .records()
+            .iter()
+            .filter(|record| record.verified)
+            .count() as u64,
+        bytes_verified: manifest
+            .records()
+            .iter()
+            .filter(|record| record.verified)
+            .map(|record| record.len)
+            .sum(),
+        ..RunOutcome::default()
+    };
+    if let Some(store) = evidence {
+        store.ensure_writable()?;
+        store.write_plan_text(&plan.render_text())?;
+        store.write_plan_json(&plan.render_json())?;
+        store.write_manifest(manifest)?;
+    }
+    let identity = format!(
+        "source_serial {}\nsource_model {}\ndestination_serial {}\ndestination_model {}\ndestination_capacity {}\ndestination_sector {}\n",
+        request.source_serial,
+        request.source_model,
+        destination.info().serial,
+        config.destination_model,
+        destination.info().capacity_bytes,
+        destination.info().sector_size
+    );
+    let described = evidence.map(|store| store.describing(&identity));
+    let evidence = described.as_ref();
+    let control = RunControl {
+        evidence,
+        failpoint: config.failpoint,
+        progress: &config.progress,
+    };
+
+    let verdict = 'phases: {
+        {
+            let mut stage = Stage::new(&mut journal, &control, Phase::BootConfig, "")?;
+            stage.note("boot repair: the recorded verification stands, the copy was not re-read");
+            if check_cancel(cancel).is_err() {
+                stage.cancel();
+                break 'phases Verdict::Aborted;
+            }
+            outcome.boot_checks = boot_checks_from_writer(boot, plan);
+            stage.close("boot writer checks collected")?;
+        }
+        {
+            let stage = Stage::new(&mut journal, &control, Phase::Report, "")?;
+            stage.close("evidence prepared")?;
+        }
+        outcome.verdict()
+    };
+    if verdict == Verdict::Pass {
+        let stage = Stage::new(&mut journal, &control, Phase::Done, "")?;
+        stage.close("run complete")?;
+    }
+
+    if let Some(store) = evidence {
+        store.write_journal(&journal)?;
+        store.write_verdict(verdict, &outcome)?;
+        store.write_log(&format!(
+            "boot repair\nsegments {}\nverified {}\n",
+            outcome.segments_total, outcome.segments_verified
+        ))?;
+    }
+
+    Ok(RunReport {
+        stopped: None,
+        verdict,
+        outcome,
+        plan: plan.clone(),
+        evidence_root: evidence.map(|store| store.root().display().to_string()),
+        journal,
+    })
 }

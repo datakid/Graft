@@ -96,12 +96,16 @@ matter that GRAFT does not influence and does not address.
 - Copy, flush, verify and report phases are resumable.
 - A volume on the source disk with no drive letter and no folder mount point is read directly, not from the snapshot. Graft locks it for the length of the copy, so it is flushed and cannot change. The EFI partition, and any such volume that a program has open, is read as it stands: a change to it during the copy goes unnoticed.
 - Partition-table, snapshot, lock and boot-configuration phases are not resumable by design. An
-  interruption in those phases requires a full re-run.
+  interruption in those phases requires a full re-run, with one exception: when the copy had already
+  verified, `graft repair-boot` runs the boot step again. Its `PASS` rests on that recorded verify. The
+  copy is not read again, so anything written to it since, by booting or mounting it, goes unnoticed.
 - Automatic mounting of new volumes is switched off while the destination is written, after the source snapshot is taken. If Graft is killed, the next Graft run given the same evidence folder or journal turns it back on, or run `mountvol /E` from an administrator prompt. Until then the source keeps it off and a later copy inherits that.
 - The recovery environment is registered for the copy only when the source has it enabled.
 - Partitions that were copied keep their drive letters on the copy. A drive that stays in the PC and is not copied keeps its own.
 - Run evidence needs a third local drive. A network share is not accepted.
-- After a reboot or a reconnect, Windows may give a half-copied destination volume a drive letter, and `resume` then refuses. Remove that letter (Disk Management, or `mountvol E:\ /D`) and run the same `resume` again.
+- After a reboot or a reconnect, Windows may give a half-copied destination volume a drive letter, and `resume` then refuses. Remove that letter (Disk Management, or `mountvol E:\ /D`) and run the same `resume` again. `repair-boot` refuses for the same reason.
+- A read or write that fails with an input or output error is tried three times, half a second apart, and each retry is listed in `retries.tsv` in the run folder. A run that passes after retries does not yet say so on screen; a disk that needed them may be failing. `graft verify` and the checks before a resume try once.
+- A run that was killed, or cut off by a power failure, can leave `run.lock` in the evidence folder. Graft then refuses and says the lock was left by a dead process. Check that no Graft is running, delete `run.lock` from that folder, and start the command again.
 - A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 

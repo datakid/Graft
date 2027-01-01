@@ -394,7 +394,7 @@ pub fn destination_refusals(
         findings.push(Finding::with_detail(
             Code::R05,
             format!(
-                "required {} bytes, available {} bytes",
+                "required {} bytes, available {} bytes; Graft needs room up to where the source's last partition ends, however little space is used",
                 required, destination.capacity_bytes
             ),
         ));

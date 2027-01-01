@@ -6,7 +6,7 @@ use eframe::egui;
 use graft_cli::Stop;
 
 use crate::session::Session;
-use crate::state::{App, Choice, Screen, Survey};
+use crate::state::{App, Choice, Listing, Screen, Survey};
 use crate::view::{self, Action};
 use crate::worker::Worker;
 
@@ -15,19 +15,57 @@ pub struct Shell {
     app: App,
     worker: Option<Worker>,
     survey: Option<Receiver<Result<Survey, Stop>>>,
+    listing: Option<Receiver<Result<Listing, Stop>>>,
     opened: Instant,
 }
 
 impl Shell {
     pub fn new(session: Arc<dyn Session>) -> Shell {
-        let app = App::new(session.is_simulation(), session.disks());
-        Shell {
+        let empty = Listing {
+            source: String::new(),
+            disks: Vec::new(),
+        };
+        let app = App::new(session.is_simulation(), Ok(empty));
+        let mut shell = Shell {
             session,
             app,
             worker: None,
             survey: None,
+            listing: None,
             opened: Instant::now(),
+        };
+        shell.start_listing(None);
+        shell
+    }
+
+    fn start_listing(&mut self, ctx: Option<&egui::Context>) {
+        if !self.app.refresh() {
+            return;
         }
+        let (sender, receiver) = channel();
+        let session = self.session.clone();
+        let ctx = ctx.cloned();
+        std::thread::spawn(move || {
+            if sender.send(session.disks()).is_ok() {
+                if let Some(ctx) = ctx {
+                    ctx.request_repaint();
+                }
+            }
+        });
+        self.listing = Some(receiver);
+    }
+
+    fn poll_listing(&mut self) {
+        let Some(receiver) = &self.listing else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(Stop::aborted("the disks could not be listed")),
+        };
+        self.listing = None;
+        self.app.listed(result);
     }
 
     pub fn app(&mut self) -> &mut App {
@@ -42,6 +80,16 @@ impl Shell {
                 }
             }
             Action::Back => self.app.back(),
+            Action::Refresh => self.start_listing(Some(ctx)),
+            Action::Resume => {
+                if let Some(request) = self.app.start_resume() {
+                    self.app.tick(self.opened.elapsed());
+                    let ctx = ctx.clone();
+                    self.worker = Some(Worker::resume(self.session.clone(), request, move || {
+                        ctx.request_repaint()
+                    }));
+                }
+            }
             Action::Start => {
                 if let Some(confirmation) = self.app.start() {
                     self.app.tick(self.opened.elapsed());
@@ -93,6 +141,7 @@ impl Shell {
     }
 
     pub fn poll(&mut self) {
+        self.poll_listing();
         self.poll_survey();
         let Some(worker) = &self.worker else {
             return;
@@ -116,7 +165,8 @@ impl Shell {
             self.act(action, ctx);
             ctx.request_repaint();
         }
-        if self.app.screen() == Screen::Progress || self.app.is_surveying() {
+        let waiting = self.app.is_surveying() || self.app.is_listing();
+        if self.app.screen() == Screen::Progress || waiting {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

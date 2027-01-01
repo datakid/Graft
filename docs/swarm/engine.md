@@ -509,3 +509,33 @@ READY: engine/e45-selfcheck-help a7d17a5
 
 DONE: E46
 READY: engine/e46-error-kinds 9db0dc5
+
+## E47: design of `graft repair-boot` (AGENT-TASKS B5), sent before the code
+
+Command: `graft repair-boot --journal <run>/journal.tsv --confirm-serial <s> --confirm-destroy "ERASE <s>"`, plus `--source`, `--destination`, `--accept-warnings` as `resume`.
+Refused, with nothing written, unless all hold: the run lock is free; both confirmations; the policy check and accepted warnings as `resume`; evidence on neither disk; destination serial, capacity, sector and model and source serial and model match the journal; the journal is not complete; its last `Verify` entry is an exit with `0 mismatches`; `manifest.tsv` marks every planned segment verified; the destination table matches `plan.json`; the destination has no mounted volume.
+Writes: the boot step and read-back only, through the existing `BootWriter`. The disk handle Graft itself holds is opened for reading. No snapshot, no copy, no table write.
+Runner change: `manifest.tsv` is saved with its verified marks before `Verify` is journaled as exited, so a run killed in the boot step can be repaired.
+Evidence: a new run directory. Its journal is the earlier one up to the `Verify` exit, then `BootConfig`, `Report` and, on PASS, `Done`, so a second repair works from either.
+Limit: PASS rests on the recorded verify. The copy is not read again, so writes made to it since (booting it, mounting it) are not seen.
+
+## E47: built as designed above
+
+Engine `repair_admit`, `repair_check`, `repair_boot`; `graft repair-boot` on both builds. A refused `resume` of a verified copy now names `repair-boot`. Tests `u_repair_*` (8), `u_cli_repair_boot_*`, `u_cli_resume_points_at_repair_boot_after_a_failed_boot_step`, live `w_cli_05_a_run_left_at_the_boot_step_is_repaired_to_pass`.
+NOTE: lead: like `resume`, `repair-boot` refuses a destination with a mounted volume. After a restart Windows can give the copy drive letters, which must be removed first. Worth a line in LIMITS.
+REQUEST: lead: STATUS, README, LIMITS and the website list the new command and say its PASS rests on the recorded verify.
+
+NOTE: lead: CI on this branch is red only in `w_cli_01`: `VSS writer MSMQ Writer failed, HRESULT 0x800423F2`, as on `main` at 3426448. `w_cli_05` passed and the boot test passed (run 53103876727). W41 retries this writer timeout.
+DONE: E47
+READY: engine/e47-repair-boot 480a117
+
+## E48: D-68, bounded retries
+
+Source reads, and every destination read and write the run makes, including the table and `kept` reads of a resume, are tried three times, 500 ms apart, on `DeviceError::Io` only. Flush, disconnect, short transfers and cancel are tried once. Each retry is a line in the run's `retries.tsv` (operation, offset, length, attempt, error). A retry that cannot be recorded is not made.
+Not retried, because there is no run directory yet or none at all: the checks `resume` makes before it creates one, and `graft verify`.
+Tests `u_retry_*` (6). `u_guard_write_accounting_follows_the_device` and `u_guard_every_device_error_arm_is_mapped` now expect three attempts for `Io`.
+NOTE: lead: a run can reach PASS after retries and nothing on screen says so. A disk that needs them may be failing, so a line in the command line and the window is worth a job.
+REQUEST: lead: STATUS, LIMITS and the website on retries.
+
+DONE: E48
+READY: engine/e48-retries 022f61a

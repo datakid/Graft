@@ -15,11 +15,11 @@ required. If this file and any other document disagree, this file is correct.
 |---|---|---|
 | Specification, gates, test plan, refusal register | Complete | Reviewed by reading |
 | `graft-core` | Written, builds, suite runs in CI | `ubuntu-24.04` and `windows-2022`, pinned 1.83.0 and stable. Parsers are checked against bytes captured from Windows (`diskpart`) and `sgdisk` |
-| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks | Never run against a physical disk |
+| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks. A failed read or write is tried three times, tested with mock devices only | Never run against a physical disk |
 | Windows device layer (`graft-winf`) | Written and called by the CLI | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job, one of them probes, plans, runs and verifies through the CLI between two VHDs. Never run against a physical disk |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
 | BCD and boot-entry writer | Written, booted in a virtual machine only | The `boot-test` workflow installs Windows 11 in QEMU, migrates it and boots the copy alone; the copy has Windows RE enabled and automatic mounting on, and an unlocked BitLocker volume on the source disk is refused (run 52065723255). Never booted a physical machine |
-| Graphical interface (`graft-gui`) | On Windows drives the real engine and asks for administrator rights; a simulation elsewhere | Tests run in the `gui` job. One run through the window between two virtual disks on a probe branch (run 52290226809). The download carries `graft-gui.exe` (boot-test run 52685097613). Never run against a physical disk |
+| Graphical interface (`graft-gui`) | On Windows drives the real engine and asks for administrator rights; a simulation elsewhere | The release build opens without a console and shows start-up errors and run warnings itself. It can refresh the disk list, browse for a folder and resume a stopped run; resuming through the window has not been run on real disks. Tests run in the `gui` job. One run through the window between two virtual disks on a probe branch (run 52290226809). The download carries `graft-gui.exe` (boot-test run 52685097613). Never run against a physical disk |
 | Reference vectors | 8 of 8 captured and locked | Windows, `sgdisk`, and the partition table of one Windows 11 machine with its identifiers replaced |
 | Physical hardware qualification | Not started | |
 | Independent boot verification | Not started | |
@@ -66,6 +66,10 @@ partition and two hidden manufacturer partitions to the source: the copy booted 
 partition layout, the data volume kept its drive letter, and the test files on the data and hidden
 partitions matched. Windows wrote to one hidden partition of the copy after the run had compared it,
 and `graft verify` named it as not checked (SWARM-PLAN D-66).
+
+`graft repair-boot` runs the boot step alone on a copy whose verify passed but whose boot step did
+not finish. Its `PASS` rests on the recorded verify: the copy is not read again. It is tested against
+mock devices and once between two virtual disks (`w_cli_05`), and not from the window.
 
 The engine reports `BOOT-CONFIG-UNVERIFIED` when it cannot assert the boot configuration, and the
 verdict is then `INCOMPLETE`, never `PASS`. Test `t_boot_02` asserts that.

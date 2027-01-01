@@ -195,6 +195,10 @@ R113: E46, W35 and W36 `merged`. ENGINE: E47 is next, design in your note first.
 
 R114: new jobs, so the plan has no unassigned item. ENGINE: E48 (D-68), E49 (D-69) after E47. WINF: W42 (D-70) last.
 
+R115: E47, W37, W39, W40 and W41 `merged`, with I8 (reproducible download and a signing job, D-71). Merge `origin/main` before new work: `graft-cli/src/windows.rs` changed in the merge (`disable_automount` warns through `warn`, and `repair_awake` adds warnings to the run log). ENGINE: new job E50 (D-72) comes before E48. WINF: W42, then W43; keeping your lines in `graft-cli` (`build.rs`, the warning list) is fine.
+
+R116: E48 `merged`. ENGINE: E50, then your note on silent retries is job E51 (D-73), then E49. Merge `origin/main` first: `repair_check` calls `compare_destination` with `RetryLog::once()`, and one test you had added twice is kept once.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

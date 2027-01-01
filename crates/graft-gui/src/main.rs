@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
 
-use eframe::egui;
 use graft_gui::fonts::system_fonts;
+use graft_gui::icon::viewport;
 use graft_gui::session::default_session;
 use graft_gui::shell::Shell;
 use graft_gui::view;
@@ -18,9 +19,7 @@ fn start() -> Result<(), String> {
     };
     let shell = Shell::new(session);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([820.0, 560.0])
-            .with_min_inner_size([640.0, 420.0]),
+        viewport: viewport(),
         centered: true,
         ..Default::default()
     };
@@ -36,11 +35,20 @@ fn start() -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
+fn tell(error: &str) {
+    eprintln!("graft-gui: {error}");
+    #[cfg(windows)]
+    graft_winf::error_dialog("GRAFT", error);
+}
+
 fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|panic| {
+        tell(&format!("GRAFT stopped unexpectedly: {panic}"));
+    }));
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("graft-gui: {error}");
+            tell(&format!("GRAFT could not start: {error}"));
             ExitCode::FAILURE
         }
     }
