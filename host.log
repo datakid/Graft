@@ -1,0 +1,762 @@
+mkfs.fat 4.2 (2021-01-31)
+[13:08:09] phase install starts
+[13:24:13] GRAFT-INSTALLED build=26300 task=Ready
+[13:24:13] GRAFT-SHUTDOWN
+[13:34:13] ::warning::phase install did not power off ten minutes after asking, forcing it
+[13:34:20] phase install ended after 1569 s, exit 0
+[13:34:20] phase migrate starts
+[13:35:34] GRAFT-AGENT started
+[13:36:49] GRAFT-DISK number=2 size=85899345920 style=RAW serial=GRAFTDST            _00000001.
+[13:36:49] GRAFT-DISK number=1 size=68719476736 style=GPT serial=GRAFTSRC            _00000001.
+[13:36:49] GRAFT-DISK number=0 size=2147483648 style=MBR serial=GRAFTEVD
+[13:36:49] GRAFT-STEP probe
+[13:36:49] GRAFT-probe GRAFT probe
+[13:36:49] GRAFT-probe 
+[13:36:49] GRAFT-probe source
+[13:36:49] GRAFT-probe   disk 1 · QEMU NVMe Ctrl · NVMe · 68 GB · 512 B sectors · serial GRAFTSRC            _00000001.
+[13:36:49] GRAFT-probe   build 26300 | firmware UEFI | secure boot true
+[13:36:49] GRAFT-probe   [ 1] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA       2048..534527     EFI system partition
+[13:36:49] GRAFT-probe   [ 2] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA     534528..567295     Microsoft reserved partition
+[13:36:49] GRAFT-probe   [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     567296..127543295  Basic data partition
+[13:36:49] GRAFT-probe   [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  127543296..129591295  Basic data partition
+[13:36:49] GRAFT-probe 
+[13:36:49] GRAFT-probe destination
+[13:36:49] GRAFT-probe   disk 2 · QEMU NVMe Ctrl · NVMe · 85 GB · 512 B sectors · serial GRAFTDST            _00000001.
+[13:36:49] GRAFT-EXIT probe=0
+[13:36:49] GRAFT-SERIAL GRAFTDST            _00000001.
+[13:36:49] GRAFT-STEP probe-all
+[13:36:49] GRAFT-probe-all GRAFT probe
+[13:36:49] GRAFT-probe-all 
+[13:36:49] GRAFT-probe-all source
+[13:36:49] GRAFT-probe-all   disk 1 · QEMU NVMe Ctrl · NVMe · 68 GB · 512 B sectors · serial GRAFTSRC            _00000001.
+[13:36:49] GRAFT-probe-all   build 26300 | firmware UEFI | secure boot true
+[13:36:49] GRAFT-probe-all   [ 1] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA       2048..534527     EFI system partition
+[13:36:49] GRAFT-probe-all   [ 2] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA     534528..567295     Microsoft reserved partition
+[13:36:49] GRAFT-probe-all   [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     567296..127543295  Basic data partition
+[13:36:49] GRAFT-probe-all   [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  127543296..129591295  Basic data partition
+[13:36:49] GRAFT-probe-all 
+[13:36:49] GRAFT-probe-all this PC
+[13:36:49] GRAFT-probe-all     ready to be copied
+[13:36:49] GRAFT-probe-all 
+[13:36:49] GRAFT-probe-all other disks
+[13:36:49] GRAFT-probe-all   disk 0 · QEMU HARDDISK · SATA · 2 GB · 512 B sectors · serial GRAFTEVD
+[13:36:49] GRAFT-probe-all     D: · GRAFTEV · FAT32 · 2 GB
+[13:36:49] GRAFT-probe-all     R02 Destination is in use: D:\
+[13:36:49] GRAFT-probe-all     R05 Destination too small: required 66350743552 bytes, available 2147483648 bytes
+[13:36:49] GRAFT-probe-all   disk 2 · QEMU NVMe Ctrl · NVMe · 85 GB · 512 B sectors · serial GRAFTDST            _00000001.
+[13:36:49] GRAFT-probe-all     no volumes Windows can see; it may still hold data
+[13:36:49] GRAFT-probe-all     can be a destination
+[13:36:49] GRAFT-EXIT probe-all=0
+[13:36:49] GRAFT-PROBEALL ready=1 usable=1
+[13:36:59] GRAFT-BITLOCKERSTATE FullyEncrypted
+[13:36:59] GRAFT-STEP bitlocker
+[13:36:59] GRAFT-bitlocker destination disk GUID  6F630A0E-2301-8D7D-BBD9-974769B51F6A
+[13:36:59] GRAFT-bitlocker sector size           512 bytes
+[13:36:59] GRAFT-bitlocker destination sectors   167772160
+[13:36:59] GRAFT-bitlocker source last used LBA  134215679
+[13:36:59] GRAFT-bitlocker required extent bytes 68718428160
+[13:36:59] GRAFT-bitlocker first usable LBA      34
+[13:36:59] GRAFT-bitlocker last usable LBA       167772126
+[13:36:59] GRAFT-bitlocker bytes to copy         68700602368
+[13:36:59] GRAFT-bitlocker duration class        short
+[13:36:59] GRAFT-bitlocker trailing free bytes   17180917760
+[13:36:59] GRAFT-bitlocker free space delta      17180917760
+[13:36:59] GRAFT-bitlocker 
+[13:36:59] GRAFT-bitlocker   idx  kind     type GUID                             first LBA     last LBA        bytes
+[13:36:59] GRAFT-bitlocker   ---------------------------------------------------------------------------------------
+[13:36:59] GRAFT-bitlocker     1  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B        2048      534527     272629760
+[13:36:59] GRAFT-bitlocker        unique GUID  A569C49C-68F8-8B06-B814-83A561381DDB
+[13:36:59] GRAFT-bitlocker        source LBA   2048 to 534527
+[13:36:59] GRAFT-bitlocker        attributes   9223372036854775808
+[13:36:59] GRAFT-bitlocker        name         "EFI system partition"
+[13:36:59] GRAFT-bitlocker        action       copy, 272629760 bytes
+[13:36:59] GRAFT-bitlocker     2  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE      534528      567295      16777216
+[13:36:59] GRAFT-bitlocker        unique GUID  B23A8843-6FDB-8A4A-A574-348DBCE60419
+[13:36:59] GRAFT-bitlocker        source LBA   534528 to 567295
+[13:36:59] GRAFT-bitlocker        attributes   9223372036854775808
+[13:36:59] GRAFT-bitlocker        name         "Microsoft reserved partition"
+[13:36:59] GRAFT-bitlocker        action       create, 0 bytes
+[13:36:59] GRAFT-bitlocker     3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      567296   127543295   65011712000
+[13:36:59] GRAFT-bitlocker        unique GUID  0F143AE0-519C-83B6-BF03-90B325C65A10
+[13:36:59] GRAFT-bitlocker        source LBA   567296 to 127543295
+[13:36:59] GRAFT-bitlocker        attributes   0
+[13:36:59] GRAFT-bitlocker        name         "Basic data partition"
+[13:36:59] GRAFT-bitlocker        action       copy, 65011712000 bytes
+[13:36:59] GRAFT-bitlocker     4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   127543296   129591295    1048576000
+[13:36:59] GRAFT-bitlocker        unique GUID  6CBFE6B9-FE82-8B50-A512-EEB7E96D2B36
+[13:36:59] GRAFT-bitlocker        source LBA   127543296 to 129591295
+[13:36:59] GRAFT-bitlocker        attributes   9223372036854775809
+[13:36:59] GRAFT-bitlocker        name         "Basic data partition"
+[13:36:59] GRAFT-bitlocker        action       copy, 1048576000 bytes
+[13:36:59] GRAFT-bitlocker     5  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   129591296   134215679    2367684608
+[13:36:59] GRAFT-bitlocker        unique GUID  31EF4350-A211-8087-8325-766517D2F961
+[13:36:59] GRAFT-bitlocker        source LBA   129591296 to 134215679
+[13:36:59] GRAFT-bitlocker        attributes   0
+[13:36:59] GRAFT-bitlocker        name         "Basic data partition"
+[13:36:59] GRAFT-bitlocker        action       copy, 2367684608 bytes
+[13:36:59] GRAFT-bitlocker 
+[13:36:59] GRAFT-bitlocker R08  REFUSAL   Encrypted source
+[13:36:59] GRAFT-bitlocker W07  WARNING   Virtual machine source
+[13:36:59] GRAFT-bitlocker W09  WARNING   Untested Windows build — build 26300
+[13:36:59] GRAFT-bitlocker 
+[13:36:59] GRAFT-bitlocker 1 refusal(s), 2 warning(s), allowed: false
+[13:36:59] GRAFT-EXIT bitlocker=2
+[13:36:59] GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1
+[13:37:04] GRAFT-USEDDISK partitions=1 letters=0
+[13:37:14] GRAFT-SOURCELAYOUT {c12a7328-f81f-11d2-ba4b-00a0c93ec93b} 272629760 hidden=1 noletter=0
+[13:37:19] GRAFT-SOURCELAYOUT {e3c9e316-0b5c-4db8-817d-f92df00215ae} 16777216 hidden=1 noletter=0
+[13:37:19] GRAFT-SOURCELAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 65011712000 hidden=0 noletter=0
+[13:37:19] GRAFT-SOURCELAYOUT {de94bba4-06d1-4d40-a16a-bfd50179d6ac} 1048576000 hidden=1 noletter=0
+[13:37:19] GRAFT-SOURCELAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 838860800 hidden=0 noletter=0
+[13:37:19] GRAFT-SOURCELAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 314572800 hidden=1 noletter=1
+[13:37:19] GRAFT-SOURCELAYOUT {de94bba4-06d1-4d40-a16a-bfd50179d6ac} 524288000 hidden=1 noletter=0
+[13:37:19] GRAFT-SOURCEWINRE Windows Recovery Environment (Windows RE) and system reset configuration
+[13:37:19] GRAFT-SOURCEWINRE Information:
+[13:37:19] GRAFT-SOURCEWINRE     Windows RE status:         Enabled
+[13:37:19] GRAFT-SOURCEWINRE     Windows RE location:       \\?\GLOBALROOT\device\harddisk1\partition4\Recovery\WindowsRE
+[13:37:19] GRAFT-SOURCEWINRE     Boot Configuration Data (BCD) identifier: a6b5b029-0628-11f2-a7a7-ea102468bb4b
+[13:37:19] GRAFT-SOURCEWINRE     Recovery image location:   
+[13:37:19] GRAFT-SOURCEWINRE     Recovery image index:      0
+[13:37:19] GRAFT-SOURCEWINRE     Custom image location:     
+[13:37:19] GRAFT-SOURCEWINRE     Custom image index:        0
+[13:37:19] GRAFT-SOURCEWINRE     Windows RE Version:        10.0.26100.9444
+[13:37:19] GRAFT-SOURCEWINRE REAGENTC.EXE: Operation Successful.
+[13:37:19] GRAFT-STEP plan
+[13:37:19] GRAFT-plan destination disk GUID  5859EA88-B852-8140-8091-8EDCA2C1316F
+[13:37:19] GRAFT-plan sector size           512 bytes
+[13:37:19] GRAFT-plan destination sectors   167772160
+[13:37:19] GRAFT-plan source last used LBA  132868095
+[13:37:19] GRAFT-plan required extent bytes 68028465152
+[13:37:19] GRAFT-plan first usable LBA      34
+[13:37:19] GRAFT-plan last usable LBA       167772126
+[13:37:19] GRAFT-plan bytes to copy         68010639360
+[13:37:19] GRAFT-plan duration class        short
+[13:37:19] GRAFT-plan trailing free bytes   17870880768
+[13:37:19] GRAFT-plan free space delta      17870880768
+[13:37:19] GRAFT-plan 
+[13:37:19] GRAFT-plan   idx  kind     type GUID                             first LBA     last LBA        bytes
+[13:37:19] GRAFT-plan   ---------------------------------------------------------------------------------------
+[13:37:19] GRAFT-plan     1  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B        2048      534527     272629760
+[13:37:19] GRAFT-plan        unique GUID  B2FD9FDA-D5BC-84EB-A7B0-D665D9F26858
+[13:37:19] GRAFT-plan        source LBA   2048 to 534527
+[13:37:19] GRAFT-plan        attributes   9223372036854775808
+[13:37:19] GRAFT-plan        name         "EFI system partition"
+[13:37:19] GRAFT-plan        action       copy, 272629760 bytes
+[13:37:19] GRAFT-plan     2  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE      534528      567295      16777216
+[13:37:19] GRAFT-plan        unique GUID  206E7C9F-62CC-8D81-9839-A0829E5357AD
+[13:37:19] GRAFT-plan        source LBA   534528 to 567295
+[13:37:19] GRAFT-plan        attributes   9223372036854775808
+[13:37:19] GRAFT-plan        name         "Microsoft reserved partition"
+[13:37:19] GRAFT-plan        action       create, 0 bytes
+[13:37:19] GRAFT-plan     3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      567296   127543295   65011712000
+[13:37:19] GRAFT-plan        unique GUID  910517EC-EA9B-843A-A4CE-547BCE27322D
+[13:37:19] GRAFT-plan        source LBA   567296 to 127543295
+[13:37:19] GRAFT-plan        attributes   0
+[13:37:19] GRAFT-plan        name         "Basic data partition"
+[13:37:19] GRAFT-plan        action       copy, 65011712000 bytes
+[13:37:19] GRAFT-plan     4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   127543296   129591295    1048576000
+[13:37:19] GRAFT-plan        unique GUID  AD8675E3-E5AE-89DC-80BF-E6E910F62C62
+[13:37:19] GRAFT-plan        source LBA   127543296 to 129591295
+[13:37:19] GRAFT-plan        attributes   9223372036854775809
+[13:37:19] GRAFT-plan        name         "Basic data partition"
+[13:37:19] GRAFT-plan        action       copy, 1048576000 bytes
+[13:37:19] GRAFT-plan     5  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   129591296   131229695     838860800
+[13:37:19] GRAFT-plan        unique GUID  2A4B3483-AB03-84D9-838E-147193E1ECA7
+[13:37:19] GRAFT-plan        source LBA   129591296 to 131229695
+[13:37:19] GRAFT-plan        attributes   0
+[13:37:19] GRAFT-plan        name         "Basic data partition"
+[13:37:19] GRAFT-plan        action       copy, 838860800 bytes
+[13:37:19] GRAFT-plan     6  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   131229696   131844095     314572800
+[13:37:19] GRAFT-plan        unique GUID  D59F0957-E0D6-8560-9731-77E0ECEEA537
+[13:37:19] GRAFT-plan        source LBA   131229696 to 131844095
+[13:37:19] GRAFT-plan        attributes   13835058055282163712
+[13:37:19] GRAFT-plan        name         "Basic data partition"
+[13:37:19] GRAFT-plan        action       copy, 314572800 bytes
+[13:37:19] GRAFT-plan     7  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   131844096   132868095     524288000
+[13:37:19] GRAFT-plan        unique GUID  6AD6DC6D-095D-8DEE-BF4D-D5DCD070279D
+[13:37:19] GRAFT-plan        source LBA   131844096 to 132868095
+[13:37:19] GRAFT-plan        attributes   13835058055282163712
+[13:37:19] GRAFT-plan        name         "Basic data partition"
+[13:37:19] GRAFT-plan        action       copy, 524288000 bytes
+[13:37:19] GRAFT-plan 
+[13:37:19] GRAFT-plan W07  WARNING   Virtual machine source
+[13:37:19] GRAFT-plan W09  WARNING   Untested Windows build — build 26300
+[13:37:19] GRAFT-plan 
+[13:37:19] GRAFT-plan 0 refusal(s), 2 warning(s), allowed: true
+[13:37:19] GRAFT-EXIT plan=0
+[13:37:19] GRAFT-STEP run
+[13:37:19] GRAFT-run destination disk GUID  E75C24DC-8A7E-8870-883C-1ECD5FF37DCF
+[13:37:19] GRAFT-run sector size           512 bytes
+[13:37:19] GRAFT-run destination sectors   167772160
+[13:37:19] GRAFT-run source last used LBA  132868095
+[13:37:19] GRAFT-run required extent bytes 68028465152
+[13:37:19] GRAFT-run first usable LBA      34
+[13:37:19] GRAFT-run last usable LBA       167772126
+[13:37:19] GRAFT-run bytes to copy         68010639360
+[13:37:19] GRAFT-run duration class        short
+[13:37:19] GRAFT-run trailing free bytes   17870880768
+[13:37:19] GRAFT-run free space delta      17870880768
+[13:37:19] GRAFT-run 
+[13:37:19] GRAFT-run   idx  kind     type GUID                             first LBA     last LBA        bytes
+[13:37:19] GRAFT-run   ---------------------------------------------------------------------------------------
+[13:37:19] GRAFT-run     1  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B        2048      534527     272629760
+[13:37:19] GRAFT-run        unique GUID  EBBFE029-5600-8036-925B-A917D738ABE1
+[13:37:19] GRAFT-run        source LBA   2048 to 534527
+[13:37:19] GRAFT-run        attributes   9223372036854775808
+[13:37:19] GRAFT-run        name         "EFI system partition"
+[13:37:19] GRAFT-run        action       copy, 272629760 bytes
+[13:37:19] GRAFT-run     2  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE      534528      567295      16777216
+[13:37:19] GRAFT-run        unique GUID  205F9662-3E47-8DCC-9CD2-DE9B7DC9D54E
+[13:37:19] GRAFT-run        source LBA   534528 to 567295
+[13:37:19] GRAFT-run        attributes   9223372036854775808
+[13:37:19] GRAFT-run        name         "Microsoft reserved partition"
+[13:37:19] GRAFT-run        action       create, 0 bytes
+[13:37:19] GRAFT-run     3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      567296   127543295   65011712000
+[13:37:19] GRAFT-run        unique GUID  D139C1B5-9975-80B7-A738-B602DFCEB4C2
+[13:37:19] GRAFT-run        source LBA   567296 to 127543295
+[13:37:19] GRAFT-run        attributes   0
+[13:37:19] GRAFT-run        name         "Basic data partition"
+[13:37:19] GRAFT-run        action       copy, 65011712000 bytes
+[13:37:19] GRAFT-run     4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   127543296   129591295    1048576000
+[13:37:19] GRAFT-run        unique GUID  628A149E-46A1-8C0B-ACC1-1964C5AE1BA3
+[13:37:19] GRAFT-run        source LBA   127543296 to 129591295
+[13:37:19] GRAFT-run        attributes   9223372036854775809
+[13:37:19] GRAFT-run        name         "Basic data partition"
+[13:37:19] GRAFT-run        action       copy, 1048576000 bytes
+[13:37:19] GRAFT-run     5  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   129591296   131229695     838860800
+[13:37:19] GRAFT-run        unique GUID  5F0304A9-FA60-8848-A691-AC96377C6012
+[13:37:19] GRAFT-run        source LBA   129591296 to 131229695
+[13:37:19] GRAFT-run        attributes   0
+[13:37:19] GRAFT-run        name         "Basic data partition"
+[13:37:19] GRAFT-run        action       copy, 838860800 bytes
+[13:37:19] GRAFT-run     6  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   131229696   131844095     314572800
+[13:37:19] GRAFT-run        unique GUID  B4DA1F16-B6EC-8B72-8E99-589904BD9CA1
+[13:37:19] GRAFT-run        source LBA   131229696 to 131844095
+[13:37:19] GRAFT-run        attributes   13835058055282163712
+[13:37:19] GRAFT-run        name         "Basic data partition"
+[13:37:19] GRAFT-run        action       copy, 314572800 bytes
+[13:37:19] GRAFT-run     7  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   131844096   132868095     524288000
+[13:37:19] GRAFT-run        unique GUID  E4A78CB1-6059-8DEC-AC23-9029A8750FF0
+[13:37:19] GRAFT-run        source LBA   131844096 to 132868095
+[13:37:19] GRAFT-run        attributes   13835058055282163712
+[13:37:19] GRAFT-run        name         "Basic data partition"
+[13:37:19] GRAFT-run        action       copy, 524288000 bytes
+[13:37:19] GRAFT-run 
+[13:37:19] GRAFT-run W07  WARNING   Virtual machine source
+[13:37:19] GRAFT-run W09  WARNING   Untested Windows build — build 26300
+[13:37:24] GRAFT-run 
+[13:37:24] GRAFT-run 0 refusal(s), 2 warning(s), allowed: true
+[13:37:24] GRAFT-run Snapshot: written 0 of 68010639360 bytes, verified 0
+[13:37:36] GRAFT-run Copy: written 574619648 of 68010639360 bytes, verified 0
+[13:37:41] GRAFT-run Copy: written 1228931072 of 68010639360 bytes, verified 0
+[13:37:46] GRAFT-run Copy: written 1728053248 of 68010639360 bytes, verified 0
+[13:37:51] GRAFT-run Copy: written 2227175424 of 68010639360 bytes, verified 0
+[13:37:56] GRAFT-run Copy: written 2713714688 of 68010639360 bytes, verified 0
+[13:38:01] GRAFT-run Copy: written 3200253952 of 68010639360 bytes, verified 0
+[13:38:06] GRAFT-run Copy: written 3686793216 of 68010639360 bytes, verified 0
+[13:38:11] GRAFT-run Copy: written 4164943872 of 68010639360 bytes, verified 0
+[13:38:16] GRAFT-run Copy: written 4668260352 of 68010639360 bytes, verified 0
+[13:38:21] GRAFT-run Copy: written 5179965440 of 68010639360 bytes, verified 0
+[13:38:26] GRAFT-run Copy: written 5704253440 of 68010639360 bytes, verified 0
+[13:38:31] GRAFT-run Copy: written 6245318656 of 68010639360 bytes, verified 0
+[13:38:36] GRAFT-run Copy: written 6757023744 of 68010639360 bytes, verified 0
+[13:38:41] GRAFT-run Copy: written 7281311744 of 68010639360 bytes, verified 0
+[13:38:46] GRAFT-run Copy: written 7834959872 of 68010639360 bytes, verified 0
+[13:38:51] GRAFT-run Copy: written 8342470656 of 68010639360 bytes, verified 0
+[13:38:56] GRAFT-run Copy: written 8866758656 of 68010639360 bytes, verified 0
+[13:39:01] GRAFT-run Copy: written 9412018176 of 68010639360 bytes, verified 0
+[13:39:06] GRAFT-run Copy: written 9953083392 of 68010639360 bytes, verified 0
+[13:39:11] GRAFT-run Copy: written 10443816960 of 68010639360 bytes, verified 0
+[13:39:16] GRAFT-run Copy: written 10976493568 of 68010639360 bytes, verified 0
+[13:39:21] GRAFT-run Copy: written 11496587264 of 68010639360 bytes, verified 0
+[13:39:26] GRAFT-run Copy: written 11995709440 of 68010639360 bytes, verified 0
+[13:39:34] GRAFT-run Copy: written 12536774656 of 68010639360 bytes, verified 0
+[13:39:34] GRAFT-run Copy: written 13040091136 of 68010639360 bytes, verified 0
+[13:39:39] GRAFT-run Copy: written 13363052544 of 68010639360 bytes, verified 0
+[13:39:44] GRAFT-run Copy: written 13723762688 of 68010639360 bytes, verified 0
+[13:39:49] GRAFT-run Copy: written 14206107648 of 68010639360 bytes, verified 0
+[13:39:54] GRAFT-run Copy: written 14742978560 of 68010639360 bytes, verified 0
+[13:39:59] GRAFT-run Copy: written 14994636800 of 68010639360 bytes, verified 0
+[13:40:04] GRAFT-run Copy: written 15405678592 of 68010639360 bytes, verified 0
+[13:40:09] GRAFT-run Copy: written 15892217856 of 68010639360 bytes, verified 0
+[13:40:14] GRAFT-run Copy: written 16349396992 of 68010639360 bytes, verified 0
+[13:40:19] GRAFT-run Copy: written 16793993216 of 68010639360 bytes, verified 0
+[13:40:24] GRAFT-run Copy: written 17213423616 of 68010639360 bytes, verified 0
+[13:40:29] GRAFT-run Copy: written 17611882496 of 68010639360 bytes, verified 0
+[13:40:34] GRAFT-run Copy: written 18001952768 of 68010639360 bytes, verified 0
+[13:40:39] GRAFT-run Copy: written 18366857216 of 68010639360 bytes, verified 0
+[13:40:44] GRAFT-run Copy: written 18807259136 of 68010639360 bytes, verified 0
+[13:40:49] GRAFT-run Copy: written 19197329408 of 68010639360 bytes, verified 0
+[13:40:54] GRAFT-run Copy: written 19579011072 of 68010639360 bytes, verified 0
+[13:40:59] GRAFT-run Copy: written 20036190208 of 68010639360 bytes, verified 0
+[13:41:04] GRAFT-run Copy: written 20455620608 of 68010639360 bytes, verified 0
+[13:41:09] GRAFT-run Copy: written 20975714304 of 68010639360 bytes, verified 0
+[13:41:14] GRAFT-run Copy: written 21546139648 of 68010639360 bytes, verified 0
+[13:41:19] GRAFT-run Copy: written 22116564992 of 68010639360 bytes, verified 0
+[13:41:24] GRAFT-run Copy: written 22699573248 of 68010639360 bytes, verified 0
+[13:41:32] GRAFT-run Copy: written 23358078976 of 68010639360 bytes, verified 0
+[13:41:37] GRAFT-run Copy: written 23945281536 of 68010639360 bytes, verified 0
+[13:41:42] GRAFT-run Copy: written 24557649920 of 68010639360 bytes, verified 0
+[13:41:47] GRAFT-run Copy: written 25190989824 of 68010639360 bytes, verified 0
+[13:41:52] GRAFT-run Copy: written 25832718336 of 68010639360 bytes, verified 0
+[13:41:57] GRAFT-run Copy: written 26503806976 of 68010639360 bytes, verified 0
+[13:42:02] GRAFT-run Copy: written 27145535488 of 68010639360 bytes, verified 0
+[13:42:07] GRAFT-run Copy: written 27778875392 of 68010639360 bytes, verified 0
+[13:42:12] GRAFT-run Copy: written 28416409600 of 68010639360 bytes, verified 0
+[13:42:17] GRAFT-run Copy: written 29175578624 of 68010639360 bytes, verified 0
+[13:42:22] GRAFT-run Copy: written 29800529920 of 68010639360 bytes, verified 0
+[13:42:27] GRAFT-run Copy: written 30366760960 of 68010639360 bytes, verified 0
+[13:42:32] GRAFT-run Copy: written 30966546432 of 68010639360 bytes, verified 0
+[13:42:37] GRAFT-run Copy: written 31557943296 of 68010639360 bytes, verified 0
+[13:42:42] GRAFT-run Copy: written 32128368640 of 68010639360 bytes, verified 0
+[13:42:47] GRAFT-run Copy: written 32686211072 of 68010639360 bytes, verified 0
+[13:42:52] GRAFT-run Copy: written 33294385152 of 68010639360 bytes, verified 0
+[13:42:57] GRAFT-run Copy: written 33881587712 of 68010639360 bytes, verified 0
+[13:43:02] GRAFT-run Copy: written 34456207360 of 68010639360 bytes, verified 0
+[13:43:07] GRAFT-run Copy: written 35039215616 of 68010639360 bytes, verified 0
+[13:43:12] GRAFT-run Copy: written 35655778304 of 68010639360 bytes, verified 0
+[13:43:17] GRAFT-run Copy: written 36226203648 of 68010639360 bytes, verified 0
+[13:43:22] GRAFT-run Copy: written 36746297344 of 68010639360 bytes, verified 0
+[13:43:27] GRAFT-run Copy: written 37266391040 of 68010639360 bytes, verified 0
+[13:43:34] GRAFT-run Copy: written 37769707520 of 68010639360 bytes, verified 0
+[13:43:34] GRAFT-run Copy: written 38306578432 of 68010639360 bytes, verified 0
+[13:43:39] GRAFT-run Copy: written 38902169600 of 68010639360 bytes, verified 0
+[13:43:44] GRAFT-run Copy: written 39460012032 of 68010639360 bytes, verified 0
+[13:43:49] GRAFT-run Copy: written 40017854464 of 68010639360 bytes, verified 0
+[13:43:54] GRAFT-run Copy: written 40571502592 of 68010639360 bytes, verified 0
+[13:43:59] GRAFT-run Copy: written 41146122240 of 68010639360 bytes, verified 0
+[13:44:04] GRAFT-run Copy: written 41691381760 of 68010639360 bytes, verified 0
+[13:44:09] GRAFT-run Copy: written 42278584320 of 68010639360 bytes, verified 0
+[13:44:14] GRAFT-run Copy: written 42865786880 of 68010639360 bytes, verified 0
+[13:44:19] GRAFT-run Copy: written 43448795136 of 68010639360 bytes, verified 0
+[13:44:24] GRAFT-run Copy: written 44019220480 of 68010639360 bytes, verified 0
+[13:44:29] GRAFT-run Copy: written 44606423040 of 68010639360 bytes, verified 0
+[13:44:34] GRAFT-run Copy: written 45172654080 of 68010639360 bytes, verified 0
+[13:44:39] GRAFT-run Copy: written 45747273728 of 68010639360 bytes, verified 0
+[13:44:44] GRAFT-run Copy: written 46317699072 of 68010639360 bytes, verified 0
+[13:44:49] GRAFT-run Copy: written 46862958592 of 68010639360 bytes, verified 0
+[13:44:54] GRAFT-run Copy: written 47437578240 of 68010639360 bytes, verified 0
+[13:44:59] GRAFT-run Copy: written 47974449152 of 68010639360 bytes, verified 0
+[13:45:04] GRAFT-run Copy: written 48511320064 of 68010639360 bytes, verified 0
+[13:45:09] GRAFT-run Copy: written 49077551104 of 68010639360 bytes, verified 0
+[13:45:14] GRAFT-run Copy: written 49664753664 of 68010639360 bytes, verified 0
+[13:45:19] GRAFT-run Copy: written 50247761920 of 68010639360 bytes, verified 0
+[13:45:24] GRAFT-run Copy: written 50818187264 of 68010639360 bytes, verified 0
+[13:45:31] GRAFT-run Copy: written 51233423360 of 68010639360 bytes, verified 0
+[13:45:36] GRAFT-run Copy: written 51736739840 of 68010639360 bytes, verified 0
+[13:45:41] GRAFT-run Copy: written 52273610752 of 68010639360 bytes, verified 0
+[13:45:46] GRAFT-run Copy: written 52797898752 of 68010639360 bytes, verified 0
+[13:45:51] GRAFT-run Copy: written 53347352576 of 68010639360 bytes, verified 0
+[13:45:56] GRAFT-run Copy: written 53934555136 of 68010639360 bytes, verified 0
+[13:46:01] GRAFT-run Copy: written 54517563392 of 68010639360 bytes, verified 0
+[13:46:06] GRAFT-run Copy: written 55079600128 of 68010639360 bytes, verified 0
+[13:46:11] GRAFT-run Copy: written 55662608384 of 68010639360 bytes, verified 0
+[13:46:16] GRAFT-run Copy: written 56199479296 of 68010639360 bytes, verified 0
+[13:46:21] GRAFT-run Copy: written 56723767296 of 68010639360 bytes, verified 0
+[13:46:26] GRAFT-run Copy: written 57273221120 of 68010639360 bytes, verified 0
+[13:46:31] GRAFT-run Copy: written 57826869248 of 68010639360 bytes, verified 0
+[13:46:36] GRAFT-run Copy: written 58393100288 of 68010639360 bytes, verified 0
+[13:46:41] GRAFT-run Copy: written 58959331328 of 68010639360 bytes, verified 0
+[13:46:46] GRAFT-run Copy: written 59412316160 of 68010639360 bytes, verified 0
+[13:46:51] GRAFT-run Copy: written 59949187072 of 68010639360 bytes, verified 0
+[13:46:56] GRAFT-run Copy: written 60502835200 of 68010639360 bytes, verified 0
+[13:47:01] GRAFT-run Copy: written 61073260544 of 68010639360 bytes, verified 0
+[13:47:06] GRAFT-run Copy: written 61601742848 of 68010639360 bytes, verified 0
+[13:47:11] GRAFT-run Copy: written 62113447936 of 68010639360 bytes, verified 0
+[13:47:16] GRAFT-run Copy: written 62654513152 of 68010639360 bytes, verified 0
+[13:47:21] GRAFT-run Copy: written 63178801152 of 68010639360 bytes, verified 0
+[13:47:26] GRAFT-run Copy: written 63677923328 of 68010639360 bytes, verified 0
+[13:47:34] GRAFT-run Copy: written 64202211328 of 68010639360 bytes, verified 0
+[13:47:34] GRAFT-run Copy: written 64739082240 of 68010639360 bytes, verified 0
+[13:47:39] GRAFT-run Copy: written 65292730368 of 68010639360 bytes, verified 0
+[13:47:44] GRAFT-run Copy: written 65804435456 of 68010639360 bytes, verified 0
+[13:47:49] GRAFT-run Copy: written 66286780416 of 68010639360 bytes, verified 0
+[13:47:54] GRAFT-run Copy: written 66823651328 of 68010639360 bytes, verified 0
+[13:47:59] GRAFT-run Copy: written 67406659584 of 68010639360 bytes, verified 0
+[13:48:04] GRAFT-run Copy: written 67972890624 of 68010639360 bytes, verified 0
+[13:48:09] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 2004877312
+[13:48:14] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 3133145088
+[13:48:19] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 5066719232
+[13:48:24] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 7134511104
+[13:48:29] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 9198108672
+[13:48:34] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 11261706240
+[13:48:39] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 13329498112
+[13:48:44] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 15401484288
+[13:48:49] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 17460887552
+[13:48:54] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 19528679424
+[13:48:59] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 21592276992
+[13:49:04] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 23655874560
+[13:49:09] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 25723666432
+[13:49:14] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 27783069696
+[13:49:19] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 29850861568
+[13:49:24] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 31914459136
+[13:49:31] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 33978056704
+[13:49:36] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 36050042880
+[13:49:41] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 38117834752
+[13:49:46] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 40181432320
+[13:49:51] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 42253418496
+[13:49:56] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 44304433152
+[13:50:01] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 46107983872
+[13:50:06] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 48209330176
+[13:50:11] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 50272927744
+[13:50:16] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 52336525312
+[13:50:21] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 54395928576
+[13:50:26] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 56459526144
+[13:50:31] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 58510540800
+[13:50:36] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 60574138368
+[13:50:41] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 62650318848
+[13:50:46] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 64718110720
+[13:50:51] GRAFT-run Verify: written 68010639360 of 68010639360 bytes, verified 66769125376
+[13:50:56] GRAFT-run BootConfig: written 68010639360 of 68010639360 bytes, verified 68010639360
+[13:51:01] GRAFT-run Done: written 68010639360 of 68010639360 bytes, verified 68010639360
+[13:51:01] GRAFT-run verdict                PASS
+[13:51:01] GRAFT-run segments total         16215
+[13:51:01] GRAFT-run segments verified      16215
+[13:51:01] GRAFT-run segments mismatched    0
+[13:51:01] GRAFT-run bytes written          68010673664
+[13:51:01] GRAFT-run bytes verified         68010639360
+[13:51:01] GRAFT-run copy duration          635554 ms
+[13:51:01] GRAFT-run verify duration        167835 ms
+[13:51:01] GRAFT-run boot checks
+[13:51:01] GRAFT-run   BOOT-LOADER-PRESENT — bootmgfw.efi present on destination ESP
+[13:51:01] GRAFT-run   BCD-REFERENCES-DESTINATION — BCD device and osdevice reference disk E75C24DC-8A7E-8870-883C-1ECD5FF37DCF partition D139C1B5-9975-80B7-A738-B602DFCEB4C2
+[13:51:01] GRAFT-run 
+[13:51:01] GRAFT-run source_index 1
+[13:51:01] GRAFT-run source_model QEMU NVMe Ctrl
+[13:51:01] GRAFT-run source_serial GRAFTSRC            _00000001.
+[13:51:01] GRAFT-run source_capacity 68719476736
+[13:51:01] GRAFT-run source_sector 512
+[13:51:01] GRAFT-run source_bus NVMe
+[13:51:01] GRAFT-run destination_index 2
+[13:51:01] GRAFT-run destination_model QEMU NVMe Ctrl
+[13:51:01] GRAFT-run destination_serial GRAFTDST            _00000001.
+[13:51:01] GRAFT-run destination_capacity 85899345920
+[13:51:01] GRAFT-run destination_sector 512
+[13:51:01] GRAFT-run destination_bus NVMe
+[13:51:01] GRAFT-run windows_build 26300
+[13:51:01] GRAFT-run 
+[13:51:01] GRAFT-run evidence D:\evidence\run-20270101T133717Z-6388
+[13:51:01] GRAFT-EXIT run=0
+[13:51:01] GRAFT-STEP verify
+[13:51:06] GRAFT-verify ok        partition table: matches plan.json
+[13:51:06] GRAFT-verify ok        boot loader: bootmgfw.efi 3087200 bytes at cluster 808
+[13:51:06] GRAFT-verify ok        manifest: all 16215 planned segments are marked verified
+[13:51:06] GRAFT-verify partly    content: re-hashed partition 4 (WinRE), partition 5 (Basic), partition 6 (Basic); not re-hashed, the boot step changes them: partition 1 (ESP), partition 3 (Windows); differs, not checked, Windows writes to a hidden partition when it opens it: partition 7 (WinRE) at 67504177152
+[13:51:06] GRAFT-verify verify: partly checked, not every copied partition was re-read
+[13:51:06] GRAFT-EXIT verify=3
+[13:51:06] GRAFT-MIGRATED run=0 verify=3
+[13:51:06] GRAFT-SHUTDOWN
+[13:52:18] GRAFT-AGENT started
+[13:53:30] GRAFT-DISK number=2 size=85899345920 style=GPT serial=GRAFTDST            _00000001.
+[13:53:30] GRAFT-DISK number=1 size=68719476736 style=GPT serial=GRAFTSRC            _00000001.
+[13:53:30] GRAFT-DISK number=0 size=2147483648 style=MBR serial=GRAFTEVD
+[13:53:30] GRAFT-STEP probe
+[13:53:30] GRAFT-probe GRAFT probe
+[13:53:30] GRAFT-probe 
+[13:53:30] GRAFT-probe source
+[13:53:30] GRAFT-probe   disk 1 · QEMU NVMe Ctrl · NVMe · 68 GB · 512 B sectors · serial GRAFTSRC            _00000001.
+[13:53:30] GRAFT-probe   build 26300 | firmware UEFI | secure boot true
+[13:53:30] GRAFT-probe   [ 1] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA       2048..534527     EFI system partition
+[13:53:30] GRAFT-probe   [ 2] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA     534528..567295     Microsoft reserved partition
+[13:53:30] GRAFT-probe   [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     567296..127543295  Basic data partition
+[13:53:30] GRAFT-probe   [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  127543296..129591295  Basic data partition
+[13:53:30] GRAFT-probe   [ 5] Basic   EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA  129591296..131229695  Basic data partition
+[13:53:30] GRAFT-probe   [ 6] Basic   EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA  131229696..131844095  Basic data partition
+[13:53:30] GRAFT-probe   [ 7] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  131844096..132868095  Basic data partition
+[13:53:30] GRAFT-probe 
+[13:53:30] GRAFT-probe destination
+[13:53:30] GRAFT-probe   disk 2 · QEMU NVMe Ctrl · NVMe · 85 GB · 512 B sectors · serial GRAFTDST            _00000001.
+[13:53:30] GRAFT-EXIT probe=0
+[13:53:30] GRAFT-SERIAL GRAFTDST            _00000001.
+[13:53:30] GRAFT-STEP probe-all
+[13:53:30] GRAFT-probe-all GRAFT probe
+[13:53:30] GRAFT-probe-all 
+[13:53:30] GRAFT-probe-all source
+[13:53:30] GRAFT-probe-all   disk 1 · QEMU NVMe Ctrl · NVMe · 68 GB · 512 B sectors · serial GRAFTSRC            _00000001.
+[13:53:30] GRAFT-probe-all   build 26300 | firmware UEFI | secure boot true
+[13:53:30] GRAFT-probe-all   [ 1] ESP     C12A7328-F81F-11D2-BA4B-00A0C93EC93B  LBA       2048..534527     EFI system partition
+[13:53:30] GRAFT-probe-all   [ 2] MSR     E3C9E316-0B5C-4DB8-817D-F92DF00215AE  LBA     534528..567295     Microsoft reserved partition
+[13:53:30] GRAFT-probe-all   [ 3] Windows EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA     567296..127543295  Basic data partition
+[13:53:30] GRAFT-probe-all   [ 4] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  127543296..129591295  Basic data partition
+[13:53:30] GRAFT-probe-all   [ 5] Basic   EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA  129591296..131229695  Basic data partition
+[13:53:30] GRAFT-probe-all   [ 6] Basic   EBD0A0A2-B9E5-4433-87C0-68B6B72699C7  LBA  131229696..131844095  Basic data partition
+[13:53:30] GRAFT-probe-all   [ 7] WinRE   DE94BBA4-06D1-4D40-A16A-BFD50179D6AC  LBA  131844096..132868095  Basic data partition
+[13:53:30] GRAFT-probe-all 
+[13:53:30] GRAFT-probe-all this PC
+[13:53:30] GRAFT-probe-all     ready to be copied
+[13:53:30] GRAFT-probe-all 
+[13:53:30] GRAFT-probe-all other disks
+[13:53:30] GRAFT-probe-all   disk 0 · QEMU HARDDISK · SATA · 2 GB · 512 B sectors · serial GRAFTEVD
+[13:53:30] GRAFT-probe-all     D: · GRAFTEV · FAT32 · 2 GB
+[13:53:30] GRAFT-probe-all     R02 Destination is in use: D:\
+[13:53:30] GRAFT-probe-all     R05 Destination too small: required 68028465152 bytes, available 2147483648 bytes
+[13:53:30] GRAFT-probe-all   disk 2 · QEMU NVMe Ctrl · NVMe · 85 GB · 512 B sectors · serial GRAFTDST            _00000001.
+[13:53:30] GRAFT-probe-all     no letter · SYSTEM · FAT32 · 272 MB
+[13:53:30] GRAFT-probe-all     no letter · Windows · NTFS · 65 GB
+[13:53:30] GRAFT-probe-all     no letter · Recovery · NTFS · 1 GB
+[13:53:30] GRAFT-probe-all     E: · GRAFTDATA · NTFS · 838 MB
+[13:53:30] GRAFT-probe-all     R02 Destination is in use: E:\
+[13:53:30] GRAFT-probe-all     R03 Destination hosts system paging
+[13:53:30] GRAFT-EXIT probe-all=0
+[13:53:30] GRAFT-PROBEALL ready=2 usable=1
+[13:53:40] GRAFT-BITLOCKERSTATE FullyEncrypted
+[13:53:40] GRAFT-STEP bitlocker
+[13:53:40] GRAFT-bitlocker destination disk GUID  EF58CD36-1EDD-8B8F-BA5B-F1956F3AF207
+[13:53:40] GRAFT-bitlocker sector size           512 bytes
+[13:53:40] GRAFT-bitlocker destination sectors   167772160
+[13:53:40] GRAFT-bitlocker source last used LBA  134215679
+[13:53:40] GRAFT-bitlocker required extent bytes 68718428160
+[13:53:40] GRAFT-bitlocker first usable LBA      34
+[13:53:40] GRAFT-bitlocker last usable LBA       167772126
+[13:53:40] GRAFT-bitlocker bytes to copy         68700602368
+[13:53:40] GRAFT-bitlocker duration class        short
+[13:53:40] GRAFT-bitlocker trailing free bytes   17180917760
+[13:53:40] GRAFT-bitlocker free space delta      17180917760
+[13:53:40] GRAFT-bitlocker 
+[13:53:40] GRAFT-bitlocker   idx  kind     type GUID                             first LBA     last LBA        bytes
+[13:53:40] GRAFT-bitlocker   ---------------------------------------------------------------------------------------
+[13:53:40] GRAFT-bitlocker     1  ESP      C12A7328-F81F-11D2-BA4B-00A0C93EC93B        2048      534527     272629760
+[13:53:40] GRAFT-bitlocker        unique GUID  967D7D5F-9B14-8243-8B25-6F61504C4513
+[13:53:40] GRAFT-bitlocker        source LBA   2048 to 534527
+[13:53:40] GRAFT-bitlocker        attributes   9223372036854775808
+[13:53:40] GRAFT-bitlocker        name         "EFI system partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 272629760 bytes
+[13:53:40] GRAFT-bitlocker     2  MSR      E3C9E316-0B5C-4DB8-817D-F92DF00215AE      534528      567295      16777216
+[13:53:40] GRAFT-bitlocker        unique GUID  9CBFCE29-EA36-88F9-B4C2-2DC6C6BE504E
+[13:53:40] GRAFT-bitlocker        source LBA   534528 to 567295
+[13:53:40] GRAFT-bitlocker        attributes   9223372036854775808
+[13:53:40] GRAFT-bitlocker        name         "Microsoft reserved partition"
+[13:53:40] GRAFT-bitlocker        action       create, 0 bytes
+[13:53:40] GRAFT-bitlocker     3  Windows  EBD0A0A2-B9E5-4433-87C0-68B6B72699C7      567296   127543295   65011712000
+[13:53:40] GRAFT-bitlocker        unique GUID  C019CB26-3E18-8F9F-B541-C7B5962392B7
+[13:53:40] GRAFT-bitlocker        source LBA   567296 to 127543295
+[13:53:40] GRAFT-bitlocker        attributes   0
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 65011712000 bytes
+[13:53:40] GRAFT-bitlocker     4  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   127543296   129591295    1048576000
+[13:53:40] GRAFT-bitlocker        unique GUID  73099FCF-89A4-8B4F-995F-7549535BCF26
+[13:53:40] GRAFT-bitlocker        source LBA   127543296 to 129591295
+[13:53:40] GRAFT-bitlocker        attributes   9223372036854775809
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 1048576000 bytes
+[13:53:40] GRAFT-bitlocker     5  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   129591296   131229695     838860800
+[13:53:40] GRAFT-bitlocker        unique GUID  B1E9D28F-185F-855B-AF70-82AB94C9D14D
+[13:53:40] GRAFT-bitlocker        source LBA   129591296 to 131229695
+[13:53:40] GRAFT-bitlocker        attributes   0
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 838860800 bytes
+[13:53:40] GRAFT-bitlocker     6  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   131229696   131844095     314572800
+[13:53:40] GRAFT-bitlocker        unique GUID  69B0700E-1B59-8F24-9990-C9341C58EA6A
+[13:53:40] GRAFT-bitlocker        source LBA   131229696 to 131844095
+[13:53:40] GRAFT-bitlocker        attributes   13835058055282163712
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 314572800 bytes
+[13:53:40] GRAFT-bitlocker     7  WinRE    DE94BBA4-06D1-4D40-A16A-BFD50179D6AC   131844096   132868095     524288000
+[13:53:40] GRAFT-bitlocker        unique GUID  CB75F7F9-184D-8818-B6AE-2DBCD46CE0F9
+[13:53:40] GRAFT-bitlocker        source LBA   131844096 to 132868095
+[13:53:40] GRAFT-bitlocker        attributes   13835058055282163712
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 524288000 bytes
+[13:53:40] GRAFT-bitlocker     8  Basic    EBD0A0A2-B9E5-4433-87C0-68B6B72699C7   132868096   134215679     689963008
+[13:53:40] GRAFT-bitlocker        unique GUID  1BA2F110-8C92-8986-9AC9-65D0BAC39AF6
+[13:53:40] GRAFT-bitlocker        source LBA   132868096 to 134215679
+[13:53:40] GRAFT-bitlocker        attributes   0
+[13:53:40] GRAFT-bitlocker        name         "Basic data partition"
+[13:53:40] GRAFT-bitlocker        action       copy, 689963008 bytes
+[13:53:40] GRAFT-bitlocker 
+[13:53:40] GRAFT-bitlocker R02  REFUSAL   Destination is in use — E:\
+[13:53:40] GRAFT-bitlocker R03  REFUSAL   Destination hosts system paging
+[13:53:40] GRAFT-bitlocker R08  REFUSAL   Encrypted source
+[13:53:40] GRAFT-bitlocker W07  WARNING   Virtual machine source
+[13:53:40] GRAFT-bitlocker W09  WARNING   Untested Windows build — build 26300
+[13:53:40] GRAFT-bitlocker 
+[13:53:40] GRAFT-bitlocker 3 refusal(s), 2 warning(s), allowed: false
+[13:53:40] GRAFT-EXIT bitlocker=2
+[13:53:40] GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1
+[13:53:45] GRAFT-USEDDISK partitions=4 letters=1
+[13:53:50] GRAFT-ERROR Exception calling "WriteAllBytes" with "2" argument(s): "The given path's format is not supported."
+[13:53:50] GRAFT-SHUTDOWN
+[13:54:00] phase migrate ended after 1178 s, exit 0
+[13:54:00] phase boot starts
+[13:54:27] GRAFT-AGENT started
+[13:55:34] GRAFT-BOOT size=85899345920 serial=GRAFTDST            _00000001. disks=1
+[13:55:34] GRAFT-PARTITION number=1 type={c12a7328-f81f-11d2-ba4b-00a0c93ec93b} size=272629760 letter= 
+[13:55:34] GRAFT-PARTITION number=2 type={e3c9e316-0b5c-4db8-817d-f92df00215ae} size=16777216 letter= 
+[13:55:34] GRAFT-PARTITION number=3 type={ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} size=65011712000 letter=C
+[13:55:34] GRAFT-PARTITION number=4 type={de94bba4-06d1-4d40-a16a-bfd50179d6ac} size=1048576000 letter= 
+[13:55:34] GRAFT-PARTITION number=5 type={ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} size=838860800 letter=R
+[13:55:34] GRAFT-PARTITION number=6 type={ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} size=314572800 letter= 
+[13:55:34] GRAFT-PARTITION number=7 type={de94bba4-06d1-4d40-a16a-bfd50179d6ac} size=524288000 letter= 
+[13:55:34] GRAFT-PARTITION number=8 type={ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} size=1073741824 letter=D
+[13:55:54] GRAFT-PAYLOAD good=24 bad=0
+[13:55:54] GRAFT-COPYLAYOUT {c12a7328-f81f-11d2-ba4b-00a0c93ec93b} 272629760 hidden=1 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {e3c9e316-0b5c-4db8-817d-f92df00215ae} 16777216 hidden=1 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 65011712000 hidden=0 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {de94bba4-06d1-4d40-a16a-bfd50179d6ac} 1048576000 hidden=1 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 838860800 hidden=0 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 314572800 hidden=1 noletter=1
+[13:55:54] GRAFT-COPYLAYOUT {de94bba4-06d1-4d40-a16a-bfd50179d6ac} 524288000 hidden=1 noletter=0
+[13:55:54] GRAFT-COPYLAYOUT {ebd0a0a2-b9e5-4433-87c0-68b6b72699c7} 1073741824 hidden=0 noletter=0
+[13:55:54] GRAFT-LAYOUT partitions=7 same=0
+[13:55:59] GRAFT-DATA good=8 bad=0
+[13:55:59] GRAFT-DATALETTER R
+[13:55:59] GRAFT-VENDOR good=2 bad=0
+[13:55:59] GRAFT-SECUREBOOT True
+[13:55:59] GRAFT-WINRE Windows Recovery Environment (Windows RE) and system reset configuration
+[13:55:59] GRAFT-WINRE Information:
+[13:55:59] GRAFT-WINRE     Windows RE status:         Enabled
+[13:55:59] GRAFT-WINRE     Windows RE location:       \\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE
+[13:55:59] GRAFT-WINRE     Boot Configuration Data (BCD) identifier: a6b5b029-0628-11f2-a7a7-ea102468bb4b
+[13:55:59] GRAFT-WINRE     Recovery image location:   
+[13:55:59] GRAFT-WINRE     Recovery image index:      0
+[13:55:59] GRAFT-WINRE     Custom image location:     
+[13:55:59] GRAFT-WINRE     Custom image index:        0
+[13:55:59] GRAFT-WINRE     Windows RE Version:        10.0.26100.9444
+[13:55:59] GRAFT-WINRE REAGENTC.EXE: Operation Successful.
+[13:55:59] GRAFT-BCD Windows Boot Loader
+[13:55:59] GRAFT-BCD -------------------
+[13:55:59] GRAFT-BCD identifier              {current}
+[13:55:59] GRAFT-BCD device                  partition=C:
+[13:55:59] GRAFT-BCD path                    \Windows\system32\winload.efi
+[13:55:59] GRAFT-BCD description             Windows 11
+[13:55:59] GRAFT-BCD locale                  en-us
+[13:55:59] GRAFT-BCD inherit                 {bootloadersettings}
+[13:55:59] GRAFT-BCD recoverysequence        {a6b5b029-0628-11f2-a7a7-ea102468bb4b}
+[13:55:59] GRAFT-BCD displaymessageoverride  Recovery
+[13:55:59] GRAFT-BCD recoveryenabled         Yes
+[13:55:59] GRAFT-BCD isolatedcontext         Yes
+[13:55:59] GRAFT-BCD allowedinmemorysettings 0x15000075
+[13:55:59] GRAFT-BCD osdevice                partition=C:
+[13:55:59] GRAFT-BCD systemroot              \Windows
+[13:55:59] GRAFT-BCD resumeobject            {5c8bdf7b-05ea-11f2-80c7-bf5dc06c5bf3}
+[13:55:59] GRAFT-BCD nx                      OptIn
+[13:55:59] GRAFT-BCD bootmenupolicy          Standard
+[13:56:04] GRAFT-CHKDSK The type of the file system is NTFS.
+[13:56:04] GRAFT-CHKDSK Volume label is Windows.
+[13:56:04] GRAFT-CHKDSK Stage 1: Examining basic file system structure ...
+[13:56:04] GRAFT-CHKDSK Progress: 0 of 165632 done; Stage:  0%; Total:  0%; ETA:   0:07:59    
+[13:56:04] GRAFT-CHKDSK Progress: 5824 of 165632 done; Stage:  3%; Total:  1%; ETA:   0:07:55 .  
+[13:56:04] GRAFT-CHKDSK Progress: 13524 of 165632 done; Stage:  8%; Total:  3%; ETA:   0:07:47 .. 
+[13:56:04] GRAFT-CHKDSK Progress: 21831 of 165632 done; Stage: 13%; Total:  4%; ETA:   0:00:27 ...
+[13:56:04] GRAFT-CHKDSK Progress: 30215 of 165632 done; Stage: 18%; Total:  6%; ETA:   0:00:27    
+[13:56:04] GRAFT-CHKDSK Progress: 37155 of 165632 done; Stage: 22%; Total:  8%; ETA:   0:00:27 .  
+[13:56:04] GRAFT-CHKDSK Progress: 44960 of 165632 done; Stage: 27%; Total: 10%; ETA:   0:00:25 .. 
+[13:56:04] GRAFT-CHKDSK Progress: 52146 of 165632 done; Stage: 31%; Total: 11%; ETA:   0:00:25 ...
+[13:56:09] GRAFT-CHKDSK Progress: 55783 of 165632 done; Stage: 33%; Total: 13%; ETA:   0:00:25    
+[13:56:09] GRAFT-CHKDSK Progress: 57779 of 165632 done; Stage: 34%; Total: 14%; ETA:   0:00:25 .  
+[13:56:09] GRAFT-CHKDSK Progress: 58823 of 165632 done; Stage: 35%; Total: 14%; ETA:   0:00:27 .. 
+[13:56:09] GRAFT-CHKDSK Progress: 60403 of 165632 done; Stage: 36%; Total: 15%; ETA:   0:00:28 ...
+[13:56:09] GRAFT-CHKDSK Progress: 63051 of 165632 done; Stage: 38%; Total: 16%; ETA:   0:00:28    
+[13:56:09] GRAFT-CHKDSK Progress: 66536 of 165632 done; Stage: 40%; Total: 17%; ETA:   0:00:28 .  
+[13:56:09] GRAFT-CHKDSK Progress: 71121 of 165632 done; Stage: 42%; Total: 19%; ETA:   0:00:28 .. 
+[13:56:09] GRAFT-CHKDSK Progress: 78131 of 165632 done; Stage: 47%; Total: 20%; ETA:   0:00:28 ...
+[13:56:09] GRAFT-CHKDSK Progress: 85187 of 165632 done; Stage: 51%; Total: 22%; ETA:   0:00:27    
+[13:56:09] GRAFT-CHKDSK Progress: 92371 of 165632 done; Stage: 55%; Total: 24%; ETA:   0:00:27 .  
+[13:56:14] GRAFT-CHKDSK Progress: 99447 of 165632 done; Stage: 60%; Total: 25%; ETA:   0:00:27 .. 
+[13:56:14] GRAFT-CHKDSK Progress: 107271 of 165632 done; Stage: 64%; Total: 26%; ETA:   0:00:25 ...
+[13:56:14] GRAFT-CHKDSK Progress: 115326 of 165632 done; Stage: 69%; Total: 28%; ETA:   0:00:25    
+[13:56:14] GRAFT-CHKDSK Progress: 123543 of 165632 done; Stage: 74%; Total: 29%; ETA:   0:00:25 .  
+[13:56:14] GRAFT-CHKDSK Progress: 132078 of 165632 done; Stage: 79%; Total: 31%; ETA:   0:00:24 .. 
+[13:56:14] GRAFT-CHKDSK Progress: 140271 of 165632 done; Stage: 84%; Total: 32%; ETA:   0:00:23 ...
+[13:56:14] GRAFT-CHKDSK Progress: 148496 of 165632 done; Stage: 89%; Total: 34%; ETA:   0:00:23    
+[13:56:14] GRAFT-CHKDSK Progress: 162423 of 165632 done; Stage: 98%; Total: 36%; ETA:   0:00:22 .  
+[13:56:14] GRAFT-CHKDSK Progress: 165632 of 165632 done; Stage: 100%; Total: 37%; ETA:   0:00:22 .. 
+[13:56:14] GRAFT-CHKDSK   165632 file records processed.                                                        
+[13:56:14] GRAFT-CHKDSK File verification completed.
+[13:56:14] GRAFT-CHKDSK  Phase duration (File record verification): 10.65 seconds.
+[13:56:14] GRAFT-CHKDSK Progress: 7478 of 7478 done; Stage: 100%; Total: 22%; ETA:   0:00:43 ...
+[13:56:14] GRAFT-CHKDSK   7478 large file records processed.                                   
+[13:56:14] GRAFT-CHKDSK  Phase duration (Orphan file record recovery): 100.46 milliseconds.
+[13:56:14] GRAFT-CHKDSK Progress: 0 of 0 done; Stage: 99%; Total: 22%; ETA:   0:00:43    
+[13:56:14] GRAFT-CHKDSK   0 bad file records processed.                                     
+[13:56:14] GRAFT-CHKDSK  Phase duration (Bad file record checking): 0.07 milliseconds.
+[13:56:14] GRAFT-CHKDSK Stage 2: Examining file name linkage ...
+[13:56:14] GRAFT-CHKDSK Progress: 7289 of 238810 done; Stage:  3%; Total: 23%; ETA:   0:00:43 .  
+[13:56:14] GRAFT-CHKDSK Progress: 23635 of 238810 done; Stage:  9%; Total: 25%; ETA:   0:00:39 .. 
+[13:56:19] GRAFT-CHKDSK Progress: 39376 of 238810 done; Stage: 16%; Total: 27%; ETA:   0:00:38 ...
+[13:56:19] GRAFT-CHKDSK Progress: 51556 of 238810 done; Stage: 21%; Total: 28%; ETA:   0:00:36    
+[13:56:19] GRAFT-CHKDSK Progress: 63440 of 238810 done; Stage: 26%; Total: 30%; ETA:   0:00:35 .  
+[13:56:19] GRAFT-CHKDSK Progress: 78041 of 238810 done; Stage: 32%; Total: 32%; ETA:   0:00:33 .. 
+[13:56:19] GRAFT-CHKDSK Progress: 93434 of 238810 done; Stage: 39%; Total: 34%; ETA:   0:00:31 ...
+[13:56:19] GRAFT-CHKDSK Progress: 110247 of 238810 done; Stage: 46%; Total: 36%; ETA:   0:00:28    
+[13:56:19] GRAFT-CHKDSK Progress: 125742 of 238810 done; Stage: 52%; Total: 38%; ETA:   0:00:28 .  
+[13:56:19] GRAFT-CHKDSK Progress: 140030 of 238810 done; Stage: 58%; Total: 39%; ETA:   0:00:27 .. 
+[13:56:19] GRAFT-CHKDSK Progress: 154407 of 238810 done; Stage: 64%; Total: 41%; ETA:   0:00:25 ...
+[13:56:19] GRAFT-CHKDSK Progress: 15 of 33597 done; Stage:  0%; Total: 43%; ETA:   0:00:25    
+[13:56:24] GRAFT-CHKDSK Progress: 8077 of 33597 done; Stage: 24%; Total: 44%; ETA:   0:00:23 .  
+[13:56:24] GRAFT-CHKDSK Progress: 17569 of 33597 done; Stage: 52%; Total: 46%; ETA:   0:00:23 .. 
+[13:56:24] GRAFT-CHKDSK Progress: 28779 of 33597 done; Stage: 85%; Total: 47%; ETA:   0:00:22 ...
+[13:56:24] GRAFT-CHKDSK Progress: 33597 of 33597 done; Stage: 100%; Total: 48%; ETA:   0:00:22    
+[13:56:24] GRAFT-CHKDSK   33597 reparse records processed.                                      
+[13:56:24] GRAFT-CHKDSK Progress: 166296 of 238810 done; Stage: 69%; Total: 48%; ETA:   0:00:22 .  
+[13:56:24] GRAFT-CHKDSK Progress: 166549 of 238810 done; Stage: 69%; Total: 48%; ETA:   0:00:22 .. 
+[13:56:24] GRAFT-CHKDSK Progress: 166618 of 238810 done; Stage: 69%; Total: 48%; ETA:   0:00:22 ...
+[13:56:24] GRAFT-CHKDSK Progress: 166725 of 238810 done; Stage: 69%; Total: 49%; ETA:   0:00:22    
+[13:56:24] GRAFT-CHKDSK Progress: 167011 of 238810 done; Stage: 69%; Total: 49%; ETA:   0:00:22 .  
+[13:56:24] GRAFT-CHKDSK Progress: 167447 of 238810 done; Stage: 70%; Total: 50%; ETA:   0:00:22 .. 
+[13:56:24] GRAFT-CHKDSK Progress: 167996 of 238810 done; Stage: 70%; Total: 50%; ETA:   0:00:22 ...
+[13:56:29] GRAFT-CHKDSK Progress: 169149 of 238810 done; Stage: 70%; Total: 51%; ETA:   0:00:22    
+[13:56:29] GRAFT-CHKDSK Progress: 170805 of 238810 done; Stage: 71%; Total: 51%; ETA:   0:00:22 .  
+[13:56:29] GRAFT-CHKDSK Progress: 170921 of 238810 done; Stage: 71%; Total: 54%; ETA:   0:00:22 .. 
+[13:56:29] GRAFT-CHKDSK Progress: 171945 of 238810 done; Stage: 72%; Total: 54%; ETA:   0:00:22 ...
+[13:56:29] GRAFT-CHKDSK Progress: 172496 of 238810 done; Stage: 72%; Total: 55%; ETA:   0:00:22    
+[13:56:29] GRAFT-CHKDSK Progress: 174147 of 238810 done; Stage: 72%; Total: 55%; ETA:   0:00:20 .  
+[13:56:29] GRAFT-CHKDSK Progress: 174496 of 238810 done; Stage: 73%; Total: 61%; ETA:   0:00:20 .. 
+[13:56:29] GRAFT-CHKDSK Progress: 175407 of 238810 done; Stage: 73%; Total: 61%; ETA:   0:00:17 ...
+[13:56:29] GRAFT-CHKDSK Progress: 176740 of 238810 done; Stage: 74%; Total: 61%; ETA:   0:00:17    
+[13:56:29] GRAFT-CHKDSK Progress: 177515 of 238810 done; Stage: 74%; Total: 62%; ETA:   0:00:17 .  
+[13:56:34] GRAFT-CHKDSK Progress: 178944 of 238810 done; Stage: 74%; Total: 62%; ETA:   0:00:17 .. 
+[13:56:34] GRAFT-CHKDSK Progress: 180779 of 238810 done; Stage: 75%; Total: 62%; ETA:   0:00:17 ...
+[13:56:34] GRAFT-CHKDSK Progress: 183805 of 238810 done; Stage: 76%; Total: 63%; ETA:   0:00:17    
+[13:56:34] GRAFT-CHKDSK Progress: 186094 of 238810 done; Stage: 77%; Total: 64%; ETA:   0:00:17 .  
+[13:56:34] GRAFT-CHKDSK Progress: 188910 of 238810 done; Stage: 79%; Total: 65%; ETA:   0:00:17 .. 
+[13:56:34] GRAFT-CHKDSK Progress: 191650 of 238810 done; Stage: 80%; Total: 66%; ETA:   0:00:15 ...
+[13:56:34] GRAFT-CHKDSK Progress: 192515 of 238810 done; Stage: 80%; Total: 74%; ETA:   0:00:15    
+[13:56:34] GRAFT-CHKDSK Progress: 192802 of 238810 done; Stage: 80%; Total: 73%; ETA:   0:00:12 .  
+[13:56:34] GRAFT-CHKDSK Progress: 196617 of 238810 done; Stage: 82%; Total: 74%; ETA:   0:00:12 .. 
+[13:56:34] GRAFT-CHKDSK Progress: 200257 of 238810 done; Stage: 83%; Total: 75%; ETA:   0:00:11 ...
+[13:56:34] GRAFT-CHKDSK Progress: 238810 of 238810 done; Stage: 100%; Total: 75%; ETA:   0:00:11    
+[13:56:34] GRAFT-CHKDSK   238810 index entries processed.                                                       
+[13:56:34] GRAFT-CHKDSK Index verification completed.
+[13:56:34] GRAFT-CHKDSK  Phase duration (Index verification): 21.36 seconds.
+[13:56:34] GRAFT-CHKDSK Progress: 0 of 0 done; Stage: 99%; Total: 75%; ETA:   0:00:11 .  
+[13:56:34] GRAFT-CHKDSK   0 unindexed files scanned.                                        
+[13:56:34] GRAFT-CHKDSK  Phase duration (Orphan reconnection): 61.32 milliseconds.
+[13:56:34] GRAFT-CHKDSK Progress: 0 of 0 done; Stage: 99%; Total: 75%; ETA:   0:00:11 .. 
+[13:56:34] GRAFT-CHKDSK   0 unindexed files recovered to lost and found.                    
+[13:56:34] GRAFT-CHKDSK  Phase duration (Orphan recovery to lost and found): 0.14 milliseconds.
+[13:56:34] GRAFT-CHKDSK Progress: 33597 of 33597 done; Stage: 100%; Total: 75%; ETA:   0:00:11 ...
+[13:56:34] GRAFT-CHKDSK   33597 reparse records processed.                                      
+[13:56:34] GRAFT-CHKDSK  Phase duration (Reparse point and Object ID verification): 1.55 seconds.
+[13:56:34] GRAFT-CHKDSK Stage 3: Examining security descriptors ...
+[13:56:39] GRAFT-CHKDSK Security descriptor verification completed.
+[13:56:39] GRAFT-CHKDSK  Phase duration (Security descriptor verification): 190.04 milliseconds.
+[13:56:39] GRAFT-CHKDSK Progress: 4 of 4 done; Stage: 100%; Total: 96%; ETA:   0:00:10    
+[13:56:39] GRAFT-CHKDSK   36590 data files processed.                                           
+[13:56:39] GRAFT-CHKDSK  Phase duration (Data attribute verification): 0.11 milliseconds.
+[13:56:39] GRAFT-CHKDSK CHKDSK is verifying Usn Journal...
+[13:56:39] GRAFT-CHKDSK Progress: 0 of 5005 done; Stage:  0%; Total: 99%; ETA:   0:00:00 .  
+[13:56:39] GRAFT-CHKDSK Progress: 3041 of 5005 done; Stage: 60%; Total: 95%; ETA:   0:00:01 .. 
+[13:56:39] GRAFT-CHKDSK Progress: 5005 of 5005 done; Stage: 100%; Total: 96%; ETA:   0:00:01 ...
+[13:56:39] GRAFT-CHKDSK   41008696 USN bytes processed.                                                           
+[13:56:39] GRAFT-CHKDSK Usn Journal verification completed.
+[13:56:39] GRAFT-CHKDSK  Phase duration (USN journal verification): 474.57 milliseconds.
+[13:56:39] GRAFT-CHKDSK Windows has scanned the file system and found no problems.
+[13:56:39] GRAFT-CHKDSK No further action is required.
+[13:56:39] GRAFT-CHKDSK   63487999 KB total disk space.
+[13:56:39] GRAFT-CHKDSK   18199112 KB in 106438 files.
+[13:56:39] GRAFT-CHKDSK      93916 KB in 36591 indexes.
+[13:56:39] GRAFT-CHKDSK          0 KB in bad sectors.
+[13:56:39] GRAFT-CHKDSK     284967 KB in use by the system.
+[13:56:39] GRAFT-CHKDSK      65536 KB occupied by the log file.
+[13:56:39] GRAFT-CHKDSK   44910004 KB available on disk.
+[13:56:39] GRAFT-CHKDSK       4096 bytes in each allocation unit.
+[13:56:39] GRAFT-CHKDSK   15871999 total allocation units on disk.
+[13:56:39] GRAFT-CHKDSK   11227501 allocation units available on disk.
+[13:56:39] GRAFT-CHKDSK Total duration: 34.39 seconds (34391 ms).
+[13:56:39] GRAFT-CHKDSKEXIT 0
+[13:56:39] GRAFT-AUTOMOUNT off=0
+[13:56:39] GRAFT-DONE-BOOT
+[13:56:39] GRAFT-SHUTDOWN
+[13:56:44] phase boot ended after 162 s, exit 0
+::error::the copy's partitions differ from the source's
