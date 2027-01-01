@@ -1,0 +1,51 @@
+name: gui-probe
+on:
+  push:
+    branches: ["probe/w37-shot"]
+jobs:
+  window:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        shell: bash
+        run: |
+          PINNED=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$PINNED" --profile minimal
+          RUSTFLAGS="-C target-feature=+crt-static" RUSTUP_TOOLCHAIN="$PINNED" cargo build -p graft-cli -p graft-gui --locked --release
+      - name: screenshots
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          mkdir probe-shots | Out-Null
+          foreach ($exe in "graft", "graft-gui") {
+            $bytes = [System.IO.File]::ReadAllBytes("$pwd/target/release/$exe.exe")
+            $header = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $subsystem = [System.BitConverter]::ToUInt16($bytes, $header + 92)
+            "$exe subsystem $subsystem" | Out-File -Append probe-shots/facts.txt
+          }
+          $root = $env:SystemRoot
+          foreach ($name in "normal", "broken") {
+            if ($name -eq "broken") { $env:SystemRoot = "C:\graft-nowhere" }
+            $p = Start-Process "target/release/graft-gui.exe" -PassThru
+            Start-Sleep 20
+            $env:SystemRoot = $root
+            $p.Refresh()
+            "$name exited $($p.HasExited) title [$($p.MainWindowTitle)]" | Out-File -Append probe-shots/facts.txt
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("$pwd/probe-shots/$name.png")
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+          exit 0
+      - name: put the pictures on this throwaway branch
+        shell: bash
+        run: |
+          git add -f probe-shots
+          git -c user.name=probe -c user.email=probe@localhost commit -qm "probe: pictures"
+          git push -q origin HEAD:probe/w37-shot
