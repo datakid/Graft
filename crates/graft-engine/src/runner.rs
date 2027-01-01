@@ -416,6 +416,8 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
     completed: &mut dyn FnMut(SegmentRecord) -> Result<(), GraftError>,
 ) -> Result<(), GraftError> {
     let sector = plan.sector_size as u64;
+    let mut buffer = Vec::new();
+    let mut present = Vec::new();
     for target in &plan.partitions {
         if target.action != TargetAction::Copy {
             continue;
@@ -424,7 +426,7 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
             check_cancel(options.cancel)?;
             let source_offset = target.source_first_lba * sector + segment_offset;
             let destination_offset = target.first_lba * sector + segment_offset;
-            let mut buffer = vec![0u8; len as usize];
+            buffer.resize(len as usize, 0);
             writer
                 .retries
                 .run("source read", source_offset, len, || {
@@ -435,7 +437,7 @@ pub fn copy_partition<D: BlockDevice, S: BlockDevice>(
                 })?;
             let digest = graft_core::manifest::digest_bytes(&buffer);
             let unchanged = options.keep_identical && {
-                let mut present = vec![0u8; len as usize];
+                present.resize(len as usize, 0);
                 writer.read(destination, destination_offset, &mut present)?;
                 present == buffer
             };
@@ -475,6 +477,7 @@ fn verify_into<D: BlockDevice>(
     progress: &Progress,
 ) -> Result<(), GraftError> {
     let chunk_limit = 4 * 1024 * 1024u64;
+    let mut buffer = Vec::new();
     for record in records {
         check_cancel(cancel)?;
         let mut remaining = record.len;
@@ -482,7 +485,7 @@ fn verify_into<D: BlockDevice>(
         let mut accumulator = DigestAccumulator::new();
         while remaining > 0 {
             let take = remaining.min(chunk_limit);
-            let mut buffer = vec![0u8; take as usize];
+            buffer.resize(take as usize, 0);
             writer.read(destination, cursor, &mut buffer)?;
             accumulator.update(&buffer);
             cursor += take;
