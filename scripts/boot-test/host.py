@@ -244,6 +244,8 @@ def main():
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
         require("GRAFT-AUTOMOUNT off=0" in boot, "the booted copy has automatic mounting switched off")
         require(recovery_enabled(boot, "WINRE"), "the booted copy has its recovery environment off")
+        found = [line[line.index("GRAFT-"):].strip() for line in (migrate + boot).splitlines() if re.search(r"GRAFT-(SOURCELAYOUT|COPYLAYOUT|PARTITION|LAYOUT) ", line)]
+        say("::notice::" + "%0A".join(found))
         require("GRAFT-LAYOUT partitions=7 same=1" in boot, "the copy's partitions differ from the source's")
         require("GRAFT-DATA good=8 bad=0" in boot, "files on the data volume differ on the booted copy")
         require("GRAFT-VENDOR good=2 bad=0" in boot, "a manufacturer partition differs on the booted copy")
