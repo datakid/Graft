@@ -705,8 +705,16 @@ pub struct Transferred {
 }
 
 fn locked(path: &Path, refused: &str) -> Result<RunLock, Stop> {
-    match platform::acquire_run_lock(path) {
-        Ok(lock) => Ok(lock),
+    match platform::take_run_lock(path) {
+        Ok((lock, left)) => {
+            if let Some(holder) = left {
+                warn(&format!(
+                    "warning: process {} stopped without releasing the run lock, taking it over",
+                    holder.pid
+                ));
+            }
+            Ok(lock)
+        }
         Err(GraftError::Refused(reasons)) => {
             Err(Stop::refused(format!("{refused}: {}", reasons.join("; "))))
         }

@@ -829,17 +829,118 @@ fn u_cli_run_refuses_when_the_lock_is_held() {
 }
 
 #[cfg(unix)]
+const STALE_LOCK: &str = "pid 4194303\nboot_id some-other-boot\n";
+
+const TOOK_OVER: &str =
+    "warning: process 4194303 stopped without releasing the run lock, taking it over";
+
+fn left_by(pid: u32) -> (String, String) {
+    (
+        format!("pid {pid}\nboot_id some-other-boot\n"),
+        TOOK_OVER.replace("4194303", &pid.to_string()),
+    )
+}
+
+#[cfg(unix)]
 #[test]
-fn u_cli_run_refuses_a_stale_lock_without_reclaiming_it() {
+fn u_cli_run_goes_on_past_a_stale_lock() {
     let directory = lock_scratch("stale");
     let lock_path = directory.join("run.lock");
-    let stale = "pid 4194303\nboot_id some-other-boot\n";
-    std::fs::write(&lock_path, stale).unwrap();
-    let options = run_options(&directory);
+    let clean = execute(&run_options(&lock_scratch("stale-clean")));
+    std::fs::write(&lock_path, STALE_LOCK).unwrap();
+    assert_eq!(execute(&run_options(&directory)), clean);
+    assert_eq!(run_directories(&directory).len(), 1);
+    assert!(!lock_path.exists());
+    assert!(!directory.join("run.lock.takeover").exists());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[cfg(unix)]
+#[test]
+fn u_cli_run_leaves_a_stale_lock_alone_when_a_confirmation_fails() {
+    let directory = lock_scratch("stale-unconfirmed");
+    let lock_path = directory.join("run.lock");
+    std::fs::write(&lock_path, STALE_LOCK).unwrap();
+    let mut options = run_options(&directory);
+    options.confirm_destroy = Some("ERASE something-else".to_string());
     assert_eq!(execute(&options), EXIT_REFUSED);
-    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), stale);
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), STALE_LOCK);
     assert!(run_directories(&directory).is_empty());
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn u_cli_resume_goes_on_past_a_stale_lock() {
+    let mut clean = interrupted_at("stale-resume-clean", Phase::Copy, Boundary::Enter);
+    let expected = resume_on(&clean.journal_path, &demo_serial(), &mut clean.destination);
+    let mut state = interrupted_at("stale-resume", Phase::Copy, Boundary::Enter);
+    let lock_path = state.directory.join("run.lock");
+    let (left, warning) = left_by(4_194_301);
+    std::fs::write(&lock_path, left).unwrap();
+    let code = resume_on(&state.journal_path, &demo_serial(), &mut state.destination);
+    assert_eq!(code, expected);
+    assert_eq!(state.destination.stats().0, clean.destination.stats().0);
+    assert!(state.destination.stats().0 > 0);
+    assert!(!lock_path.exists());
+    assert!(graft_cli::warnings().iter().any(|line| line == &warning));
+    let _ = std::fs::remove_dir_all(&state.directory);
+    let _ = std::fs::remove_dir_all(&clean.directory);
+}
+
+#[test]
+fn u_cli_repair_boot_goes_on_past_a_stale_lock() {
+    let mut case = boot_failed_run("stale-repair");
+    let lock_path = case.directory.join("run.lock");
+    let (left, warning) = left_by(4_194_302);
+    std::fs::write(&lock_path, left).unwrap();
+    let mut writer = MockBootWriter::new();
+    assert_eq!(repair_to(&mut case, &demo_serial(), &mut writer), EXIT_PASS);
+    assert!(!lock_path.exists());
+    assert!(graft_cli::warnings().iter().any(|line| line == &warning));
+    let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+#[test]
+fn u_cli_repair_boot_refuses_a_live_lock() {
+    let mut case = boot_failed_run("live-repair");
+    let held = graft_cli::platform::acquire_run_lock(&case.directory.join("run.lock")).unwrap();
+    let mut writer = MockBootWriter::new();
+    assert_eq!(
+        repair_to(&mut case, &demo_serial(), &mut writer),
+        EXIT_REFUSED
+    );
+    assert_eq!(writer.windows_entry_count(), 0);
+    drop(held);
+    let _ = std::fs::remove_dir_all(&case.directory);
+}
+
+#[test]
+fn u_cli_resume_refuses_an_unreadable_lock_and_names_it() {
+    let state = interrupted_at("unreadable-lock", Phase::Copy, Boundary::Enter);
+    let lock_path = state.directory.join("run.lock");
+    std::fs::write(&lock_path, "").unwrap();
+    let options = parse(&args(&[
+        "resume",
+        "--journal",
+        &state.journal_path,
+        "--confirm-serial",
+        &demo_serial(),
+        "--confirm-destroy",
+        &erase_demo(),
+    ]))
+    .unwrap();
+    let (source, destination) = demo_facts();
+    let stop = match graft_cli::resume_preflight(&options, &source, &destination) {
+        Err(stop) => stop,
+        Ok(_) => panic!("resume was admitted"),
+    };
+    assert!(
+        stop.message.contains("run.lock is unreadable"),
+        "{}",
+        stop.message
+    );
+    assert!(lock_path.exists());
+    let _ = std::fs::remove_dir_all(&state.directory);
 }
 
 #[test]
@@ -1122,11 +1223,8 @@ fn u_cli_exit_run_stale_lock_is_not_reported_as_held() {
     .unwrap();
     assert!(!decide(&run_options(&directory)).has(graft_core::policy::Code::R19));
     let output = run_into(&directory);
-    assert_eq!(output.code, 2);
-    assert_eq!(
-        output.stderr,
-        "refused: run lock left by dead process 4194303; reclaim it explicitly\n"
-    );
+    assert!(output.stderr.contains(TOOK_OVER), "{}", output.stderr);
+    assert!(!directory.join("run.lock").exists());
     let _ = std::fs::remove_dir_all(&directory);
 }
 
