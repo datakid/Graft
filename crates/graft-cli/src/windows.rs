@@ -3,9 +3,9 @@ use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
     report_command, resume_arguments, resume_lock_path, resume_noting, run_lock_path,
-    source_report, transfer, verify_destination, version, while_awake, Machine, Named, Options,
-    RestoreOnDrop, Stop, Transferred, UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND, EXIT_ABORTED,
-    EXIT_PASS, EXIT_USAGE,
+    source_report, transfer, verify_destination, version, warn, warnings, while_awake, Machine,
+    Named, Options, RestoreOnDrop, Stop, Transferred, UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND,
+    EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -21,7 +21,8 @@ use graft_winf::{
     WinBootWriter, WinDisk, WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -169,7 +170,7 @@ fn turn_automount_back_on(options: &Options) -> Option<String> {
             "an earlier run left automatic mounting of new volumes off and it could not be turned back on: {error}. Run `{AUTOMOUNT_RESTORE_COMMAND}` from an administrator prompt."
         ),
     };
-    eprintln!("{line}");
+    warn(&line);
     Some(line)
 }
 
@@ -231,10 +232,10 @@ fn hold_still(source: &SourceFacts) -> Vec<VolumeLock> {
         .filter_map(|volume| match lock_for_reading(&volume.guid_path) {
             Ok(lock) => Some(lock),
             Err(error) => {
-                eprintln!(
+                warn(&format!(
                     "{} is in use and is copied as it stands: {error}",
                     volume.describe()
-                );
+                ));
                 None
             }
         })
@@ -339,7 +340,7 @@ where
                 .map_err(|error| GraftError::Io(error.to_string()))?;
             automount_off = Some(RestoreOnDrop::new(
                 move || automount.restore().map_err(|error| error.to_string()),
-                |message: &str| eprintln!("{message}"),
+                |message: &str| warn(message),
             ));
             Ok(())
         }),
@@ -356,11 +357,46 @@ where
     drop(boot);
     drop(writer);
     if let Err(error) = reader.release() {
-        eprintln!("the snapshot was not released: {error}");
+        warn(&format!("the snapshot was not released: {error}"));
     }
     drop(locks);
     drop(held);
     result
+}
+
+fn run_folders(root: &Path) -> BTreeSet<PathBuf> {
+    std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect()
+}
+
+fn log_warnings(log: &Path, said: usize) {
+    let lines: String = warnings()
+        .into_iter()
+        .skip(said)
+        .map(|line| line + "\n")
+        .collect();
+    if lines.is_empty() {
+        return;
+    }
+    let written = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(log)
+        .and_then(|mut file| {
+            file.write_all(lines.as_bytes())?;
+            file.sync_all()
+        });
+    if let Err(error) = written {
+        warn(&format!(
+            "the warnings were not added to {}: {error}",
+            log.display()
+        ));
+    }
 }
 
 pub struct MachineRun {
@@ -372,7 +408,7 @@ pub struct MachineRun {
 fn automount_warning(restored: Option<String>) -> Result<Option<String>, Stop> {
     let notice = automount_notice(auto_mount_enabled())?;
     if let Some(line) = &notice {
-        eprintln!("{line}");
+        warn(line);
     }
     Ok(restored
         .into_iter()
@@ -381,7 +417,7 @@ fn automount_warning(restored: Option<String>) -> Result<Option<String>, Stop> {
 }
 
 fn awake<T>(work: impl FnOnce() -> T) -> T {
-    while_awake(KeepAwake::request, |line| eprintln!("{line}"), work)
+    while_awake(KeepAwake::request, warn, work)
 }
 
 pub fn run_on_this_machine(
@@ -405,6 +441,7 @@ fn run_awake(
     let Some(evidence) = &options.evidence else {
         return Err(Stop::refused("refused: --evidence <dir> is required"));
     };
+    let said = warnings().len();
     let done = with_devices(
         &source,
         &destination,
@@ -426,6 +463,7 @@ fn run_awake(
             )
         },
     )?;
+    log_warnings(&done.store.path("log.txt"), said);
     Ok(MachineRun {
         done,
         source,
@@ -463,7 +501,9 @@ fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) ->
         || {
             let notice = automount_warning(restored)?;
             let evidence = run_root.parent().unwrap_or(&run_root);
-            with_devices(&source, &destination, evidence, |reader, writer, boot| {
+            let earlier = run_folders(evidence);
+            let said = warnings().len();
+            let ended = with_devices(&source, &destination, evidence, |reader, writer, boot| {
                 let mut machine = Machine {
                     source_facts: source.clone(),
                     destination_facts: destination.clone(),
@@ -478,7 +518,11 @@ fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) ->
                     Some(boot),
                     notice.as_deref(),
                 ))
-            })
+            });
+            if let Some(folder) = run_folders(evidence).difference(&earlier).max() {
+                log_warnings(&folder.join("log.txt"), said);
+            }
+            ended
         },
     )
 }
