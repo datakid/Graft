@@ -159,9 +159,9 @@ jobs:
       - name: clippy graft-winf
         shell: bash
         run: bash scripts/ci-run.sh "clippy windows graft-winf" cargo clippy -p graft-winf --no-deps --all-targets --locked -- -D warnings
-      - name: clippy graft-cli
+      - name: clippy with the live tests
         shell: bash
-        run: bash scripts/ci-run.sh "clippy windows graft-cli" cargo clippy -p graft-cli --no-deps --all-targets --locked --features live-vhd -- -D warnings
+        run: bash scripts/ci-run.sh "clippy windows live-vhd" cargo clippy -p graft-winf -p graft-cli --no-deps --all-targets --locked --features graft-winf/live-vhd,graft-cli/live-vhd -- -D warnings
 
   gui:
     name: gui (windows-2022)
