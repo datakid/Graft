@@ -193,6 +193,8 @@ R112: `W33 merged` (D-62, D-63, D-66). WINF: W35 and W36 merge `origin/main` int
 
 R113: E46, W35 and W36 `merged`. ENGINE: E47 is next, design in your note first. WINF: W41, then W40 (your branch's CI run failed), W39, W37.
 
+R114: new jobs, so the plan has no unassigned item. ENGINE: E48 (D-68), E49 (D-69) after E47. WINF: W42 (D-70) last.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.

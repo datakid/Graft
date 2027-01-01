@@ -147,6 +147,10 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-64 | `AGENT-TASKS.md` (owner, 2026-12-31): B2 is met by exit 3 when a copied partition was not re-read. A second set of digests after the boot step is not taken. I2 (copy used space only) changes a promise in SPEC and waits for the owner. B11, the README and website part of I9, I5 and I8 are LEAD's. |
 | D-65 | A VSS writer timeout or out-of-resources failure is retried like the retryable code: Microsoft gives the same repeat advice for all three. The pause stays short, inside the snapshot deadline. |
 | D-66 | `graft verify` does not fail on a hidden partition that differs. Windows opens one on the new disk while the boot files are installed and writes filesystem bookkeeping to it (NTFS mount events on the 2022 and 2025 runners). The run compares it with the source before that. `verify` names it, counts it as not checked and ends partly checked, exit 3. |
+| D-67 | AGENT-TASKS I5 is already met by D-39: `graft-winf` numbers partitions by disk position, so a table whose entries or Windows numbers are out of order is accepted. No change to `validate_source`, which refuses facts that contradict themselves. |
+| D-68 | I6: a read or write that fails with `DeviceError::Io` is tried again at the same offset and length, three attempts in all, 500 ms apart, each retry recorded. Flush is never retried: Windows may already have dropped what it failed to write, and a second flush would succeed falsely. A removed disk is not retried. After the last attempt the run fails as it does today. |
+| D-69 | I3: measure first. A change is kept only if it shortens a recorded measurement. The manifest may be synced in batches, since resume reads every segment again. The 512 MiB memory test stays. |
+| D-70 | I7: both disk handles are opened with `FILE_FLAG_NO_BUFFERING` through a buffer aligned to 4096 bytes, so that read-back comes from the disk and the flag is written down. |
 
 ## 5. Ownership
 
