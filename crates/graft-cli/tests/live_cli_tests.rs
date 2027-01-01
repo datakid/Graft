@@ -355,6 +355,32 @@ impl Machines {
         )
     }
 
+    fn repair(&self, journal: &Path) -> (i32, String) {
+        let journal = journal.display().to_string();
+        let source = self.source.index.to_string();
+        let destination = self.destination.index.to_string();
+        let serial = self.serial();
+        let erase = format!("ERASE {serial}");
+        self.graft(
+            &self.evidence,
+            &[
+                "repair-boot",
+                "--journal",
+                &journal,
+                "--source",
+                &source,
+                "--destination",
+                &destination,
+                "--confirm-serial",
+                &serial,
+                "--confirm-destroy",
+                &erase,
+                "--accept-warnings",
+                &serial,
+            ],
+        )
+    }
+
     fn run_directories(&self) -> Vec<PathBuf> {
         std::fs::read_dir(&self.evidence)
             .expect("evidence directory")
@@ -560,4 +586,36 @@ fn w_cli_04_probe_says_which_disks_can_be_a_destination() {
     assert!(others.contains(&machines.serial()), "{text}");
     assert!(verdict_of(others, system.index).contains("R04 "), "{text}");
     assert_eq!(verdict_of(others, machines.source.index), "", "{text}");
+}
+
+#[test]
+fn w_cli_05_a_run_left_at_the_boot_step_is_repaired_to_pass() {
+    let _serial = serialised();
+    let machines = Machines::create();
+    let neutral = machines.evidence.clone();
+    let evidence = machines.evidence.display().to_string();
+
+    let (code, text) = machines.run(&neutral, &evidence, true);
+    assert_eq!(code, EXIT_PASS, "{text}");
+    let runs = machines.run_directories();
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let journal = runs[0].join("journal.tsv");
+    let recorded = std::fs::read_to_string(&journal).expect("journal.tsv");
+    let verified = recorded
+        .find("\tVerify\texit\t")
+        .expect("a finished verify");
+    let end = verified + recorded[verified..].find('\n').expect("a whole line") + 1;
+    std::fs::write(&journal, &recorded[..end]).expect("cut the journal");
+
+    for mount_point in machines.destination.mount_points() {
+        mountvol(&[&mount_point, "/D"]);
+    }
+    let (code, text) = machines.repair(&journal);
+    assert_eq!(code, EXIT_PASS, "{text}");
+    assert!(text.contains("running the boot step alone"), "{text}");
+    assert_eq!(machines.run_directories().len(), 2);
+    assert!(
+        payload_on_destination(&machines.destination, &runs[0]) == payload(),
+        "the copied payload differs"
+    );
 }

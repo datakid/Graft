@@ -1,9 +1,10 @@
 use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
-    report_command, resume_arguments, resume_lock_path, resume_noting, source_report, transfer,
-    verify_destination, version, while_awake, Machine, Named, Options, RestoreOnDrop, Stop,
-    Transferred, UnlockedForBoot, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
+    repair_noting, repair_preflight, report_command, resume_arguments, resume_lock_path,
+    resume_noting, source_report, transfer, verify_destination, version, while_awake, Machine,
+    Named, Options, RestoreOnDrop, ResumeChecked, Stop, Transferred, UnlockedForBoot, EXIT_ABORTED,
+    EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
@@ -36,6 +37,8 @@ usage:
                --confirm-destroy \"ERASE <serial>\" --evidence <dir>
                [--accept-warnings <serial>] [--source <n>] [--seed <text>]
   graft resume --journal <file> --destination <n> --confirm-serial <serial>
+               --confirm-destroy \"ERASE <serial>\" [--accept-warnings <serial>] [--source <n>]
+  graft repair-boot --journal <file> --destination <n> --confirm-serial <serial>
                --confirm-destroy \"ERASE <serial>\" [--accept-warnings <serial>] [--source <n>]
   graft verify --evidence <run dir> [--destination <n>]
   graft report --evidence <run dir>
@@ -242,6 +245,25 @@ fn lock_volumes(destination: &DiskFacts) -> Result<Vec<VolumeLock>, Stop> {
         .collect()
 }
 
+fn refuse_in_use(destination: &DiskFacts) -> Result<(), Stop> {
+    if destination.has_mounted_volume() || destination.system_flag || destination.boot_flag {
+        return Err(Stop::refused(
+            "refused: the destination is in use, no device was written",
+        ));
+    }
+    Ok(())
+}
+
+type AutomountOff = RestoreOnDrop<Box<dyn FnOnce() -> Result<(), String>>, fn(&str)>;
+
+fn disable_automount() -> Result<AutomountOff, GraftError> {
+    let automount = AutoMountGuard::disable().map_err(|error| GraftError::Io(error.to_string()))?;
+    Ok(RestoreOnDrop::new(
+        Box::new(move || automount.restore().map_err(|error| error.to_string())),
+        |message| eprintln!("{message}"),
+    ))
+}
+
 fn with_devices<T, F>(source: &SourceFacts, destination: &DiskFacts, work: F) -> Result<T, Stop>
 where
     F: FnOnce(
@@ -250,11 +272,7 @@ where
         &mut dyn BootWriter,
     ) -> Result<T, Stop>,
 {
-    if destination.has_mounted_volume() || destination.system_flag || destination.boot_flag {
-        return Err(Stop::refused(
-            "refused: the destination is in use, no device was written",
-        ));
-    }
+    refuse_in_use(destination)?;
     let _privilege = enable_manage_volume().map_err(aborted)?;
     let mut automount_off = None;
     let volumes = mounted_copies(source);
@@ -277,12 +295,7 @@ where
         &extents,
         SNAPSHOT_TIMEOUT,
         Box::new(|| {
-            let automount =
-                AutoMountGuard::disable().map_err(|error| GraftError::Io(error.to_string()))?;
-            automount_off = Some(RestoreOnDrop::new(
-                move || automount.restore().map_err(|error| error.to_string()),
-                |message: &str| eprintln!("{message}"),
-            ));
+            automount_off = Some(disable_automount()?);
             Ok(())
         }),
     )
@@ -407,6 +420,46 @@ fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) ->
     )
 }
 
+pub fn repair_on_this_machine(options: &Options, cancel: &CancelToken) -> Result<i32, Stop> {
+    awake(|| repair_awake(options, cancel))
+}
+
+fn repair_awake(options: &Options, cancel: &CancelToken) -> Result<i32, Stop> {
+    let (journal, _, _) = resume_arguments(options)?;
+    let (source, destination) = machine_facts(options)?;
+    let journal = Path::new(journal);
+    let run_root = resume_lock_path(journal);
+    evidence_allowed(
+        journal,
+        run_root.parent().unwrap_or(&run_root),
+        &disks()?,
+        source.disk.index,
+        destination.index,
+    )?;
+    if let ResumeChecked::Complete = repair_preflight(options, &source, &destination)? {
+        return Ok(completed_resume(options).unwrap_or(EXIT_ABORTED));
+    }
+    let notice = automount_warning()?;
+    refuse_in_use(&destination)?;
+    let _privilege = enable_manage_volume().map_err(aborted)?;
+    let _automount_off = disable_automount().map_err(engine_stop)?;
+    let mut locks = Some(lock_volumes(&destination)?);
+    let mut reader = open_reading(destination.index, &destination.serial)?;
+    let mut boot = UnlockedForBoot::new(
+        &mut locks,
+        WinBootWriter::for_destination(destination.index, SourceStore::System),
+    );
+    Ok(repair_noting(
+        options,
+        &source,
+        &destination,
+        &mut reader,
+        cancel,
+        &mut boot,
+        notice.as_deref(),
+    ))
+}
+
 fn with_progress<T>(work: impl FnOnce(&CancelToken, &Progress) -> T) -> Result<T, Stop> {
     let cancel = cancel_on_interrupt().map_err(aborted)?;
     let progress = Progress::default();
@@ -457,6 +510,13 @@ fn resume(options: &Options) -> Result<i32, Stop> {
         return Ok(code);
     }
     with_progress(|cancel, progress| resume_on_this_machine(options, cancel, progress))?
+}
+
+fn repair(options: &Options) -> Result<i32, Stop> {
+    if let Some(code) = completed_resume(options) {
+        return Ok(code);
+    }
+    with_progress(|cancel, _| repair_on_this_machine(options, cancel))?
 }
 
 fn probe(options: &Options) -> Result<i32, Stop> {
@@ -515,6 +575,7 @@ pub fn execute(options: &Options) -> i32 {
             .map(|(source, destination)| plan_command(options, &source, &destination)),
         "run" => run(options),
         "resume" => resume(options),
+        "repair-boot" => repair(options),
         "verify" => verify(options),
         "report" => Ok(report_command(options)),
         "version" => {
