@@ -125,7 +125,8 @@ graft selfcheck
 ```
 
 Exit codes: `0` PASS, `1` FAIL, `2` REFUSED, `3` ABORTED or INCOMPLETE, `4` usage error.
-There is no exit code that means "probably fine".
+There is no exit code that means "probably fine". `graft verify` does not re-read the partitions that
+change when the copy is set up to boot, so after a good run it says `partly checked` and ends with `3`.
 
 `--evidence` is required for `run`, and the folder must not be on the destination. A preflight warning
 stops the run until `--accept-warnings <destination serial>` is given.

@@ -231,7 +231,12 @@ def main():
         require("GRAFT-USEDDISK partitions=1 letters=0" in migrate, "the destination did not start out as a used disk")
         require("GRAFT-BITLOCKER volume=NTFS disk=-FVE-FS- refused=1" in migrate, "an unlocked BitLocker volume was not refused")
         require(recovery_enabled(migrate, "SOURCEWINRE"), "the source has no recovery environment to copy")
-        passed = "GRAFT-MIGRATED run=0 verify=0" in migrate
+        require("GRAFT-MIGRATED run=2 " not in migrate, "Graft refused to run, so there is no copy to boot")
+        passed = (
+            "GRAFT-MIGRATED run=0 verify=3" in migrate
+            and "verify: partly checked" in migrate
+            and "verify FAILED" not in migrate
+        )
 
         boot = phase(work, out, "boot", nvme(work, "dst", "GRAFTDST", boot=1), 40)
         require("GRAFT-DONE-BOOT" in boot, "the copy did not boot to a working Windows")
@@ -239,6 +244,10 @@ def main():
         require("GRAFT-PAYLOAD good=24 bad=0" in boot, "files differ on the booted copy")
         require("GRAFT-AUTOMOUNT off=0" in boot, "the booted copy has automatic mounting switched off")
         require(recovery_enabled(boot, "WINRE"), "the booted copy has its recovery environment off")
+        require("GRAFT-LAYOUT partitions=7 same=1" in boot, "the copy's partitions differ from the source's")
+        require("GRAFT-DATA good=8 bad=0" in boot, "files on the data volume differ on the booted copy")
+        require("GRAFT-VENDOR good=2 bad=0" in boot, "a manufacturer partition differs on the booted copy")
+        require("GRAFT-DATALETTER R" in boot, "the data volume changed its drive letter on the booted copy")
         say("::notice::the copy booted alone and its files match")
         require(passed, "the copy booted, the migration did not report PASS")
     finally:

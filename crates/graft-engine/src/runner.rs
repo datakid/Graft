@@ -169,6 +169,13 @@ impl<'a> Stage<'a> {
         }
     }
 
+    fn fail(self, detail: impl Into<String>) {
+        if let Some(phase) = self.phase {
+            self.journal.append(phase, Event::Failure, detail);
+            let _ = self.control.persist(self.journal);
+        }
+    }
+
     fn close(mut self, detail: impl Into<String>) -> Result<(), GraftError> {
         if let Some(phase) = self.phase.take() {
             self.journal.append(phase, Event::Exit, detail);
@@ -894,44 +901,63 @@ fn execute<D: BlockDevice, S: BlockDevice>(
             stage.close("serial and destroy confirmed")?;
         }
 
-        {
-            let stage = Stage::new(&mut journal, &control, Phase::Snapshot, "")?;
-            match source.prepare() {
-                Ok(()) => stage.close("source ready")?,
-                Err(GraftError::Refused(reasons)) => {
-                    stage.close(format!("source not ready: {}", reasons.join("; ")))?;
-                    let error = GraftError::Refused(reasons);
-                    record_refusal(&journal, &outcome, evidence, &error)?;
-                    return Ok(RunReport {
-                        verdict: Verdict::Refused,
-                        outcome: outcome.clone(),
-                        plan: plan.clone(),
-                        evidence_root: evidence.map(|store| store.root().display().to_string()),
-                        journal: journal.clone(),
-                        stopped: Some(error.to_string()),
-                    });
-                }
-                Err(error) => {
-                    stage.close(format!("source not ready: {error}"))?;
-                    if let Some(store) = evidence {
-                        store.write_failed_verdict(
-                            Verdict::Aborted,
-                            &outcome,
-                            &error.to_string(),
-                        )?;
+        let verdict = 'phases: {
+            let fresh = matches!(work, Work::Fresh(_));
+            if fresh && check_cancel(cancel).is_err() {
+                journal.append(
+                    Phase::Snapshot,
+                    Event::Failure,
+                    "cancelled before the snapshot",
+                );
+                break 'phases Verdict::Aborted;
+            }
+
+            {
+                let stage = Stage::new(&mut journal, &control, Phase::Snapshot, "")?;
+                match source.prepare() {
+                    Ok(()) => stage.close("source ready")?,
+                    Err(GraftError::Refused(reasons)) => {
+                        stage.close(format!("source not ready: {}", reasons.join("; ")))?;
+                        let error = GraftError::Refused(reasons);
+                        record_refusal(&journal, &outcome, evidence, &error)?;
+                        return Ok(RunReport {
+                            verdict: Verdict::Refused,
+                            outcome: outcome.clone(),
+                            plan: plan.clone(),
+                            evidence_root: evidence.map(|store| store.root().display().to_string()),
+                            journal: journal.clone(),
+                            stopped: Some(error.to_string()),
+                        });
                     }
-                    return Err(error);
+                    Err(error) => {
+                        stage.close(format!("source not ready: {error}"))?;
+                        if let Some(store) = evidence {
+                            store.write_failed_verdict(
+                                Verdict::Aborted,
+                                &outcome,
+                                &error.to_string(),
+                            )?;
+                        }
+                        return Err(error);
+                    }
                 }
             }
-        }
 
-        {
-            let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
-            stage.destroyed(&config.typed_serial)?;
-            stage.close("destination marked destroyed")?;
-        }
+            if fresh && check_cancel(cancel).is_err() {
+                journal.append(
+                    Phase::LockDestination,
+                    Event::Failure,
+                    "cancelled before the destination was touched",
+                );
+                break 'phases Verdict::Aborted;
+            }
 
-        let verdict = 'phases: {
+            {
+                let mut stage = Stage::new(&mut journal, &control, Phase::LockDestination, "")?;
+                stage.destroyed(&config.typed_serial)?;
+                stage.close("destination marked destroyed")?;
+            }
+
             if check_cancel(cancel).is_err() {
                 journal.append(
                     Phase::PartitionTable,
@@ -952,7 +978,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                                 stage.close(format!("{} bytes written", writer.bytes_written()))?;
                             }
                             Err(error) => {
-                                stage.close(format!("table write failed: {error}"))?;
+                                stage.fail(format!("table write failed: {error}"));
                                 return Err(error);
                             }
                         }
@@ -960,7 +986,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     Work::Resumed(_) => match compare_destination(destination, plan) {
                         Ok(()) => stage.close("destination table matches the plan")?,
                         Err(error) => {
-                            stage.close(format!("resume refused: {error}"))?;
+                            stage.fail(format!("resume refused: {error}"));
                             record_refusal(&journal, &outcome, evidence, &error)?;
                             return Err(error);
                         }
@@ -1008,7 +1034,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                         break 'phases Verdict::Aborted;
                     }
                     Err(error) => {
-                        stage.close(format!("copy failed: {error}"))?;
+                        stage.fail(format!("copy failed: {error}"));
                         return Err(error);
                     }
                 }
@@ -1063,7 +1089,7 @@ fn execute<D: BlockDevice, S: BlockDevice>(
                     }
                     Err(error) if is_cancel(&error) => true,
                     Err(error) => {
-                        stage.close(format!("verification failed: {error}"))?;
+                        stage.fail(format!("verification failed: {error}"));
                         return Err(error);
                     }
                 };

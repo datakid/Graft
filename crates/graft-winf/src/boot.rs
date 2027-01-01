@@ -7,6 +7,7 @@ use crate::disk::{read_gpt_ids, update_disk_properties};
 use crate::enumerate::{device_name, system_directory, volume_layouts, volumes_of_letter};
 use crate::error::WinError;
 use crate::mount::{mount, waited_for_root, DriveRoot};
+use crate::mounted_devices::{partition_moves, rename_mounted_devices};
 use crate::parse::gpt_partition_id_at;
 use crate::random::os_random;
 use crate::source_bcd::SourceStore;
@@ -60,6 +61,7 @@ pub struct WinBootWriter {
     destination: Destination,
     source: SourceStore,
     source_before: Option<Vec<u8>>,
+    letters_from: Option<u32>,
 }
 
 struct ToolOutput {
@@ -138,6 +140,7 @@ impl WinBootWriter {
             },
             source,
             source_before: None,
+            letters_from: None,
         })
     }
 
@@ -149,7 +152,13 @@ impl WinBootWriter {
             },
             source,
             source_before: None,
+            letters_from: None,
         }
+    }
+
+    pub fn keeping_letters_of(mut self, source_disk: u32) -> WinBootWriter {
+        self.letters_from = Some(source_disk);
+        self
     }
 
     fn roots(&self) -> Result<(&str, &str), String> {
@@ -192,6 +201,16 @@ impl WinBootWriter {
     fn esp_file(&self, relative: &str) -> Result<PathBuf, String> {
         let (esp_root, _) = self.roots()?;
         Ok(PathBuf::from(format!("{esp_root}{relative}")))
+    }
+
+    fn element_guids(&self, entry: &BcdEntry, element: &str) -> Result<(Guid, Guid), BootError> {
+        let value = entry.value(element).unwrap_or_default();
+        let letter = device_drive_letter(value).ok_or_else(|| {
+            BootError::StoreUnreadable(format!(
+                "{element} element {value:?} is not partition=<drive letter>:"
+            ))
+        })?;
+        self.device_guids(letter)
     }
 
     fn device_guids(&self, letter: char) -> Result<(Guid, Guid), BootError> {
@@ -329,6 +348,26 @@ impl WinBootWriter {
         overwrite(&path, moved.as_bytes()).map_err(failed)
     }
 
+    fn keep_drive_letters(&self, plan: &LayoutPlan) -> Result<(), BootError> {
+        let (
+            Destination::Disk {
+                mounted: Some(mounted),
+                ..
+            },
+            Some(source_disk),
+        ) = (&self.destination, self.letters_from)
+        else {
+            return Ok(());
+        };
+        let failed = |message: String| BootError::Install(format!("drive letters: {message}"));
+        let (_, layout) = read_gpt_ids(source_disk).map_err(|error| failed(error.to_string()))?;
+        let moves =
+            partition_moves(plan, |offset| gpt_partition_id_at(&layout, offset)).map_err(failed)?;
+        rename_mounted_devices(mounted.windows.root(), &moves)
+            .map_err(|error| failed(error.to_string()))?;
+        Ok(())
+    }
+
     fn repair_fallback_loader(&self) -> Result<(), BootError> {
         let manager_path = self.esp_file(BOOT_MANAGER).map_err(BootError::Install)?;
         let fallback_path = self.esp_file(FALLBACK_LOADER).map_err(BootError::Install)?;
@@ -426,21 +465,21 @@ impl WinBootWriter {
                 windows_entry_count: loaders.len(),
                 device_disk_guid: Guid::ZERO,
                 device_partition_guid: Guid::ZERO,
+                osdevice_disk_guid: Guid::ZERO,
+                osdevice_partition_guid: Guid::ZERO,
                 loader_present,
                 source_bcd_digest_unchanged,
             });
         }
-        let device = loaders[0].value("device").unwrap_or_default();
-        let letter = device_drive_letter(device).ok_or_else(|| {
-            BootError::StoreUnreadable(format!(
-                "device element {device:?} is not partition=<drive letter>:"
-            ))
-        })?;
-        let (device_disk_guid, device_partition_guid) = self.device_guids(letter)?;
+        let (device_disk_guid, device_partition_guid) = self.element_guids(loaders[0], "device")?;
+        let (osdevice_disk_guid, osdevice_partition_guid) =
+            self.element_guids(loaders[0], "osdevice")?;
         Ok(BootReadBack {
             windows_entry_count: 1,
             device_disk_guid,
             device_partition_guid,
+            osdevice_disk_guid,
+            osdevice_partition_guid,
             loader_present,
             source_bcd_digest_unchanged,
         })
@@ -454,7 +493,8 @@ impl BootWriter for WinBootWriter {
             .mount_destination(plan)
             .and_then(|()| self.discard_copied_store())
             .and_then(|()| self.run_bcdboot())
-            .and_then(|()| self.register_recovery(plan));
+            .and_then(|()| self.register_recovery(plan))
+            .and_then(|()| self.keep_drive_letters(plan));
         match outcome {
             Ok(()) => self.source_before = Some(before),
             Err(_) => self.unmount(),
