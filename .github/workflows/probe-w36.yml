@@ -1,0 +1,30 @@
+name: probe-w36
+on:
+  push:
+    branches: [probe/w36-log]
+permissions:
+  contents: write
+jobs:
+  log:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: toolchain
+        shell: bash
+        run: |
+          TOOLCHAIN=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$TOOLCHAIN" --profile minimal
+          echo "RUSTUP_TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: vhd
+        shell: pwsh
+        run: ./scripts/winf-live-setup.ps1
+      - name: run
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          cargo test -p graft-cli --locked --features live-vhd --test live_cli_tests -- --test-threads=1 --nocapture > probe-log.txt 2>&1 || true
+          git config user.name probe
+          git config user.email probe@localhost
+          git add -f probe-log.txt
+          git commit -qm "probe: log"
+          git push -q origin HEAD:probe/w36-log
