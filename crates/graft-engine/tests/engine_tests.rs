@@ -4682,6 +4682,8 @@ fn u_boot_plan_without_windows_partition_is_failed() {
             windows_entry_count: 1,
             device_disk_guid: plan.disk_guid,
             device_partition_guid: plan.disk_guid,
+            osdevice_disk_guid: plan.disk_guid,
+            osdevice_partition_guid: plan.disk_guid,
             loader_present: true,
             source_bcd_digest_unchanged: true,
         }),
