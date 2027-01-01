@@ -557,3 +557,27 @@ NOTE: lead: `repair-boot` makes no retried device read or write today, its table
 REQUEST: lead: STATUS, LIMITS and the website on the warning.
 DONE: E51
 READY: engine/e51-retry-warning bf9f783
+
+## E49: D-69, the copy and verify loop, measured
+
+`m_perf_02_the_copy_and_verify_loop_is_measured` (release, Linux, so the CI memory job prints it) runs 676 MiB in 169 segments between two file-backed devices on a 2 core cloud VM. Reads come from the page cache and `fsync` is nearly free there, so these are not disk speeds.
+
+| | MB/s or ms |
+|---|---|
+| source read | about 7000 MB/s |
+| BLAKE3 | about 6000 MB/s |
+| write | about 4500 MB/s |
+| manifest sync | 0.07 to 0.10 ms a segment |
+
+Median of 12 runs, before and after reusing the segment buffers:
+
+| | before | after |
+|---|---|---|
+| copy phase, with the device flush | 658 ms | 631 ms |
+| verify phase | 240 ms (234 to 250) | 210 ms (204 to 219) |
+| whole run | 911 ms | 847 ms |
+
+Kept: the buffer reuse. Not done: batched manifest sync, 169 syncs cost about 17 ms here. A USB stick holding the evidence may be far slower, which only a real machine can show.
+Not done: a reader and writer pipeline. Disks are much slower than the hash, so the gain is in overlapping the source read with the destination write, and neither Windows device can move to another thread (`graft-winf` `Handle` is a raw pointer, the snapshot provider is COM). By arithmetic, not measurement, two equally fast disks would copy nearly twice as fast.
+REQUEST: lead: decide whether the pipeline is worth a WINF job to make the devices `Send`, best after one real run shows `copy_millis`.
+DONE: E49
