@@ -11,6 +11,8 @@ pub const VSS_WS_STABLE: i32 = 1;
 pub const VSS_WS_FAILED_AT_IDENTIFY: i32 = 6;
 pub const VSS_WS_FAILED_AT_BACKUPSHUTDOWN: i32 = 15;
 pub const VSS_WS_COUNT: i32 = 16;
+pub const VSS_E_WRITERERROR_OUTOFRESOURCES: Hresult = 0x8004_23F1u32 as i32;
+pub const VSS_E_WRITERERROR_TIMEOUT: Hresult = 0x8004_23F2u32 as i32;
 pub const VSS_E_WRITERERROR_RETRYABLE: Hresult = 0x8004_23F3u32 as i32;
 pub const WRITER_ATTEMPTS: u32 = 3;
 pub const VSS_S_ASYNC_PENDING: Hresult = 0x0004_2309;
@@ -216,7 +218,14 @@ pub fn writer_verdict(state: i32) -> WriterVerdict {
 }
 
 pub fn retries_writer(failure: Option<Hresult>, attempt: u32) -> bool {
-    failure == Some(VSS_E_WRITERERROR_RETRYABLE) && attempt < WRITER_ATTEMPTS
+    matches!(
+        failure,
+        Some(
+            VSS_E_WRITERERROR_OUTOFRESOURCES
+                | VSS_E_WRITERERROR_TIMEOUT
+                | VSS_E_WRITERERROR_RETRYABLE
+        )
+    ) && attempt < WRITER_ATTEMPTS
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
