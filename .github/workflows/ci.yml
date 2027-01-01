@@ -216,6 +216,9 @@ jobs:
       - name: T-SEC-01 and T-REL-03
         shell: pwsh
         run: ./scripts/check-release.ps1
+      - name: signing works, with a throwaway certificate
+        shell: pwsh
+        run: ./scripts/check-signing.ps1
 
   audit:
     name: audit (style, parity, gates)

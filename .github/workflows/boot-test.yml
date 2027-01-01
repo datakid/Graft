@@ -71,3 +71,31 @@ jobs:
           name: boot-test-results
           path: ${{ runner.temp }}/out
           if-no-files-found: warn
+
+  sign:
+    needs: [build, boot]
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: graft-windows
+          path: signed
+      - name: sign what passed, when a certificate is stored
+        id: sign
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if (-not $env:SIGNING_PFX) { "::notice::no signing certificate is stored, the programs are not signed"; exit 0 }
+          ./scripts/sign-release.ps1 -Files signed/graft.exe, signed/graft-gui.exe
+          "signed=true" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: graft-windows-signed
+          path: signed
