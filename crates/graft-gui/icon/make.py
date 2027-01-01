@@ -2,10 +2,12 @@ import pathlib
 import struct
 import subprocess
 import tempfile
+import tomllib
 import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
-LOGO = HERE.parents[2] / "logo"
+ROOT = HERE.parents[2]
+LOGO = ROOT / "logo"
 SIZES = (16, 24, 32, 48, 256)
 
 
@@ -73,7 +75,39 @@ def image(size, work):
     return header + bgra + mask
 
 
+def version_of(manifest, table):
+    data = tomllib.loads(manifest.read_text())
+    for key in table:
+        data = data[key]
+    return data["version"]
+
+
+def version_resource(program, version):
+    numbers = ",".join(version.split("-")[0].split(".") + ["0"])
+    strings = {
+        "ProductName": "Graft",
+        "FileDescription": "Graft",
+        "FileVersion": version,
+        "ProductVersion": version,
+        "OriginalFilename": program,
+    }
+    values = "".join(f'      VALUE "{key}", "{value}"\n' for key, value in strings.items())
+    return (
+        f"1 VERSIONINFO\nFILEVERSION {numbers}\nPRODUCTVERSION {numbers}\n"
+        "FILEOS 0x40004\nFILETYPE 0x1\nBEGIN\n"
+        '  BLOCK "StringFileInfo"\n  BEGIN\n    BLOCK "040904B0"\n    BEGIN\n'
+        f"{values}"
+        "    END\n  END\n"
+        '  BLOCK "VarFileInfo"\n  BEGIN\n    VALUE "Translation", 0x409, 1200\n  END\n'
+        "END\n"
+    )
+
+
 def main():
+    programs = (
+        ("graft.res", "graft.exe", version_of(ROOT / "Cargo.toml", ("workspace", "package"))),
+        ("graft-gui.res", "graft-gui.exe", version_of(HERE.parent / "Cargo.toml", ("package",))),
+    )
     with tempfile.TemporaryDirectory() as directory:
         work = pathlib.Path(directory)
         images = [image(size, work) for size in SIZES]
@@ -85,8 +119,9 @@ def main():
         ico = struct.pack("<HHH", 0, 1, len(images)) + entries + b"".join(images)
         (HERE / "graft.ico").write_bytes(ico)
         (work / "graft.ico").write_bytes(ico)
-        (work / "graft.rc").write_text('1 ICON "graft.ico"\n')
-        subprocess.run(["llvm-rc", "/FO", str(HERE / "graft.res"), "graft.rc"], check=True, cwd=work)
+        for resource, program, version in programs:
+            (work / "graft.rc").write_text('1 ICON "graft.ico"\n' + version_resource(program, version))
+            subprocess.run(["llvm-rc", "/FO", str(HERE / resource), "graft.rc"], check=True, cwd=work)
 
 
 main()

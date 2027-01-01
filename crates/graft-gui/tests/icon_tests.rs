@@ -1,7 +1,10 @@
 use graft_gui::icon::{viewport, window_icon};
 
 const ICO: &[u8] = include_bytes!("../icon/graft.ico");
-const RES: &[u8] = include_bytes!("../icon/graft.res");
+const RESOURCES: [&[u8]; 2] = [
+    include_bytes!("../icon/graft.res"),
+    include_bytes!("../icon/graft-gui.res"),
+];
 
 fn word(bytes: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
@@ -35,10 +38,12 @@ fn w40_the_icon_has_the_five_sizes() {
 #[test]
 fn w40_the_linked_resource_holds_every_image_of_the_icon_file() {
     for (side, image) in images() {
-        assert!(
-            RES.windows(image.len()).any(|window| window == image),
-            "{side} px image is not in graft.res"
-        );
+        for resource in RESOURCES {
+            assert!(
+                resource.windows(image.len()).any(|window| window == image),
+                "{side} px image is not in a linked resource"
+            );
+        }
     }
 }
 
