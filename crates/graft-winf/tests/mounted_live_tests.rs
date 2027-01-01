@@ -18,7 +18,11 @@ fn reg(arguments: &[&str]) -> String {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
+    bytes
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .concat()
 }
 
 fn data_of(listing: &str, name: &str) -> String {
