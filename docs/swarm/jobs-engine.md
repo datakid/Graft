@@ -65,7 +65,7 @@ E40: `graft probe` without `--destination` lists the other disks by name only, s
 | E48 | merged. |  |
 | E49 | D-69, AGENT-TASKS I3: first a measurement of the copy and verify loop (a test or bench that prints MB/s for read, hash, write and manifest sync, over file-backed devices), reported in your note. Only then the change the numbers support. | numbers before and after in the note; 512 MiB memory test passes; resume tests pass after a kill between manifest syncs |
 | E50 | merged. |  |
-| E51 | merged. Done by LEAD. |  |
+| E51 | merged. |  |
 
 ## STANDBY
 

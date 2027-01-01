@@ -15,7 +15,7 @@ required. If this file and any other document disagree, this file is correct.
 |---|---|---|
 | Specification, gates, test plan, refusal register | Complete | Reviewed by reading |
 | `graft-core` | Written, builds, suite runs in CI | `ubuntu-24.04` and `windows-2022`, pinned 1.83.0 and stable. Parsers are checked against bytes captured from Windows (`diskpart`) and `sgdisk` |
-| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks. A failed read or write is tried three times, tested with mock devices only | Never run against a physical disk |
+| `graft-engine`, `graft-cli` | Written, build, suites run in CI against mock devices. On Windows the CLI acts on real disks. A failed read or write is tried three times and the run says how many were retried, tested with mock devices only | Never run against a physical disk |
 | Windows device layer (`graft-winf`) | Written and called by the CLI | Built and linted on `windows-2022`. Live tests run against `diskpart` VHDs in the `winf-live` job, one of them probes, plans, runs and verifies through the CLI between two VHDs. Never run against a physical disk |
 | VSS snapshot provider | Written, not verified on hardware | Creates, reads and releases a snapshot of a scratch NTFS volume on `windows-2022` in the `winf-live` job. Never run against a physical machine |
 | BCD and boot-entry writer | Written, booted in a virtual machine only | The `boot-test` workflow installs Windows 11 in QEMU, migrates it and boots the copy alone; the copy has Windows RE enabled and automatic mounting on, and an unlocked BitLocker volume on the source disk is refused (run 52065723255). Never booted a physical machine |
