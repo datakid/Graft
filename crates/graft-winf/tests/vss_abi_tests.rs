@@ -327,13 +327,13 @@ fn u_vss_a_volume_name_is_a_drive_root_or_a_volume_guid_path() {
 }
 
 #[test]
-fn u_winf_writer_retry_only_the_retryable_code_and_only_three_attempts() {
+fn u_winf_writer_retry_only_the_transient_codes_and_only_three_attempts() {
     let retryable = Some(0x8004_23F3u32 as i32);
     assert!(retries_writer(retryable, 1));
     assert!(retries_writer(retryable, 2));
     assert!(!retries_writer(retryable, 3));
     assert!(!retries_writer(retryable, u32::MAX));
-    for other in [0x8004_23F0u32, 0x8004_23F1, 0x8004_23F2, 0x8004_23F4, 0] {
+    for other in [0x8004_23F0u32, 0x8004_23F4, 0] {
         assert!(!retries_writer(Some(other as i32), 1), "{other:#x}");
     }
     assert!(!retries_writer(None, 1));
@@ -358,4 +358,27 @@ fn w34_an_overrun_names_the_step_and_the_timeout() {
         deadline.overrun("DoSnapshotSet"),
         "DoSnapshotSet did not finish within the 300 s snapshot timeout"
     );
+}
+
+#[test]
+fn w41_a_writer_timeout_is_retried_within_the_attempts() {
+    let failure = Some(0x8004_23F2u32 as i32);
+    assert!(retries_writer(failure, 1));
+    assert!(retries_writer(failure, 2));
+    assert!(!retries_writer(failure, 3));
+}
+
+#[test]
+fn w41_a_writer_out_of_resources_is_retried_within_the_attempts() {
+    let failure = Some(0x8004_23F1u32 as i32);
+    assert!(retries_writer(failure, 1));
+    assert!(retries_writer(failure, 2));
+    assert!(!retries_writer(failure, 3));
+}
+
+#[test]
+fn w41_a_writer_that_cannot_be_retried_still_refuses() {
+    for code in [0x8004_23F0u32, 0x8004_23F4] {
+        assert!(!retries_writer(Some(code as i32), 1), "{code:#x}");
+    }
 }
