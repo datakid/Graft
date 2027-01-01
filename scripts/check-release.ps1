@@ -14,6 +14,7 @@ $dumpbin = & $vswhere -latest -products * -find "VC\Tools\MSVC\**\bin\Hostx64\x6
 if (-not $dumpbin) { throw "dumpbin not found" }
 
 $failures = @()
+$cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 foreach ($binary in "target\release\graft.exe", "target\release\graft-gui.exe") {
     $copies = @($directories | ForEach-Object { Join-Path $_ $binary })
     $imports = & $dumpbin /nologo /dependents $copies[0]
@@ -22,6 +23,9 @@ foreach ($binary in "target\release\graft.exe", "target\release\graft-gui.exe") 
     if (-not ($imports -match "KERNEL32\.dll")) { throw "T-SEC-01: the import list of $binary is not understood" }
     $network = @($imports -match "(ws2_32|wsock32|mswsock|wininet|winhttp|dnsapi|urlmon|iphlpapi)\.dll")
     if ($network.Count -ne 0) { $failures += "T-SEC-01: $binary has network imports: $network" }
+
+    $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($copies[0]))
+    if ($text.Contains($cargo)) { $failures += "T-REL-03: $binary names the Cargo home $cargo" }
 
     $hashes = @($copies | ForEach-Object { (Get-FileHash $_ -Algorithm SHA256).Hash })
     "$binary first build  $($hashes[0])"
