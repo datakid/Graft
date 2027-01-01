@@ -4498,7 +4498,16 @@ fn u_guard_every_device_error_arm_is_mapped() {
         assert!(writer.writes().is_empty(), "{raised:?}");
         assert_eq!(writer.bytes_written(), 0, "{raised:?}");
         assert_eq!(writer.flush(&mut device), Err(expected), "flush {raised:?}");
-        assert_eq!((device.writes.len(), device.flushes), (1, 1), "{raised:?}");
+        let tries = if matches!(raised, DeviceError::Io(_)) {
+            3
+        } else {
+            1
+        };
+        assert_eq!(
+            (device.reads, device.writes.len(), device.flushes),
+            (tries, tries as usize, 1),
+            "{raised:?}"
+        );
     }
 }
 
@@ -4541,7 +4550,7 @@ fn u_guard_write_accounting_follows_the_device() {
         writer.write(&mut failing, 0, &data),
         Err(GraftError::Io("device io error: boom".to_string()))
     );
-    assert_eq!(failing.writes, vec![(0, 512)]);
+    assert_eq!(failing.writes, vec![(0, 512); 3]);
     assert!(writer.write_attempted());
     assert_eq!(writer.bytes_written(), 0);
     assert!(writer.writes().is_empty());
@@ -6832,4 +6841,293 @@ fn u_jrn_a_cancel_during_the_snapshot_leaves_the_destination_untouched() {
 #[test]
 fn u_jrn_a_cancel_before_the_snapshot_takes_none() {
     assert_eq!(cancelled_early("jrn-early", true), (0, 0));
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Read,
+    Write,
+    Flush,
+}
+
+struct Flaky {
+    inner: MockDevice,
+    operation: Operation,
+    offset: u64,
+    error: DeviceError,
+    failures: u32,
+    attempts: u32,
+}
+
+impl Flaky {
+    fn new(inner: MockDevice, operation: Operation, offset: u64, failures: u32) -> Flaky {
+        Flaky {
+            inner,
+            operation,
+            offset,
+            error: DeviceError::Io("transient".to_string()),
+            failures,
+            attempts: 0,
+        }
+    }
+
+    fn trip(&mut self, operation: Operation, offset: u64, len: u64) -> Result<(), DeviceError> {
+        if self.operation != operation || self.offset < offset || self.offset - offset >= len {
+            return Ok(());
+        }
+        self.attempts += 1;
+        if self.failures == 0 {
+            return Ok(());
+        }
+        self.failures -= 1;
+        Err(self.error.clone())
+    }
+}
+
+impl BlockDevice for Flaky {
+    fn info(&self) -> &DeviceInfo {
+        self.inner.info()
+    }
+
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<(), DeviceError> {
+        self.trip(Operation::Read, offset, buffer.len() as u64)?;
+        self.inner.read_at(offset, buffer)
+    }
+
+    fn write_at(&mut self, offset: u64, data: &[u8]) -> Result<(), DeviceError> {
+        self.trip(Operation::Write, offset, data.len() as u64)?;
+        self.inner.write_at(offset, data)
+    }
+
+    fn flush(&mut self) -> Result<(), DeviceError> {
+        self.trip(Operation::Flush, self.offset, 1)?;
+        self.inner.flush()
+    }
+}
+
+struct Flakes {
+    result: Result<RunReport, GraftError>,
+    source: u32,
+    destination: u32,
+    recorded: String,
+}
+
+fn windows_offsets() -> (u64, u64) {
+    let plan = devices().2;
+    let windows = plan
+        .partitions
+        .iter()
+        .find(|partition| partition.kind == PartitionKind::Windows)
+        .unwrap();
+    (windows.source_first_lba * 512, windows.first_lba * 512)
+}
+
+fn flaky_run(
+    tag: &str,
+    on_source: (Operation, u64, u32),
+    on_destination: (Operation, u64, u32),
+    error: Option<DeviceError>,
+) -> Flakes {
+    let (source, destination, plan) = devices();
+    let mut source = Flaky::new(source, on_source.0, on_source.1, on_source.2);
+    let mut destination = Flaky::new(
+        destination,
+        on_destination.0,
+        on_destination.1,
+        on_destination.2,
+    );
+    if let Some(error) = error {
+        destination.error = error;
+    }
+    let root = std::env::temp_dir().join(format!("graft-retry-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-r").unwrap();
+    let mut writer = MockBootWriter::new();
+    let result = run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        Some(&mut writer),
+    );
+    let recorded = store.read("retries.tsv").unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&root);
+    Flakes {
+        result,
+        source: source.attempts,
+        destination: destination.attempts,
+        recorded,
+    }
+}
+
+const QUIET: (Operation, u64, u32) = (Operation::Flush, u64::MAX, 0);
+
+fn lines_of(recorded: &str) -> Vec<Vec<&str>> {
+    recorded
+        .lines()
+        .map(|line| line.split('\t').collect())
+        .collect()
+}
+
+#[test]
+fn u_retry_one_failed_source_read_is_recorded_and_the_run_passes() {
+    let (on_source, _) = windows_offsets();
+    let done = flaky_run("source", (Operation::Read, on_source, 1), QUIET, None);
+    assert_eq!(done.result.unwrap().verdict, Verdict::Pass);
+    assert_eq!(done.source, 2);
+    let lines = lines_of(&done.recorded);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0][0], "source read");
+    assert_eq!(lines[0][1], on_source.to_string());
+    assert_eq!(&lines[0][3..], ["1", "device io error: transient"]);
+}
+
+#[test]
+fn u_retry_one_failed_write_or_read_back_is_recorded_and_the_run_passes() {
+    let (_, on_destination) = windows_offsets();
+    for (operation, named) in [
+        (Operation::Write, "destination write"),
+        (Operation::Read, "destination read"),
+    ] {
+        let done = flaky_run(named, QUIET, (operation, on_destination, 1), None);
+        assert_eq!(done.result.unwrap().verdict, Verdict::Pass, "{named}");
+        assert_eq!(done.destination, 2, "{named}");
+        let lines = lines_of(&done.recorded);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0][0], named);
+    }
+}
+
+#[test]
+fn u_retry_three_failures_end_the_run_as_one_did_before() {
+    let (on_source, on_destination) = windows_offsets();
+    let read = flaky_run("source3", (Operation::Read, on_source, 3), QUIET, None);
+    let message = io_message(read.result);
+    assert!(message.starts_with("source read at "), "{message}");
+    assert_eq!(read.source, 3);
+    assert_eq!(read.recorded.lines().count(), 2);
+
+    for (operation, tag) in [(Operation::Write, "write3"), (Operation::Read, "back3")] {
+        let done = flaky_run(tag, QUIET, (operation, on_destination, 3), None);
+        assert_eq!(
+            io_message(done.result),
+            "device io error: transient",
+            "{tag}"
+        );
+        assert_eq!(done.destination, 3, "{tag}");
+        assert_eq!(done.recorded.lines().count(), 2, "{tag}");
+    }
+}
+
+#[test]
+fn u_retry_flush_disconnect_and_short_transfers_are_tried_once() {
+    let (_, on_destination) = windows_offsets();
+    let flush = flaky_run("flush", QUIET, (Operation::Flush, 0, 1), None);
+    assert_eq!(io_message(flush.result), "device io error: transient");
+    assert_eq!(flush.destination, 1);
+    assert_eq!(flush.recorded, "");
+
+    for (tag, operation, error) in [
+        (
+            "gone-write",
+            Operation::Write,
+            DeviceError::Disconnected("gone".to_string()),
+        ),
+        (
+            "gone-read",
+            Operation::Read,
+            DeviceError::Disconnected("gone".to_string()),
+        ),
+        (
+            "short",
+            Operation::Write,
+            DeviceError::ShortWrite {
+                wanted: 512,
+                wrote: 0,
+            },
+        ),
+    ] {
+        let done = flaky_run(tag, QUIET, (operation, on_destination, 1), Some(error));
+        assert!(done.result.is_err(), "{tag}");
+        assert_eq!(done.destination, 1, "{tag}");
+        assert_eq!(done.recorded, "", "{tag}");
+    }
+}
+
+#[test]
+fn u_retry_covers_the_reads_of_a_resumed_run() {
+    let (_, on_destination) = windows_offsets();
+    for (tag, offset) in [("table", 512), ("kept", on_destination)] {
+        let (mut source, mut destination, plan) = devices();
+        let root =
+            std::env::temp_dir().join(format!("graft-retry-resume-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let first = graft_engine::Evidence::create(&root, "run-first").unwrap();
+        let mut settings = config();
+        settings.failpoint = Some(graft_engine::runner::Failpoint {
+            phase: graft_core::journal::Phase::Copy,
+            boundary: graft_engine::runner::Boundary::Exit,
+        });
+        run(
+            &plan,
+            &mut source,
+            &mut destination,
+            &settings,
+            None,
+            Some(&first),
+            None,
+        )
+        .unwrap_err();
+        let earlier = load_run(&first);
+        let second = graft_engine::Evidence::create(&root, "run-second").unwrap();
+        let mut destination = Flaky::new(destination, Operation::Read, offset, 1);
+        let mut writer = MockBootWriter::new();
+        let report = graft_engine::resume(
+            graft_engine::Resume {
+                earlier: &earlier,
+                source_partitions: &source_facts().partitions,
+                source_serial: "SRC0001",
+                source_model: &config().source_model,
+            },
+            &mut source,
+            &mut destination,
+            &config(),
+            None,
+            Some(&second),
+            Some(&mut writer),
+        )
+        .unwrap();
+        assert_eq!(report.verdict, Verdict::Pass, "{tag}");
+        let recorded = second.read("retries.tsv").unwrap();
+        assert_eq!(recorded.lines().count(), 1, "{tag}: {recorded}");
+        assert!(recorded.starts_with("destination read\t"), "{recorded}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn u_retry_is_not_made_when_it_cannot_be_recorded() {
+    let root = std::env::temp_dir().join(format!("graft-retry-unrecorded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = graft_engine::Evidence::create(&root, "run-u").unwrap();
+    std::fs::create_dir_all(store.path("retries.tsv")).unwrap();
+    let mut log = graft_engine::retry::RetryLog::default();
+    log.record_to(store);
+    let mut attempts = 0;
+    let result = log.run("destination write", 0, 512, || {
+        attempts += 1;
+        Err(DeviceError::Io("transient".to_string()))
+    });
+    assert_eq!(result, Err(DeviceError::Io("transient".to_string())));
+    assert_eq!(attempts, 1);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn load_run(store: &graft_engine::Evidence) -> graft_engine::runner::EarlierRun {
+    let path = store.path("journal.tsv");
+    let journal =
+        graft_core::journal::Journal::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    graft_engine::runner::load_earlier_run(&path, journal).unwrap()
 }
