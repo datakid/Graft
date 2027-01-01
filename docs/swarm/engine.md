@@ -525,5 +525,6 @@ Engine `repair_admit`, `repair_check`, `repair_boot`; `graft repair-boot` on bot
 NOTE: lead: like `resume`, `repair-boot` refuses a destination with a mounted volume. After a restart Windows can give the copy drive letters, which must be removed first. Worth a line in LIMITS.
 REQUEST: lead: STATUS, README, LIMITS and the website list the new command and say its PASS rests on the recorded verify.
 
+NOTE: lead: CI on this branch is red only in `w_cli_01`: `VSS writer MSMQ Writer failed, HRESULT 0x800423F2`, as on `main` at 3426448. `w_cli_05` passed and the boot test passed (run 53103876727). W41 retries this writer timeout.
 DONE: E47
 READY: engine/e47-repair-boot 480a117
