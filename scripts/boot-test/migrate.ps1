@@ -78,6 +78,7 @@ $null = $old | Format-Volume -FileSystem NTFS -NewFileSystemLabel "OLDDATA" -Con
 $left = @(Get-Partition -DiskNumber $number | Where-Object { $_.Type -eq "Basic" })
 $lettered = @($left | Where-Object { [int]$_.DriveLetter -ne 0 })
 Say "USEDDISK partitions=$($left.Count) letters=$($lettered.Count)"
+Dump-Table "OLD" $number
 
 reagentc.exe /info 2>&1 | ForEach-Object { if ("$_".Trim()) { Say "SOURCEWINRE $_" } }
 $null = Graft "plan" @("plan", "--destination", $number)
@@ -87,5 +88,8 @@ $record = Get-ChildItem "$($Letter):\evidence" -Recurse -Filter manifest.tsv -Er
 if ($record) {
     $verify = @(Graft "verify" @("verify", "--evidence", $record.DirectoryName, "--destination", $number))[-1]
 }
+Dump-Table "AFTER" $number
+Start-Sleep -Seconds 60
+Dump-Table "LATER" $number
 Copy-Item C:\graft-test\agent.log "$out\agent.log" -Force
 Say "MIGRATED run=$run verify=$verify"
