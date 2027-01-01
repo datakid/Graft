@@ -8,6 +8,7 @@ pub mod lock;
 pub mod mock;
 pub mod progress;
 pub mod recheck;
+pub mod retry;
 pub mod runner;
 pub mod snapshot;
 pub mod verify;
