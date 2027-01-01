@@ -5,7 +5,7 @@ on:
     branches: ["lead/boot-test"]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: boot-test-${{ github.ref }}
@@ -64,7 +64,8 @@ jobs:
           path: ${{ runner.temp }}/windows.iso
           key: windows-11-enterprise-eval-2382600
       - name: install, migrate, boot the copy
-        run: python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out"
+        shell: bash
+        run: mkdir -p "$RUNNER_TEMP/out" && python3 -I scripts/boot-test/host.py --iso "$RUNNER_TEMP/windows.iso" --exe "$RUNNER_TEMP/exe/graft.exe" --work "$RUNNER_TEMP/work" --out "$RUNNER_TEMP/out" 2>&1 | tee "$RUNNER_TEMP/out/host.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

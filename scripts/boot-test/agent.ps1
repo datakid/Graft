@@ -6,6 +6,12 @@ $volume = Get-Volume | Where-Object { $_.FileSystemLabel -eq "GRAFTEV" } | Selec
 try {
     if ($volume -and (Test-Path "$($volume.DriveLetter):\mode.txt")) {
         . C:\graft-test\migrate.ps1 -Letter $volume.DriveLetter
+        if (-not (Test-Path C:\graft-test\restarted)) {
+            Set-Content -Path C:\graft-test\restarted -Value restarted
+            Say "FORCED restart"
+            shutdown.exe /r /t 5
+            exit 0
+        }
     } else {
         . C:\graft-test\boot.ps1
     }
