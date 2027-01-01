@@ -104,8 +104,8 @@ matter that GRAFT does not influence and does not address.
 - Partitions that were copied keep their drive letters on the copy. A drive that stays in the PC and is not copied keeps its own.
 - Run evidence needs a third local drive. A network share is not accepted.
 - After a reboot or a reconnect, Windows may give a half-copied destination volume a drive letter, and `resume` then refuses. Remove that letter (Disk Management, or `mountvol E:\ /D`) and run the same `resume` again. `repair-boot` refuses for the same reason.
-- A read or write that fails with an input or output error is tried three times, half a second apart, and each retry is listed in `retries.tsv` in the run folder. A run that passes after retries does not yet say so on screen; a disk that needed them may be failing. `graft verify` and the checks before a resume try once.
-- A run that was killed, or cut off by a power failure, can leave `run.lock` in the evidence folder. Graft then refuses and says the lock was left by a dead process. Check that no Graft is running, delete `run.lock` from that folder, and start the command again.
+- A read or write that fails with an input or output error is tried three times, half a second apart, and each retry is listed in `retries.tsv` in the run folder. The run says how many there were, on screen and in its log, and the verdict is unchanged; a disk that needs retries may be failing. `graft verify` and the checks before a resume try once.
+- A run that was killed, or cut off by a power failure, leaves `run.lock` in the evidence folder. The next `run`, `resume` or `repair-boot` takes it over after its confirmations and says so. A lock file that cannot be read still refuses; delete it once no Graft is running.
 - A resume is refused if the source serial or model differs from the one the run read, if the destination identity changed, the journal is inconsistent, or a
   recorded segment lacks a verification digest.
 

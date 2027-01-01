@@ -7413,3 +7413,68 @@ fn u_retry_is_not_made_when_it_cannot_be_recorded() {
     assert_eq!(attempts, 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn lock_case(tag: &str, contents: &str) -> std::path::PathBuf {
+    let directory = std::env::temp_dir().join(format!("graft-lock-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("run.lock");
+    std::fs::write(&path, contents).unwrap();
+    path
+}
+
+#[test]
+fn u_lock_takeover_takes_a_dead_holder_once() {
+    let path = lock_case("once", "pid 7\nboot_id before\n");
+    let nobody = |pid: u32| pid == std::process::id();
+    let (lock, left) = graft_engine::RunLock::acquire_taking_over(&path, &nobody, "now").unwrap();
+    assert_eq!(left.map(|holder| holder.pid), Some(7));
+    let second = graft_engine::RunLock::acquire_taking_over(&path, &nobody, "now");
+    assert!(
+        matches!(&second, Err(GraftError::Refused(reasons)) if reasons[0].contains("held by")),
+        "{second:?}"
+    );
+    drop(lock);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn u_lock_takeover_waits_for_no_other_claimant_and_clears_a_dead_one() {
+    let path = lock_case("claim", "pid 7\nboot_id before\n");
+    let claim = path.with_extension("lock.takeover");
+    let alive = |pid: u32| pid == 8;
+    std::fs::write(&claim, "pid 8\nboot_id now\n").unwrap();
+    let refused = graft_engine::RunLock::acquire_taking_over(&path, &alive, "now");
+    assert!(
+        matches!(refused, Err(GraftError::Refused(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "pid 7\nboot_id before\n"
+    );
+    std::fs::write(&claim, "pid 9\nboot_id before\n").unwrap();
+    let (lock, left) = graft_engine::RunLock::acquire_taking_over(&path, &alive, "now").unwrap();
+    assert_eq!(left.map(|holder| holder.pid), Some(7));
+    assert!(!claim.exists());
+    drop(lock);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn u_lock_takeover_leaves_a_live_holder_whose_boot_is_unknown() {
+    for (tag, recorded, current) in [
+        ("no-current", "pid 7\nboot_id before\n", "unknown"),
+        ("no-recorded", "pid 7\nboot_id unknown\n", "now"),
+    ] {
+        let path = lock_case(tag, recorded);
+        let running = |_: u32| true;
+        let result = graft_engine::RunLock::acquire_taking_over(&path, &running, current);
+        assert!(
+            matches!(result, Err(GraftError::Refused(_))),
+            "{tag}: {result:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), recorded, "{tag}");
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+}

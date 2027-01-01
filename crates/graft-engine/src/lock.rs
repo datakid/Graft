@@ -25,7 +25,7 @@ pub struct RunLock {
 pub fn current_boot_id() -> String {
     fs::read_to_string("/proc/sys/kernel/random/boot_id")
         .map(|text| text.trim().to_string())
-        .unwrap_or_else(|_| "unknown".to_string())
+        .unwrap_or_else(|_| UNKNOWN_BOOT.to_string())
 }
 
 pub fn process_is_alive(pid: u32) -> bool {
@@ -34,6 +34,13 @@ pub fn process_is_alive(pid: u32) -> bool {
     } else {
         true
     }
+}
+
+const UNKNOWN_BOOT: &str = "unknown";
+
+fn proven_gone(holder: &LockHolder, alive: &dyn Fn(u32) -> bool, boot_id: &str) -> bool {
+    !alive(holder.pid)
+        || (holder.boot_id != boot_id && holder.boot_id != UNKNOWN_BOOT && boot_id != UNKNOWN_BOOT)
 }
 
 fn render(holder: &LockHolder) -> String {
@@ -130,6 +137,33 @@ impl RunLock {
             path: path.to_path_buf(),
             holder,
         })
+    }
+
+    pub fn acquire_taking_over(
+        path: &Path,
+        alive: &dyn Fn(u32) -> bool,
+        boot_id: &str,
+    ) -> Result<(RunLock, Option<LockHolder>), GraftError> {
+        let left_behind = || -> Result<bool, GraftError> {
+            Ok(matches!(
+                RunLock::inspect(path, alive, boot_id)?,
+                LockState::Stale(holder) if proven_gone(&holder, alive, boot_id)
+            ))
+        };
+        if !left_behind()? {
+            return Ok((RunLock::acquire_with(path, alive, boot_id)?, None));
+        }
+        let claim = path.with_extension("lock.takeover");
+        if let LockState::Stale(_) = RunLock::inspect(&claim, alive, boot_id)? {
+            RunLock::reclaim_stale(&claim, alive, boot_id)?;
+        }
+        let _claim = RunLock::acquire_with(&claim, alive, boot_id)?;
+        let holder = if left_behind()? {
+            Some(RunLock::reclaim_stale(path, alive, boot_id)?)
+        } else {
+            None
+        };
+        Ok((RunLock::acquire_with(path, alive, boot_id)?, holder))
     }
 
     pub fn reclaim_stale(

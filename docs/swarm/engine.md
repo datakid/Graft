@@ -540,3 +540,20 @@ REQUEST: lead: STATUS, LIMITS and the website on retries.
 DONE: E48
 NOTE: lead: E48 was already built when R115 put E50 first. CI before this merge was red only in `w_cli_01`, on the writer timeout W41 has since fixed.
 READY: engine/e48-retries f210c8b
+
+## E50: D-72, a stale run lock is taken over
+
+`run`, `resume` and `repair-boot` take over a lock whose process is gone, or that was written before this boot, once their confirmations pass, and warn with the process id. A live lock is refused. An unreadable lock is refused as `run lock unusable:` with its path. A run refused by a confirmation leaves the stale lock as it was. Two programs started over one stale lock are serialised by `run.lock.takeover`. A lock from another boot id is not taken while its process is alive and either boot id is `unknown`.
+Tests `u_cli_run_goes_on_past_a_stale_lock`, `u_cli_resume_goes_on_past_a_stale_lock`, `u_cli_repair_boot_goes_on_past_a_stale_lock`, `u_cli_repair_boot_refuses_a_live_lock`, `u_cli_resume_refuses_an_unreadable_lock_and_names_it`, `u_lock_takeover_*`.
+REQUEST: lead: STATUS, LIMITS and the website on the takeover, where they say a stale lock must be deleted by hand.
+DONE: E50
+READY: engine/e50-stale-lock 97cf636
+
+## E51: D-73, a run that needed retries says so
+
+When a run, a resume or a repair-boot leaves `retries.tsv` with lines, `graft_cli::warn` says how many reads and how many writes were retried, that a disk may be failing, and where the file is. The verdict is unchanged.
+Tests `u_cli_run_says_that_a_read_was_retried`, `u_cli_run_without_retries_says_nothing_about_them`, `u_cli_resume_says_that_a_write_was_retried`.
+NOTE: lead: `repair-boot` makes no retried device read or write today, its table reads are checks made once, so the line is wired there but cannot appear and has no test.
+REQUEST: lead: STATUS, LIMITS and the website on the warning.
+DONE: E51
+READY: engine/e51-retry-warning bf9f783
