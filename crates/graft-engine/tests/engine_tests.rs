@@ -252,8 +252,11 @@ fn t_copy_04_short_write_detected() {
         None,
         None,
     );
-    let message = io_message(result);
-    assert!(message.contains("short write"), "got {message}");
+    assert!(
+        matches!(result, Err(GraftError::ShortWrite { wanted, wrote }) if wrote < wanted),
+        "got {:?}",
+        result.map(|report| report.verdict)
+    );
 }
 
 #[test]
@@ -4483,9 +4486,19 @@ fn u_guard_every_device_error_arm_is_mapped() {
         let mut buffer = vec![0u8; 512];
         assert_eq!(
             writer.read(&mut device, 0, &mut buffer),
-            Err(expected),
-            "{raised:?}"
+            Err(expected.clone()),
+            "read {raised:?}"
         );
+        assert_eq!(
+            writer.write(&mut device, 0, &buffer),
+            Err(expected.clone()),
+            "write {raised:?}"
+        );
+        assert!(writer.write_attempted(), "{raised:?}");
+        assert!(writer.writes().is_empty(), "{raised:?}");
+        assert_eq!(writer.bytes_written(), 0, "{raised:?}");
+        assert_eq!(writer.flush(&mut device), Err(expected), "flush {raised:?}");
+        assert_eq!((device.writes.len(), device.flushes), (1, 1), "{raised:?}");
     }
 }
 
@@ -4669,6 +4682,8 @@ fn u_boot_plan_without_windows_partition_is_failed() {
             windows_entry_count: 1,
             device_disk_guid: plan.disk_guid,
             device_partition_guid: plan.disk_guid,
+            osdevice_disk_guid: plan.disk_guid,
+            osdevice_partition_guid: plan.disk_guid,
             loader_present: true,
             source_bcd_digest_unchanged: true,
         }),
@@ -6210,6 +6225,59 @@ fn u_boot_recheck_that_hashed_nothing_is_not_made() {
         .retain(|target| !matches!(target.kind, PartitionKind::Esp | PartitionKind::Windows));
     let whole = content(&unskipped, &mut destination);
     assert_eq!(whole.outcome, Outcome::Holds, "{}", whole.detail);
+    let _ = std::fs::remove_dir_all(&store_root);
+}
+
+#[test]
+fn u_boot_recheck_names_a_hidden_partition_that_changed_and_still_fails_any_other() {
+    use graft_engine::recheck::{recheck, Outcome, CONTENT};
+    let (mut source, mut destination, plan) = devices();
+    let store_root =
+        std::env::temp_dir().join(format!("graft-recheck-hidden-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&store_root);
+    let store = graft_engine::evidence::Evidence::create(&store_root, "run-h").unwrap();
+    run(
+        &plan,
+        &mut source,
+        &mut destination,
+        &config(),
+        None,
+        Some(&store),
+        None,
+    )
+    .unwrap();
+    let manifest =
+        graft_core::manifest::Manifest::parse(&store.read("manifest.tsv").unwrap()).unwrap();
+    let recovery = plan
+        .partitions
+        .iter()
+        .position(|target| target.kind == PartitionKind::WinRe)
+        .unwrap();
+    let mut hidden = plan.clone();
+    hidden.partitions[recovery].attributes |= 1 << 62;
+    let start = plan.partitions[recovery].first_lba * u64::from(plan.sector_size);
+    destination.corrupt(start + 100);
+    let content = |plan: &LayoutPlan, destination: &mut MockDevice| {
+        recheck(destination, plan, &manifest, MIB)
+            .into_iter()
+            .find(|check| check.name == CONTENT)
+            .unwrap()
+    };
+    let visible = content(&plan, &mut destination);
+    assert_eq!(visible.outcome, Outcome::Fails, "{}", visible.detail);
+    let named = content(&hidden, &mut destination);
+    assert_eq!(named.outcome, Outcome::Partly, "{}", named.detail);
+    assert!(
+        named.detail.contains(&format!("(WinRE) at {start}")),
+        "{}",
+        named.detail
+    );
+    let mut only_hidden = hidden.clone();
+    only_hidden
+        .partitions
+        .retain(|target| target.kind == PartitionKind::WinRe);
+    let alone = content(&only_hidden, &mut destination);
+    assert_eq!(alone.outcome, Outcome::Partly, "{}", alone.detail);
     let _ = std::fs::remove_dir_all(&store_root);
 }
 

@@ -1,22 +1,24 @@
+use crate::platform::inspect_run_lock;
 use crate::{
     after_resume_preflight, automount_notice, completed_resume, detected, disks_report, end_run,
     evidence_allowed, load_run_record, plan_command, preflight, print_selfcheck, probe_report,
     repair_noting, repair_preflight, report_command, resume_arguments, resume_lock_path,
-    resume_noting, source_report, transfer, verify_destination, version, while_awake, Machine,
-    Named, Options, RestoreOnDrop, ResumeChecked, Stop, Transferred, UnlockedForBoot, EXIT_ABORTED,
-    EXIT_PASS, EXIT_USAGE,
+    resume_noting, run_lock_path, source_report, transfer, verify_destination, version,
+    while_awake, Machine, Named, Options, RestoreOnDrop, ResumeChecked, Stop, Transferred,
+    UnlockedForBoot, AUTOMOUNT_RESTORE_COMMAND, EXIT_ABORTED, EXIT_PASS, EXIT_USAGE,
 };
 use graft_core::error::GraftError;
 use graft_core::facts::{DiskFacts, PartitionKind, SourceFacts, VolumeFacts};
 use graft_core::policy::serial_is_shared;
 use graft_engine::device::CancelToken;
+use graft_engine::lock::LockState;
 use graft_engine::snapshot::SnapshotBackedSource;
 use graft_engine::{BootWriter, Progress};
 use graft_winf::{
     auto_mount_enabled, cancel_on_interrupt, enable_manage_volume, enumerate_disk_facts,
-    is_elevated, lock_and_dismount, open_destination, open_source, read_source_facts,
-    AutoMountGuard, KeepAwake, SourceStore, VolumeLock, WinBootWriter, WinDisk,
-    WinSnapshotProvider,
+    is_elevated, lock_and_dismount, lock_for_reading, open_destination, open_source,
+    read_source_facts, restore_left_off, AutoMountGuard, KeepAwake, SourceStore, VolumeLock,
+    WinBootWriter, WinDisk, WinSnapshotProvider,
 };
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -26,6 +28,8 @@ use std::time::Duration;
 
 const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(300);
 const PROGRESS_EVERY: Duration = Duration::from_secs(5);
+
+pub const AUTOMOUNT_TURNED_BACK_ON: &str = "an earlier run was stopped before it could turn automatic mounting of new volumes back on; it is on again now";
 
 pub const HELP: &str = "\
 GRAFT - migrate an installed Windows 11 system to another physical disk.
@@ -152,8 +156,28 @@ fn destination_facts(options: &Options, disks: &[DiskFacts]) -> Result<DiskFacts
         .ok_or_else(|| Stop::refused(format!("refused: there is no disk {index}")))
 }
 
+fn turn_automount_back_on(options: &Options) -> Option<String> {
+    let lock = run_lock_path(options).or_else(|| {
+        let journal = options.journal.as_ref()?;
+        Some(resume_lock_path(Path::new(journal)))
+    })?;
+    if matches!(inspect_run_lock(&lock), Ok(LockState::Held(_))) {
+        return None;
+    }
+    let line = match restore_left_off(lock.parent()?) {
+        Ok(false) => return None,
+        Ok(true) => AUTOMOUNT_TURNED_BACK_ON.to_string(),
+        Err(error) => format!(
+            "an earlier run left automatic mounting of new volumes off and it could not be turned back on: {error}. Run `{AUTOMOUNT_RESTORE_COMMAND}` from an administrator prompt."
+        ),
+    };
+    eprintln!("{line}");
+    Some(line)
+}
+
 pub fn machine_facts(options: &Options) -> Result<(SourceFacts, DiskFacts), Stop> {
     elevated()?;
+    turn_automount_back_on(options);
     let found = disks()?;
     let destination = destination_facts(options, &found)?;
     if serial_is_shared(&found, destination.index) {
@@ -188,6 +212,33 @@ fn mounted_copies(source: &SourceFacts) -> Vec<&VolumeFacts> {
                 partition.first_lba * sector == volume.offset_bytes
                     && !matches!(partition.kind, PartitionKind::Esp | PartitionKind::Msr)
             })
+        })
+        .collect()
+}
+
+fn read_from_the_disk(source: &SourceFacts) -> impl Iterator<Item = &VolumeFacts> {
+    let sector = u64::from(source.disk.sector_size);
+    source.disk.volumes.iter().filter(move |volume| {
+        volume.mount_point.is_none()
+            && !volume.guid_path.is_empty()
+            && source.partitions.iter().any(|partition| {
+                partition.first_lba * sector == volume.offset_bytes
+                    && !matches!(partition.kind, PartitionKind::Esp | PartitionKind::Msr)
+            })
+    })
+}
+
+fn hold_still(source: &SourceFacts) -> Vec<VolumeLock> {
+    read_from_the_disk(source)
+        .filter_map(|volume| match lock_for_reading(&volume.guid_path) {
+            Ok(lock) => Some(lock),
+            Err(error) => {
+                eprintln!(
+                    "{} is in use and is copied as it stands: {error}",
+                    volume.describe()
+                );
+                None
+            }
         })
         .collect()
 }
@@ -256,15 +307,21 @@ fn refuse_in_use(destination: &DiskFacts) -> Result<(), Stop> {
 
 type AutomountOff = RestoreOnDrop<Box<dyn FnOnce() -> Result<(), String>>, fn(&str)>;
 
-fn disable_automount() -> Result<AutomountOff, GraftError> {
-    let automount = AutoMountGuard::disable().map_err(|error| GraftError::Io(error.to_string()))?;
+fn disable_automount(evidence: &Path) -> Result<AutomountOff, GraftError> {
+    let automount = AutoMountGuard::disable_recorded(evidence)
+        .map_err(|error| GraftError::Io(error.to_string()))?;
     Ok(RestoreOnDrop::new(
         Box::new(move || automount.restore().map_err(|error| error.to_string())),
         |message| eprintln!("{message}"),
     ))
 }
 
-fn with_devices<T, F>(source: &SourceFacts, destination: &DiskFacts, work: F) -> Result<T, Stop>
+fn with_devices<T, F>(
+    source: &SourceFacts,
+    destination: &DiskFacts,
+    evidence: &Path,
+    work: F,
+) -> Result<T, Stop>
 where
     F: FnOnce(
         &mut SnapshotBackedSource<WinSnapshotProvider, Disk>,
@@ -288,6 +345,7 @@ where
         .map(|volume| volume.guid_path.as_str())
         .collect();
     let mut provider = WinSnapshotProvider::new(&names).map_err(aborted)?;
+    let held = hold_still(source);
     let mut raw = open_reading(source.disk.index, &source.disk.serial)?;
     let mut reader = SnapshotBackedSource::deferred(
         &mut provider,
@@ -295,7 +353,7 @@ where
         &extents,
         SNAPSHOT_TIMEOUT,
         Box::new(|| {
-            automount_off = Some(disable_automount()?);
+            automount_off = Some(disable_automount(evidence)?);
             Ok(())
         }),
     )
@@ -304,7 +362,8 @@ where
     let mut writer = open_writing(destination)?;
     let mut boot = UnlockedForBoot::new(
         &mut locks,
-        WinBootWriter::for_destination(destination.index, SourceStore::System),
+        WinBootWriter::for_destination(destination.index, SourceStore::System)
+            .keeping_letters_of(source.disk.index),
     );
     let result = work(&mut reader, &mut writer, &mut boot);
     drop(boot);
@@ -313,6 +372,7 @@ where
         eprintln!("the snapshot was not released: {error}");
     }
     drop(locks);
+    drop(held);
     result
 }
 
@@ -322,12 +382,15 @@ pub struct MachineRun {
     pub destination: DiskFacts,
 }
 
-fn automount_warning() -> Result<Option<String>, Stop> {
+fn automount_warning(restored: Option<String>) -> Result<Option<String>, Stop> {
     let notice = automount_notice(auto_mount_enabled())?;
     if let Some(line) = &notice {
         eprintln!("{line}");
     }
-    Ok(notice)
+    Ok(restored
+        .into_iter()
+        .chain(notice)
+        .reduce(|first, second| first + "\n" + &second))
 }
 
 fn awake<T>(work: impl FnOnce() -> T) -> T {
@@ -347,25 +410,35 @@ fn run_awake(
     cancel: &CancelToken,
     progress: &Progress,
 ) -> Result<MachineRun, Stop> {
+    elevated()?;
+    let restored = turn_automount_back_on(options);
     let (source, destination) = machine_facts(options)?;
     let mut checked = preflight(options, &source, &destination)?;
-    checked.notice = automount_warning()?;
-    let done = with_devices(&source, &destination, |reader, writer, boot| {
-        let mut machine = Machine {
-            source_facts: source.clone(),
-            destination_facts: destination.clone(),
-            source: reader,
-            destination: writer,
-        };
-        transfer(
-            options,
-            &checked,
-            &mut machine,
-            cancel,
-            progress,
-            Some(boot),
-        )
-    })?;
+    checked.notice = automount_warning(restored)?;
+    let Some(evidence) = &options.evidence else {
+        return Err(Stop::refused("refused: --evidence <dir> is required"));
+    };
+    let done = with_devices(
+        &source,
+        &destination,
+        Path::new(evidence),
+        |reader, writer, boot| {
+            let mut machine = Machine {
+                source_facts: source.clone(),
+                destination_facts: destination.clone(),
+                source: reader,
+                destination: writer,
+            };
+            transfer(
+                options,
+                &checked,
+                &mut machine,
+                cancel,
+                progress,
+                Some(boot),
+            )
+        },
+    )?;
     Ok(MachineRun {
         done,
         source,
@@ -383,6 +456,8 @@ pub fn resume_on_this_machine(
 
 fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) -> Result<i32, Stop> {
     let (journal, _, _) = resume_arguments(options)?;
+    elevated()?;
+    let restored = turn_automount_back_on(options);
     let (source, destination) = machine_facts(options)?;
     let journal = Path::new(journal);
     let run_root = resume_lock_path(journal);
@@ -399,8 +474,9 @@ fn resume_awake(options: &Options, cancel: &CancelToken, progress: &Progress) ->
         &destination,
         || completed_resume(options).unwrap_or(EXIT_ABORTED),
         || {
-            let notice = automount_warning()?;
-            with_devices(&source, &destination, |reader, writer, boot| {
+            let notice = automount_warning(restored)?;
+            let evidence = run_root.parent().unwrap_or(&run_root);
+            with_devices(&source, &destination, evidence, |reader, writer, boot| {
                 let mut machine = Machine {
                     source_facts: source.clone(),
                     destination_facts: destination.clone(),
@@ -426,12 +502,15 @@ pub fn repair_on_this_machine(options: &Options, cancel: &CancelToken) -> Result
 
 fn repair_awake(options: &Options, cancel: &CancelToken) -> Result<i32, Stop> {
     let (journal, _, _) = resume_arguments(options)?;
+    elevated()?;
+    let restored = turn_automount_back_on(options);
     let (source, destination) = machine_facts(options)?;
     let journal = Path::new(journal);
     let run_root = resume_lock_path(journal);
+    let evidence = run_root.parent().unwrap_or(&run_root);
     evidence_allowed(
         journal,
-        run_root.parent().unwrap_or(&run_root),
+        evidence,
         &disks()?,
         source.disk.index,
         destination.index,
@@ -439,15 +518,16 @@ fn repair_awake(options: &Options, cancel: &CancelToken) -> Result<i32, Stop> {
     if let ResumeChecked::Complete = repair_preflight(options, &source, &destination)? {
         return Ok(completed_resume(options).unwrap_or(EXIT_ABORTED));
     }
-    let notice = automount_warning()?;
+    let notice = automount_warning(restored)?;
     refuse_in_use(&destination)?;
     let _privilege = enable_manage_volume().map_err(aborted)?;
-    let _automount_off = disable_automount().map_err(engine_stop)?;
+    let _automount_off = disable_automount(evidence).map_err(engine_stop)?;
     let mut locks = Some(lock_volumes(&destination)?);
     let mut reader = open_reading(destination.index, &destination.serial)?;
     let mut boot = UnlockedForBoot::new(
         &mut locks,
-        WinBootWriter::for_destination(destination.index, SourceStore::System),
+        WinBootWriter::for_destination(destination.index, SourceStore::System)
+            .keeping_letters_of(source.disk.index),
     );
     Ok(repair_noting(
         options,
@@ -521,6 +601,7 @@ fn repair(options: &Options) -> Result<i32, Stop> {
 
 fn probe(options: &Options) -> Result<i32, Stop> {
     elevated()?;
+    turn_automount_back_on(options);
     let found = disks()?;
     let source = source_facts(source_index(options, &found)?)?;
     if options.destination.is_some() {
