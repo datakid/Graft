@@ -154,6 +154,7 @@ Clippy findings: `graft-core` fat32.rs range contains, policy.rs sort_by_key, ve
 | D-71 | I8, signing: only the programs that passed the boot test on `main` are signed, in a separate job. The certificate lives in the `release` environment, limited to `main`, as the secrets `SIGNING_PFX` and `SIGNING_PASSWORD`; without them nothing is signed. No key is ever written in the repository or sent to an agent. Agents do not edit the signing job or scripts. |
 | D-72 | A stale run lock is taken over by `run`, `resume` and `repair-boot` once their confirmations pass, with a warning. The holder is shown dead by its process id and boot id, and the typed confirmations are the deliberate act R19 asks for. Without this, a power cut makes `resume` refuse until a file is deleted by hand. A live or unreadable lock still refuses. |
 | D-73 | A run that needed retries says so on screen and in its log. The verdict is unchanged, because every byte was still verified, but a disk that needs retries may be failing and the person should know. |
+| D-74 | No reader and writer pipeline yet. It needs the Windows devices to move between threads, and the only numbers so far come from files on a fast cloud machine. Decided after a real run shows `copy_millis`. |
 
 ## 5. Ownership
 
