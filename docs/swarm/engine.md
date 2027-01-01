@@ -581,3 +581,4 @@ Kept: the buffer reuse. Not done: batched manifest sync, 169 syncs cost about 17
 Not done: a reader and writer pipeline. Disks are much slower than the hash, so the gain is in overlapping the source read with the destination write, and neither Windows device can move to another thread (`graft-winf` `Handle` is a raw pointer, the snapshot provider is COM). By arithmetic, not measurement, two equally fast disks would copy nearly twice as fast.
 REQUEST: lead: decide whether the pipeline is worth a WINF job to make the devices `Send`, best after one real run shows `copy_millis`.
 DONE: E49
+READY: engine/e49-throughput aa57141
