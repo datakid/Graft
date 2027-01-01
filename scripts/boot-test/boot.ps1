@@ -1,6 +1,7 @@
 $disk = Get-Partition -DriveLetter C | Get-Disk
 Say "BOOT size=$($disk.Size) serial=$($disk.SerialNumber) disks=$(@(Get-Disk).Count)"
 Get-Partition -DiskNumber $disk.Number | ForEach-Object { Say "PARTITION number=$($_.PartitionNumber) type=$($_.GptType) size=$($_.Size) letter=$($_.DriveLetter)" }
+Dump-Table "BOOT" $disk.Number
 $good = 0
 $bad = 0
 foreach ($line in Get-Content C:\graft-test\payload.sha256) {
