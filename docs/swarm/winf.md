@@ -332,3 +332,34 @@ NOTE: W32: `blank, no partition table` when the style is unknown and there are n
 REQUEST: lead: `blank` can overclaim. Unknown means Windows found neither MBR nor GPT, which should also cover a damaged table or a file system or encryption written over the whole disk (not measured). Suggest `no partition table Windows can read; it may still hold data`.
 DONE: W32
 READY: winf/w32 c90328c run 52622353152 all green
+
+NOTE: W34: one deadline covers snapshot creation and writer retries. Running out is `CreateFailed` naming the step, not `SnapshotError::Timeout`, which has no field for it. Boot-test run 52907420533 green.
+DONE: W34
+NOTE: W38: merged, see lead.md R110.
+DONE: W38
+NOTE: W40: both programs link `crates/graft-gui/icon/graft.res` (no new crate), made from `logo/` by `icon/make.py`. Up to 32 px is `graft-mark-small` on the app tile, so it shows on a dark taskbar. A Windows run extracted the icon from both exes (probe/w39-shot).
+REQUEST: lead: W40 names both programs, so it adds `crates/graft-cli/build.rs`, outside my lane: the `ownership` job is red on that one file. It is nine lines that link the same `.res`. Keep it, or say and I drop it.
+DONE: W40
+READY: winf/w40-icon f9ccf27 run 52911925693 green except ownership, boot-test run 52911924451 green
+NOTE: W39: Refresh, folder list for both folder fields, Resume, background listing, next step after PASS. Contains winf/w38-colours. `scripts/gui-test` is not on `main`; the screenshots came from a probe workflow (probe/w39-shot, folder probe-shots). Resume through the window has not been run on real disks: its tests use a fake session.
+NOTE: W39: a resume that fails after its checks pass prints the reason to the console only, because `resume_on_this_machine` returns just a code; the window shows the code. W37 should return the message.
+DONE: W39
+READY: winf/w39-app d7f6b02 run 52915258522 all green
+NOTE: first real PC (owner, 2026-12-31, build of run 52685097613): `probe` and `plan` ran. 1000 GB SATA source, build 26300, UEFI, secure boot on, ready to be copied. Only USB sticks as other disks, so R02 and R05 refused as they should. No `run` yet. R05 gives bytes only and does not say that the last partition, ending at the disk's end, sets the size.
+
+NOTE: W35, W36: done and in `main` (R113). W36 restores at the next start instead of asking first: it only puts back what GRAFT changed, and skips a folder whose run is still going.
+DONE: W35
+DONE: W36
+NOTE: W36 has made `main` red until W41 is in: its kill test runs just before `w_cli_01`, which then fails with MSMQ Writer state 7, HRESULT 0x800423F2 (runs 53033366493, 53103625575, 53103833628). With W41 merged in, the same tests passed (run 53104143205, one run). Inferred, not measured: the killed run leaves the writer busy.
+REQUEST: lead: after a killed run, `resume` with the same evidence folder refuses `run lock left by dead process N; reclaim it explicitly`, and no command reclaims it (`RunLock::reclaim_stale` has no caller). The person has to delete `<evidence>/run.lock` by hand and nothing says so.
+DONE: W41
+READY: winf/w41-writer-retry f95f5e4 run 53103067916 all green, merge this first
+NOTE: W39, W40: `origin/main` merged in again (`build.rs` now does both the commit hash and the icon). Their only red job is the `w_cli_01` failure above (plus `ownership` for W40).
+NOTE: W37: start-up errors and panics show a dialog; snapshot, in-use volume and automatic mounting warnings are on the result screen and in the run log; Windows shutdown is heard by a hidden window; `bcdboot` and friends open no console. A Windows run showed subsystem 2, the window with no console, and the dialog for a forced start-up error (probe/w37-shot). The shutdown window is tested by sending it the messages, not by shutting a PC down. Stacked on W39, W40 and W41.
+REQUEST: lead: W37 edits `graft-cli/src/lib.rs` (a list of what was said, so `Stop::report` reaches the window), outside my lane.
+
+NOTE: W43: `make.py` writes `graft.res` (for `graft.exe`) and `graft-gui.res`, each with the icon and its version resource; `graft-cli/build.rs` is unchanged. After a version bump, run `make.py` again; `w43_each_program_names_itself_and_its_crate_version` fails until then. Both version tests fail with the old resource file.
+DONE: W43
+READY: winf/w43-version c9f9eaf run 53143460631 all green
+NOTE: `clippy --features live-vhd` on windows-msvc fails `format_collect` in `graft-winf/tests/mounted_live_tests.rs:21`; CI does not lint that feature.
+NOTE: W42 is not ready: CI is green, but its boot test fails in some runs (3 of 6; 0 of 2 without it). Finding out why.
