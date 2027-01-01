@@ -502,3 +502,12 @@ REQUEST: lead: STATUS, README and the website if they list the command line.
 
 DONE: E45
 READY: engine/e45-selfcheck-help a7d17a5
+
+## E47: design of `graft repair-boot` (AGENT-TASKS B5), sent before the code
+
+Command: `graft repair-boot --journal <run>/journal.tsv --confirm-serial <s> --confirm-destroy "ERASE <s>"`, plus `--source`, `--destination`, `--accept-warnings` as `resume`.
+Refused, with nothing written, unless all hold: the run lock is free; both confirmations; the policy check and accepted warnings as `resume`; evidence on neither disk; destination serial, capacity, sector and model and source serial and model match the journal; the journal is not complete; its last `Verify` entry is an exit with `0 mismatches`; `manifest.tsv` marks every planned segment verified; the destination table matches `plan.json`; the destination has no mounted volume.
+Writes: the boot step and read-back only, through the existing `BootWriter`. The disk handle Graft itself holds is opened for reading. No snapshot, no copy, no table write.
+Runner change: `manifest.tsv` is saved with its verified marks before `Verify` is journaled as exited, so a run killed in the boot step can be repaired.
+Evidence: a new run directory. Its journal is the earlier one up to the `Verify` exit, then `BootConfig`, `Report` and, on PASS, `Done`, so a second repair works from either.
+Limit: PASS rests on the recorded verify. The copy is not read again, so writes made to it since (booting it, mounting it) are not seen.
