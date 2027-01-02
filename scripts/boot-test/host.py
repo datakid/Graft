@@ -226,6 +226,7 @@ def main():
             nvme(work, "src", "GRAFTSRC", boot=1) + nvme(work, "dst", "GRAFTDST") + evidence_disk(work),
             60,
         )
+        require("GRAFT-BUGCHECK" not in migrate, "Windows crashed during the migration phase")
         require("GRAFT-MIGRATED " in migrate, "the migration did not finish")
         require("GRAFT-PROBEALL ready=1 usable=1" in migrate, "probe did not offer the one usable disk")
         require("GRAFT-USEDDISK partitions=1 letters=0" in migrate, "the destination did not start out as a used disk")
