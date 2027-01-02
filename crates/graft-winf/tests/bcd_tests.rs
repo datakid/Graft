@@ -451,3 +451,21 @@ fn u_bcd_locate_matches_the_letter_and_mount_in_any_case() {
     let upper = vec![(3, volume(Some("T:\\"), 4096))];
     assert_eq!(locate_letter('t', &upper), Ok((3, 4096)));
 }
+
+#[test]
+fn w42_an_entry_with_a_german_header_and_identifier_label_is_read() {
+    let text = "\r\nWindows-Startladeprogramm\r\n-------------------------\r\n\
+Bezeichner              {79e0ea85-fcbc-11f1-bd0b-e4fade57647f}\r\n\
+device                  partition=C:\r\n\
+path                    \\Windows\\system32\\winload.efi\r\n\
+osdevice                partition=C:\r\n\r\n";
+    let entries = parse_enum_all(text);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].title, "Windows-Startladeprogramm");
+    assert_eq!(
+        entries[0].value("Bezeichner"),
+        Some("{79e0ea85-fcbc-11f1-bd0b-e4fade57647f}")
+    );
+    assert_eq!(entries[0].value("device"), Some("partition=C:"));
+    assert_eq!(windows_loaders(&entries).len(), 1);
+}

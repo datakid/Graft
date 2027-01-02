@@ -1,3 +1,4 @@
+use crate::align::AlignedBuf;
 use graft_engine::device::DeviceError;
 use std::num::NonZeroUsize;
 
@@ -37,4 +38,43 @@ pub fn transfer_in_chunks(
         done += len;
     }
     Ok(())
+}
+
+pub fn read_through<E: Into<DeviceError>>(
+    scratch: &mut AlignedBuf,
+    buffer: &mut [u8],
+    mut read: impl FnMut(usize, &mut [u8]) -> Result<usize, E>,
+) -> Result<(), DeviceError> {
+    let Some(chunk) = NonZeroUsize::new(scratch.len()) else {
+        return Err(DeviceError::ShortRead {
+            wanted: buffer.len() as u64,
+            got: 0,
+        });
+    };
+    transfer_in_chunks(Direction::Read, buffer.len(), chunk, |done, len| {
+        let aligned = &mut scratch.as_mut_slice()[..len];
+        let got = read(done, &mut *aligned).map_err(Into::into)?;
+        if got == len {
+            buffer[done..done + len].copy_from_slice(aligned);
+        }
+        Ok(got)
+    })
+}
+
+pub fn write_through<E: Into<DeviceError>>(
+    scratch: &mut AlignedBuf,
+    data: &[u8],
+    mut write: impl FnMut(usize, &[u8]) -> Result<usize, E>,
+) -> Result<(), DeviceError> {
+    let Some(chunk) = NonZeroUsize::new(scratch.len()) else {
+        return Err(DeviceError::ShortWrite {
+            wanted: data.len() as u64,
+            wrote: 0,
+        });
+    };
+    transfer_in_chunks(Direction::Write, data.len(), chunk, |done, len| {
+        let aligned = &mut scratch.as_mut_slice()[..len];
+        aligned.copy_from_slice(&data[done..done + len]);
+        write(done, aligned).map_err(Into::into)
+    })
 }

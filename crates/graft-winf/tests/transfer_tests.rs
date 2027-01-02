@@ -1,5 +1,6 @@
 use graft_engine::device::DeviceError;
-use graft_winf::transfer::{transfer_in_chunks, Direction};
+use graft_winf::transfer::{read_through, transfer_in_chunks, write_through, Direction};
+use graft_winf::AlignedBuf;
 use std::num::NonZeroUsize;
 
 fn chunk(bytes: usize) -> NonZeroUsize {
@@ -86,4 +87,68 @@ fn u_transfer_06_an_empty_transfer_moves_nothing() {
     let (result, calls) = run(Direction::Write, 0, &[]);
     assert_eq!(result, Ok(()));
     assert!(calls.is_empty());
+}
+
+fn sector_aligned(bytes: &[u8]) -> bool {
+    bytes.as_ptr() as usize % 4096 == 0
+}
+
+fn scratch() -> AlignedBuf {
+    AlignedBuf::zeroed(8192, 512).expect("scratch")
+}
+
+#[test]
+fn w42_a_read_into_memory_that_is_not_aligned_goes_through_the_aligned_buffer() {
+    let disk: Vec<u8> = (0..20_480usize).map(|at| (at % 251) as u8).collect();
+    let mut room = vec![0u8; 20_481 + 1];
+    let shift = usize::from(sector_aligned(&room[..]));
+    let caller = &mut room[shift..shift + 20_480];
+    assert!(!sector_aligned(caller));
+    let mut seen = Vec::new();
+    read_through(&mut scratch(), caller, |done, chunk| {
+        seen.push((done, chunk.len(), sector_aligned(chunk)));
+        chunk.copy_from_slice(&disk[done..done + chunk.len()]);
+        Ok::<_, DeviceError>(chunk.len())
+    })
+    .expect("read");
+    assert_eq!(
+        seen,
+        [(0, 8192, true), (8192, 8192, true), (16384, 4096, true)]
+    );
+    assert!(caller == &disk[..]);
+}
+
+#[test]
+fn w42_a_write_from_memory_that_is_not_aligned_goes_through_the_aligned_buffer() {
+    let room: Vec<u8> = (0..12_289usize + 1).map(|at| (at % 241) as u8).collect();
+    let shift = usize::from(sector_aligned(&room[..]));
+    let caller = &room[shift..shift + 12_288];
+    let mut disk = vec![0u8; 12_288];
+    let mut aligned = Vec::new();
+    write_through(&mut scratch(), caller, |done, chunk| {
+        aligned.push(sector_aligned(chunk));
+        disk[done..done + chunk.len()].copy_from_slice(chunk);
+        Ok::<_, DeviceError>(chunk.len())
+    })
+    .expect("write");
+    assert_eq!(aligned, [true, true]);
+    assert!(caller == &disk[..]);
+}
+
+#[test]
+fn w42_a_short_read_through_the_buffer_is_an_error_and_copies_nothing_of_that_chunk() {
+    let mut caller = vec![7u8; 16_384];
+    let ended = read_through(&mut scratch(), &mut caller, |done, chunk| {
+        chunk.fill(1);
+        Ok::<_, DeviceError>(if done == 0 { chunk.len() } else { 512 })
+    });
+    assert_eq!(
+        ended,
+        Err(DeviceError::ShortRead {
+            wanted: 16_384,
+            got: 8704
+        })
+    );
+    assert!(caller[..8192].iter().all(|byte| *byte == 1));
+    assert!(caller[8192..].iter().all(|byte| *byte == 7));
 }
