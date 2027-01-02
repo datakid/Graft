@@ -1,4 +1,5 @@
 import argparse
+import base64
 import pathlib
 import re
 import shutil
@@ -12,6 +13,7 @@ SCRIPTS = pathlib.Path(__file__).resolve().parent
 OVMF_CODE = "/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
 OVMF_VARS = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
 DESTINATION_BYTES = 80 * GIB
+SILENCE_SECONDS = 600
 
 
 class Stuck(SystemExit):
@@ -58,11 +60,20 @@ class Monitor:
         self.drain()
 
     def drain(self):
+        heard = b""
         try:
-            while self.socket.recv(4096):
-                pass
+            while chunk := self.socket.recv(4096):
+                heard += chunk
         except OSError:
             pass
+        return heard.decode("utf-8", "replace")
+
+    def ask(self, command):
+        try:
+            self.socket.sendall((command + "\n").encode())
+        except OSError as failed:
+            return str(failed)
+        return "\n".join(line for line in self.drain().splitlines()[1:] if not line.startswith("(qemu)"))
 
     def send(self, command):
         try:
@@ -79,6 +90,21 @@ def screenshot(monitor, out, name):
     if ppm.exists():
         subprocess.run(["convert", str(ppm), str(out / f"{name}.png")], check=False)
         ppm.unlink()
+
+
+def report_silence(monitor, out, name):
+    say(f"::warning::phase {name} has gone quiet, reporting what the machine is doing")
+    for sample in (1, 2):
+        say(f"STALL sample {sample}\n{monitor.ask('info status')}\n{monitor.ask('info blockstats')}")
+        if sample == 1:
+            time.sleep(60)
+    screenshot(monitor, out, f"{name}-quiet")
+    picture = out / f"{name}-quiet.png"
+    if picture.exists():
+        small = out / f"{name}-quiet.jpg"
+        subprocess.run(["convert", str(picture), "-resize", "640x", "-quality", "50", str(small)], check=False)
+        if small.exists():
+            say(f"STALL screen {base64.b64encode(small.read_bytes()).decode()}")
 
 
 def drive(work, name, identifier, extra=""):
@@ -147,6 +173,8 @@ def phase(work, out, name, devices, minutes, press_key=False):
     shots = 0
     next_shot = started + 60
     halting = None
+    heard = started
+    reported = False
     while machine.poll() is None:
         time.sleep(5)
         if serial.exists():
@@ -155,9 +183,13 @@ def phase(work, out, name, devices, minutes, press_key=False):
             for line in data[seen:cut].decode("utf-8", "replace").splitlines():
                 if "GRAFT-" in line:
                     say(line[line.index("GRAFT-"):])
+                    heard = time.monotonic()
                 if "GRAFT-SHUTDOWN" in line:
                     halting = halting or time.monotonic()
             seen = max(seen, cut)
+        if name == "migrate" and not reported and time.monotonic() - heard > SILENCE_SECONDS:
+            reported = True
+            report_silence(monitor, out, name)
         if halting and time.monotonic() - halting > 600:
             say(f"::warning::phase {name} did not power off ten minutes after asking, forcing it")
             screenshot(monitor, out, f"{name}-hung")
