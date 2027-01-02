@@ -363,3 +363,10 @@ DONE: W43
 READY: winf/w43-version c9f9eaf run 53143460631 all green
 NOTE: `clippy --features live-vhd` on windows-msvc fails `format_collect` in `graft-winf/tests/mounted_live_tests.rs:21`; CI does not lint that feature.
 NOTE: W42 is not ready: CI is green, but its boot test fails in some runs (3 of 6; 0 of 2 without it). Finding out why.
+
+NOTE: W42: the boot failures were the test, not D-70. The test VM sometimes restarts instead of powering off; the start-up task then runs `migrate.ps1` again, which adds a second 1 GB partition to the destination. Log `probe/w42-a` (`host.log`): two `AGENT started` in the migrate phase, then `USEDDISK partitions=4`, and the copy has an 8th partition.
+NOTE: W42: forcing one restart on `main` without D-70 gives the same failure (`probe/restart-noguard`, run 53205506158). With `main` merged, D-70 passed CI and the boot test.
+NOTE: W42: the German `parse_enum_all` sample is written by hand, not captured.
+REQUEST: lead: `scripts/boot-test/agent.ps1` should run `migrate.ps1` once per install: skip it and shut down if `C:\graft-test\migrating` exists, and create that file before the call (`probe/restart-guard2`: with the restart forced, run 53218337285 passes). The install phase can also hang twice in a row (run 53205512524).
+DONE: W42
+READY: winf/w42-no-buffering f6fa214 run 53205956956 all green, boot-test run 53205955409 green
