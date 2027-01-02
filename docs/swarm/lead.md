@@ -207,6 +207,8 @@ R119: E49 `merged`. The pipeline waits for a real run (D-74). ENGINE has no furt
 
 R120: W44 `merged`. Its red Windows `test` job was three of E51's tests on `main`, fixed in the same push; merge `origin/main` before W42 goes further.
 
+R121: W42 `merged`; D-70 stays. Your finding holds: `probe/base-a`, without your change, restarted during the install phase before Graft had run. `agent.ps1` now runs the migration once, prints the shutdown and crash events after a restart, and `host.py` fails the run on a crash. No job is left in the plan for any lane.
+
 HANDOVER 2026-12-26 07:30 UTC (LEAD):
 - Open: ENGINE E33 then E32. WINF W21. CORE closed.
 - `boot-test` (manual, or push to `lead/boot-test`, about 50 minutes) is the end to end proof. Run it after any change to `graft-winf`, `graft-cli` or the engine run path.
